@@ -66,7 +66,15 @@ async function chrome(){
   const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await Promise.race([send('Page.captureScreenshot', { format: 'jpeg', quality: 82 }), sleep(45000).then(() => null)]); if (!r) { errs.push('снимок ' + name + ': страница не ответила за 45 с (зависла?)'); console.log('FAIL', 'снимок ' + name + ' — страница не ответила за 45 с'); fail++; return null; } const f = path.join(SHOTS, `s3d-${name}-gl${GL}-${VIEWN}.jpg`); fs.writeFileSync(f, Buffer.from(r.data, 'base64')); console.log('  снимок', f); return f; };
   const key = async (code, down) => { const k = { KeyW: ['w', 87], ShiftLeft: ['Shift', 16], Space: [' ', 32], KeyA: ['a', 65], KeyD: ['d', 68] }[code]; await send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key: k[0], windowsVirtualKeyCode: k[1], nativeVirtualKeyCode: k[1] }); };
   const close = async () => { try { ws.close(); } catch (e) {} try { proc.kill(); } catch (e) {} await sleep(500); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
-  return { send, ev, until, shot, key, close, errs };
+  // видеопамять процесса GPU этого Chrome (счётчик Windows «GPU Process Memory», МБ; null, если не узнать)
+  const gpuMem = () => { try {
+    const tag = path.basename(profile).replace(/'/g, '');
+    const BS = String.fromCharCode(92);   // обратная косая для пути счётчика
+    const ps = `$p = Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${tag}*' -and $_.CommandLine -like '*--type=gpu-process*' } | Select-Object -First 1; if ($p) { $c = Get-Counter ('${BS}GPU Process Memory(pid_' + $p.ProcessId + '*)${BS}Dedicated Usage'),('${BS}GPU Process Memory(pid_' + $p.ProcessId + '*)${BS}Shared Usage') -ErrorAction SilentlyContinue; $d = 0; $s = 0; foreach ($x in $c.CounterSamples) { if ($x.Path -like '*dedicated*') { $d += $x.CookedValue } else { $s += $x.CookedValue } }; '' + [math]::Round($d / 1MB) + ' ' + [math]::Round($s / 1MB) }`;
+    const out = require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 20000 }).trim().split(/\s+/).map(Number);
+    return out.length === 2 && out.every(Number.isFinite) ? { ded: out[0], shared: out[1] } : null;
+  } catch (e) { return null; } };
+  return { send, ev, until, shot, key, close, errs, gpuMem };
 }
 const READY = `typeof sbClient !== 'undefined' && !!window.D37Route && document.readyState === 'complete' && typeof gamesLoadScript === 'function'`;
 const ST = `(window.D37E && D37E.studioD37 ? D37E.studioD37.state() : null)`;
@@ -114,7 +122,7 @@ async function run(port){
   try {
     await B.send('Emulation.setDeviceMetricsOverride', VIEW[VIEWN] || VIEW.pc);
     if (VIEWN === 'phone') { await B.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); }
-    await B.send('Page.navigate', { url: `http://localhost:${port}/?gl=${GL}` });
+    await B.send('Page.navigate', { url: `http://localhost:${port}/?gl=${GL}${process.env.D37_E2E_QS ? '&' + process.env.D37_E2E_QS : ''}` });
     ok(await B.until(READY, 90000), 'сайт загрузился');
     ok(await B.ev(`typeof STUDIO_D37 !== 'undefined' && STUDIO_D37 === true`), 'флаг STUDIO_D37 включён');
 
@@ -297,6 +305,60 @@ async function run(port){
       await sleep(600);
       const b = await B.ev(`JSON.stringify(JSON.parse(localStorage.getItem('d37_s3_oldw1')).objects)`);
       ok(a === b, 'старый мир: после игры на движке и сохранения — те же объекты', { a: a.slice(0, 200), b: b.slice(0, 200) });
+    }
+    if (want('bar')) {
+      // R2: верхняя панель — «👥 Тест вдвоём», «📤 Выложить», «▶ Играть» видны целиком без прокрутки (1920 и шире; телефон —
+      // своё меню ☰). Ширины кнопок — в лог (что занимает место)
+      await open(B, '#/games/studio3d/new/empty', 'панель');
+      await sleep(800);
+      const r = await B.ev(`(() => { const t = document.querySelector('.s3-top'), R = t.getBoundingClientRect();
+        const vis = el => { if (!el) return null; const b = el.getBoundingClientRect(); return b.width > 0 && b.left >= R.left - 1 && b.right <= R.right + 1 && getComputedStyle(el).display !== 'none'; };
+        return { sw: t.scrollWidth, cw: t.clientWidth, test: vis(t.querySelector('[data-a="mp:test"]')), pub: vis(t.querySelector('[data-a="publish"]')), play: vis(t.querySelector('.s3-play')),
+          kids: [...t.querySelectorAll(':scope > *, .s3-ext > *, .s3-ext .s3d-ui > *')].filter(e => e.getBoundingClientRect().width > 0).map(e => (e.textContent || e.className || e.tagName).trim().slice(0, 14) + ':' + Math.round(e.getBoundingClientRect().width)).join(' ') }; })()`);
+      console.log('  панель', JSON.stringify(r));
+      if (VIEWN !== 'phone' && VIEWN !== '800') ok(r && r.test && r.pub && r.play, `панель ${VIEWN}: «Тест вдвоём», «Выложить», «Играть» видны (${r?.sw}/${r?.cw})`, r);
+      else ok(r && r.play, `панель ${VIEWN}: «Играть» видна`, r);
+      await B.shot('bar');
+    }
+    if (want('repeat')) {
+      // R2: «Играть» много раз подряд в одной странице (зависание R1 после 2–3 запусков на 1920 / 3440): новый мир
+      // (новый запуск движка) через раз, между ними — тот же мир ещё раз; после каждой игры — память (JS, wasm, GPU)
+      // и отвечает ли страница. --n N (по умолчанию 10), --mode mix|new|same
+      const N = Math.max(1, +A.n || 10), MODE = A.mode || 'mix', TPL = ['empty', 'obby', 'grass'];
+      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('/d37-preview/d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
+        return { heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), wasm: w, canvases: document.querySelectorAll('canvas').length }; })()`;
+      const mem = [];
+      let opened = 0;
+      for (let i = 0; i < N; i++) {
+        if (MODE === 'new' || (MODE === 'mix' && i % 2 === 0) || i === 0) {
+          const tpl = TPL[opened++ % TPL.length];
+          const s = await open(B, '#/games/studio3d/new/' + tpl, `подряд ${i + 1}: шаблон ${tpl}`);
+          if (s?.gate?.fits !== true) { ok(false, `подряд ${i + 1}: ${tpl} проходит ворота`, s?.gate?.missing); continue; }
+        }
+        const tag = `подряд ${i + 1}/${N}`;
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        const on = await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000);
+        ok(on, `${tag}: «▶ Играть» — на нашем движке`, await B.ev(ST, 10000));
+        await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`, 10000);
+        await B.key('KeyW', true); await B.key('ShiftLeft', true);
+        await sleep(1500);
+        const f = await B.shot(`repeat-${i + 1}`);
+        await B.key('ShiftLeft', false); await B.key('KeyW', false);
+        const alive = await B.ev(`1`, 15000);
+        ok(f && alive === 1, `${tag}: страница отвечает в движении (кадр снят)`);
+        if (alive !== 1) break;
+        await B.ev(`document.querySelector('.s3-play').click(); 1`, 10000);
+        ok(await B.until(`${ST}?.playing === false && document.querySelector('.s3-play').textContent.includes('Играть')`, 15000), `${tag}: «■ Стоп»`);
+        const m = { i: i + 1, ...(await B.ev(MEM, 15000) || {}), gpu: B.gpuMem() };
+        mem.push(m);
+        console.log('  память', JSON.stringify(m));
+      }
+      const g = mem.map(x => x.gpu?.ded).filter(Number.isFinite);
+      if (g.length >= 4) {
+        // рост видеопамяти от второго запуска к последнему: утечка за запуск — меньше 150 МБ
+        const per = (g[g.length - 1] - g[1]) / Math.max(1, g.length - 2);
+        ok(per < 150, `подряд: видеопамять не растёт от игры к игре (${g.join(' → ')} МБ, ${Math.round(per)} МБ за игру)`, g);
+      }
     }
     const errs = realErrors(B.errs);
     ok(errs.length === 0, 'ошибок в консоли нет', errs.slice(0, 6));
