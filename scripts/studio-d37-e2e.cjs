@@ -333,7 +333,10 @@ async function run(port){
         await open(B, hash, 'пара ' + name);
         await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); document.querySelector('.s3d-side')?.click(); 1`);
         const up = await B.until(`${ST}?.engine === true && ${ST}?.side === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000);
-        await sleep(5000);
+        await sleep(4000);
+        // листы редактора (заготовка обби сама открывает «Режим игры») не закрывают половину «нашего»
+        await B.ev(`(window.D37E?.s3ui?.closeSheet?.(), document.querySelector('.s3x-sheet')?.remove(), 1)`);
+        await sleep(1000);
         const f = await B.shot('pair-' + name);
         ok(up && !!f, `пара ${name}: «Рядом» — старый | наш, кадр снят`);
         await B.ev(`document.querySelector('.s3d-side')?.click(); 1`);
