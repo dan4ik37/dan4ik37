@@ -143,7 +143,7 @@ async function run(port){
     if (want('gate')) {
       const s = await open(B, '#/games/studio3d/new/island', 'ворота «Остров»');
       ok(s?.gate?.fits === false && (s.gate.missing || []).includes('terrain.relief'), 'ворота: «Остров» (холмы, вода) — пока на старом движке, причина названа', s?.gate);
-      ok(await B.ev(`document.querySelector('.s3d-eng')?.textContent.includes('Старый движок')`), 'ворота: ярлык «🧱 Старый движок»');
+      ok(await B.ev(`document.querySelector('.s3d-eng')?.textContent.includes('Старый')`), 'ворота: ярлык «🧱 Старый»');
       await B.ev(`document.querySelector('.s3d-eng').click(); 1`);
       await sleep(400);
       ok(await B.ev(`/холмы/.test(document.querySelector('.s3d-sheet')?.textContent || '')`), 'ворота: окно говорит по-русски, чего не хватает');
