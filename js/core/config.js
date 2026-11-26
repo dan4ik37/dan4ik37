@@ -93,7 +93,7 @@ const STUDIO_SHARE = true;
 // «Студия 3D» на нашем движке (EDITOR_ONE S7 / S8, js/games/studio3d-d37.js): мир, которому хватает движка (проверяет сам движок —
 // канал /d37-preview/), по «▶ Играть» играется на нашем движке D37; «🪟 Рядом» — тот же мир справа на нашем движке; ярлык в верхней
 // панели говорит, на каком движке мир. Редактор, кнопки и урок — те же; файлы миров не меняются. Откат — STUDIO_D37 = false.
-const STUDIO_D37 = true;
+const STUDIO_D37 = false;   // 27.11 coordinator: OFF on live — the independent check found the page freezing after 2–3 plays at desktop sizes and worlds that play worse; fixes wait on branch c-studio-site; back on after a passed check
 
 // ═══════════════════════════════════════
 //  ИНТЕРФЕЙС ИГР 2.0 (T-123, docs/HUD_V2.md) — откат одной строкой
@@ -155,6 +155,16 @@ const AUTH_SOCIAL = true;
 const YT_LIKE_REAL = 'test';   // 26.11: владелец сделал шаги 1–3 (YouTube Data API, адрес возврата, право youtube.force-ssl) — пока только админы
 const YT_CLIENT_ID = '1031322105401-qgimdprp8i6odgjddrbuovqq05u75eae.apps.googleusercontent.com';   // публичный ID клиента проекта «Youtube d37» (тот же, что у входа через Google)
 const YT_LIKE_TEST_IDS = [];   // id аккаунтов сайта (uuid), не почты
+// ❤ «Нравится» (на сайте) у РОЛИКОВ — владелец 26.11: «кнопка „Нравится“ лишняя будто теперь». 'auto' — когда настоящий лайк на YouTube
+// у человека работает (D37YtLike.why() === null), ❤ ролика не показываем: одна кнопка лайка — YouTube; не работает (флаг 'off', не админ
+// в 'test', до 13 лет, встроенный браузер, квота, отказ) — ❤ как раньше. 'always' — ❤ всегда (как до 27.11), 'never' — у роликов никогда.
+// ❤ стрима (Twitch) не трогается; поставленные ❤ на сервере не удаляются. Откат — 'always'.
+const SITE_LIKE_VIDEO = 'auto';
+// 💬 КОММЕНТАРИИ С YOUTUBE на сайте (владелец 26.11: «можно ли сделать комменты от ютуба»). Чтение — через сервер сайта (/api/ytcomments,
+// ключ сайта, кэш 10 мин, 1 ед. квоты), только 13+ (возраст указан и не «до 13»); написать — через тот же D37YtLike (флаг YT_LIKE_REAL,
+// разрешение Google youtube.force-ssl), иначе ссылка «Ответить на YouTube». 'on' — читают все 13+, 'test' — только админы и YT_LIKE_TEST_IDS,
+// 'off' — кнопки «💬» нет. Код — js/features/ytcomments.js. Откат — 'off'.
+const YT_COMMENTS = 'on';
 
 // ═══════════════════════════════════════
 //  GOOGLE ADSENSE — ID рекламных блоков
