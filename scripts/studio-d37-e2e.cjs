@@ -177,7 +177,7 @@ async function run(port){
       ok(await B.ev(`/кувыркаются/.test(document.querySelector('.s3d-sheet')?.textContent || '') && /внешность NPC/.test(document.querySelector('.s3d-sheet')?.textContent || '')`), 'S8: окно по-русски: «детали, которые падают и кувыркаются», «внешность NPC»');
       await B.ev(`document.querySelector('.s3d-sheet .s3d-x')?.click(); 1`);
       // те же огонь и NPC, который догоняет и кусает, но обычной внешности и с закреплёнными ящиками — на нашем движке
-      await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all()) { if (o.name.startsWith('Ящик ') || o.name === 'Шар') SC.set(o, 'anchored', true, true); if (o.cls === 'NPC') SC.set(o, 'look', 'random', true); } a.refresh(); return 1; })()`);
+      await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all()) { if (o.name.startsWith('Ящик ') || o.name === 'Шар') SC.set(o, 'anchored', true); if (o.cls === 'NPC') SC.set(o, 'look', 'random'); } a.refresh(); return 1; })()`);
       await B.until(`${ST}?.gate?.fits === true`, 8000);
       const g = (await B.ev(ST))?.gate;
       ok(g?.fits === true && ['fx.fire', 'npc.follow'].every(n => g.needs.includes(n)), 'S8: мир с огнём и NPC, который догоняет, проходит ворота', g);
