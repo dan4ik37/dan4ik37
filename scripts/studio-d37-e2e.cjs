@@ -6,7 +6,7 @@
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,s8,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -169,8 +169,18 @@ async function run(port){
         SC.add('NPC', { name: 'Зомби', look: 'zombie', act: 'follow', damage: 20, speed: .75, radius: 30, pos: [0, 0.2, 14], text: 'Ммм… мозги…' });
         a.refresh(); return SC.all().length; })()`);
       await B.until(`(${ST}?.gate?.needs || []).includes('npc.follow')`, 8000);
+      const g0 = (await B.ev(ST))?.gate;
+      // проверка 26.11: ящики на старом движке кувыркаются (Rapier), здесь пока только падают; у зомби там своя внешность —
+      // такой мир остаётся на старом движке, и окно говорит почему
+      ok(g0?.fits === false && ['part.loose.rigid', 'npc.look.zombie'].every(n => g0.missing.includes(n)), 'S8: мир с кувыркающимися ящиками и зомби — на старом движке, причины названы', g0);
+      await B.ev(`document.querySelector('.s3d-eng').click(); 1`); await sleep(400);
+      ok(await B.ev(`/кувыркаются/.test(document.querySelector('.s3d-sheet')?.textContent || '') && /внешность NPC/.test(document.querySelector('.s3d-sheet')?.textContent || '')`), 'S8: окно по-русски: «детали, которые падают и кувыркаются», «внешность NPC»');
+      await B.ev(`document.querySelector('.s3d-sheet .s3d-x')?.click(); 1`);
+      // те же огонь и NPC, который догоняет и кусает, но обычной внешности и с закреплёнными ящиками — на нашем движке
+      await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all()) { if (o.name.startsWith('Ящик ') || o.name === 'Шар') SC.set(o, 'anchored', true, true); if (o.cls === 'NPC') SC.set(o, 'look', 'random', true); } a.refresh(); return 1; })()`);
+      await B.until(`${ST}?.gate?.fits === true`, 8000);
       const g = (await B.ev(ST))?.gate;
-      ok(g?.fits === true && ['part.loose', 'fx.fire', 'npc.follow'].every(n => g.needs.includes(n)), 'S8: мир с падающими деталями, огнём и зомби проходит ворота', g);
+      ok(g?.fits === true && ['fx.fire', 'npc.follow'].every(n => g.needs.includes(n)), 'S8: мир с огнём и NPC, который догоняет, проходит ворота', g);
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), 'S8: играем на нашем движке');
       for (let i = 0; i < 6; i++) { await sleep(600); await B.shot(`s8-${i}`); }
@@ -186,6 +196,34 @@ async function run(port){
       // тот же адрес new/empty дальше открывает тот же мир — убрать своё
       await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all().filter(x => x.name.startsWith('Ящик ') || ['Шар', 'Огонь', 'Зомби'].includes(x.name))) SC.remove(o); a.refresh(); return SC.all().length; })()`);
       await sleep(400);
+    }
+    if (want('adv')) {
+      // проверка 26.11: скрипты с кликами, [E], Game.*, Camera.* — на старом движке (там они работают); поток команд, 10 000
+      // деталей и огромная память — на нашем движке игра живёт, автору сказано, что лишнее отброшено
+      const SCR = (code, lang = 'js') => `(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all().filter(x => x.cls === 'Script' || x.name === 'Цель')) SC.remove(o); const p = SC.add('Part', { name: 'Цель', pos: [0, 2, 6], size: [2, 2, 2], color: '#e11d48' }); SC.add('Script', { name: 'adv', lang: ${JSON.stringify(lang)}, code: ${JSON.stringify(code)} }, p); a.refresh(); return 1; })()`;
+      await open(B, '#/games/studio3d/new/empty', 'скрипты, которых движок ещё не умеет');
+      for (const [code, need] of [['const cd = Instance.new("ClickDetector", script.Parent); cd.MouseClick.Connect(() => print("клик"));', 'script.click'],
+        ['script.Parent.Prompt("Открыть").Triggered.Connect(p => print("E"));', 'script.prompt'], ['Game.Mode = "coins";', 'script.game'], ['Camera.Shake(2, 0.5);', 'script.camera']]) {
+        await B.ev(SCR(code));
+        ok(await B.until(`(${ST}?.gate?.missing || []).includes(${JSON.stringify(need)})`, 8000), `ворота: скрипт с ${need} — на старом движке`, (await B.ev(ST))?.gate?.missing);
+      }
+      const alive = async () => (await B.ev(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`, 15000)) === 1;
+      for (const [k, code] of [['поток', 'const p = script.Parent; for (let n = 0; n < 20; n++) { for (let i = 0; i < 10000; i++) p.Position = new Vector3(i % 50, 2, 6); await task.wait(); } print("поток кончился");'],
+        ['10000 деталей', 'for (let i = 0; i < 10000; i++) { const q = Instance.new("Part"); q.Position = new Vector3(i % 100, 1 + Math.floor(i / 100), 20); q.Parent = workspace; } print("детали сделаны");'],
+        ['память', 'const a = []; for (let i = 0; i < 4; i++) { a.push(new Float64Array(5e7)); a[i][1] = i; } print("память взята");']]) {
+        await B.ev(SCR(code));
+        await B.until(`${ST}?.gate?.fits === true`, 8000);
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), `${k}: играем на нашем движке`);
+        await sleep(6000);
+        ok(await alive() && (await B.ev(`${ST}?.playing`)) === true, `${k}: страница и игра живы`);
+        if (k === 'поток') ok(/больше 4000 команд|Движок не успел/.test(await B.ev(OUT)), 'поток: автору сказано один раз, что лишние команды отброшены', (await B.ev(OUT)).slice(-300));
+        await B.shot('adv-' + k.replace(/\s+/g, ''));
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`${ST}?.playing === false`, 15000), `${k}: «■ Стоп»`);
+        await sleep(600);
+      }
+      await B.ev(`(() => { const SC = window.__s3.ed.SC; for (const o of SC.all().filter(x => x.cls === 'Script' || x.name === 'Цель')) SC.remove(o); window.__s3.refresh(); return 1; })()`);
     }
     if (want('langs')) {
       await open(B, '#/games/studio3d/new/empty', 'шесть языков');
@@ -227,7 +265,7 @@ async function run(port){
       // к двери (касание → твин на движке → Completed в скрипте) и через монетку
       await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
       await B.key('KeyW', true);
-      for (let i = 0; i < 10; i++) { await sleep(350); await B.shot(`langs-walk${i}`); }   // персонаж «Студии» на движке ходит медленнее старого (2.2 м/с против 4) — дальше идти
+      for (let i = 0; i < 10; i++) { await sleep(350); await B.shot(`langs-walk${i}`); }   // с 26.11 персонаж ходит с числами сайта (4 м/с, бег 7, прыжок 1,2 м)
       await B.key('KeyW', false);
       await sleep(1500);
       const out = await B.ev(OUT), st = await B.ev(ST);
