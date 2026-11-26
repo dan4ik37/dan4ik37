@@ -52,10 +52,17 @@ async function chrome(){
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   await send('Page.setDownloadBehavior', { behavior: 'deny' });
   await send('Network.setBlockedURLs', { urls: BLOCK });
-  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }] });
+  // D37_E2E_FLAG=1: the page gets js/core/config.js with STUDIO_D37 = true (the flag as it would be after the switch-on
+  // commit; the file on disk is not changed) — the check that decides the switch-on runs before it
+  const FLAG = process.env.D37_E2E_FLAG === '1';
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }, ...(FLAG ? [{ urlPattern: '*/js/core/config.js*', requestStage: 'Request' }] : [])] });
   subs.add(d => {
     if (d.method !== 'Fetch.requestPaused') return;
     const rq = d.params.request, u = rq.url, rid = d.params.requestId;
+    if (FLAG && /\/js\/core\/config\.js/.test(u)) {
+      const body = fs.readFileSync(path.join(SITE, 'js/core/config.js'), 'utf8').replace(/const STUDIO_D37 = false/, 'const STUDIO_D37 = true');
+      return send('Fetch.fulfillRequest', { requestId: rid, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
+    }
     const reply = (code, body, type = 'application/json') => send('Fetch.fulfillRequest', { requestId: rid, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: '*' }, { name: 'Access-Control-Allow-Methods', value: '*' }, { name: 'Content-Range', value: '0-0/0' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
     if (rq.method === 'OPTIONS') return reply(204, '');
     if (rq.method !== 'GET' && rq.method !== 'HEAD') return reply(/\/rpc\//.test(u) ? 200 : 403, /\/rpc\//.test(u) ? 'null' : '{"message":"запись в тесте запрещена"}');
@@ -63,7 +70,7 @@ async function chrome(){
   });
   const L = { d37_perf: 'mid', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_fsr: 'native', d37_theme: 'dark' };
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}catch(e){}` });
-  const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await Promise.race([send('Page.captureScreenshot', { format: 'jpeg', quality: 82 }), sleep(45000).then(() => null)]); if (!r) { errs.push('снимок ' + name + ': страница не ответила за 45 с (зависла?)'); console.log('FAIL', 'снимок ' + name + ' — страница не ответила за 45 с'); fail++; return null; } const f = path.join(SHOTS, `s3d-${name}-gl${GL}-${VIEWN}.jpg`); fs.writeFileSync(f, Buffer.from(r.data, 'base64')); console.log('  снимок', f); return f; };
+  const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await Promise.race([send('Page.captureScreenshot', { format: 'jpeg', quality: 82 }), sleep(45000).then(() => null)]); if (!r) { errs.push('снимок ' + name + ': страница не ответила за 45 с (зависла?)'); console.log('FAIL', 'снимок ' + name + ' — страница не ответила за 45 с'); fail++; await hang('снимок ' + name); return null; } const f = path.join(SHOTS, `s3d-${name}-gl${GL}-${VIEWN}.jpg`); fs.writeFileSync(f, Buffer.from(r.data, 'base64')); console.log('  снимок', f); return f; };
   const key = async (code, down) => { const k = { KeyW: ['w', 87], ShiftLeft: ['Shift', 16], Space: [' ', 32], KeyA: ['a', 65], KeyD: ['d', 68] }[code]; await send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key: k[0], windowsVirtualKeyCode: k[1], nativeVirtualKeyCode: k[1] }); };
   const close = async () => { try { ws.close(); } catch (e) {} try { proc.kill(); } catch (e) {} await sleep(500); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
   // видеопамять процесса GPU этого Chrome (счётчик Windows «GPU Process Memory», МБ; null, если не узнать)
@@ -74,7 +81,16 @@ async function chrome(){
     const out = require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 20000 }).trim().split(/\s+/).map(Number);
     return out.length === 2 && out.every(Number.isFinite) ? { ded: out[0], shared: out[1] } : null;
   } catch (e) { return null; } };
-  return { send, ev, until, shot, key, close, errs, gpuMem };
+  // процессы этого Chrome: тип, время ЦП (с), память (МБ) — при зависании видно, кто занят (страница или GPU)
+  const procs = () => { try {
+    const tag = path.basename(profile).replace(/'/g, '');
+    const ps = `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${tag}*' } | ForEach-Object { $t = if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; $g = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($g) { $t + ':' + [math]::Round($g.CPU, 1) + 's:' + [math]::Round($g.PrivateMemorySize64 / 1MB) + 'MB' } }`;
+    return require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 20000 }).trim().split(/\s+/).join(' ');
+  } catch (e) { return 'нет: ' + String(e.message || e).slice(0, 80); } };
+  // зависла: два снимка процессов через 5 с и видеопамять — в лог
+  const ram = () => { try { return require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', "$o = Get-CimInstance Win32_OperatingSystem; 'RAM free ' + [math]::Round($o.FreePhysicalMemory / 1MB, 1) + ' GB, commit free ' + [math]::Round($o.FreeVirtualMemory / 1MB, 1) + ' GB'"], { encoding: 'utf8', timeout: 20000 }).trim(); } catch (e) { return '?'; } };
+  const hang = async why => { console.log('  ЗАВИСАНИЕ (' + why + ') процессы:', procs(), '| видеопамять', JSON.stringify(gpuMem()), '|', ram()); await sleep(5000); console.log('  … через 5 с:', procs()); };
+  return { send, ev, until, shot, key, close, errs, gpuMem, procs, hang };
 }
 const READY = `typeof sbClient !== 'undefined' && !!window.D37Route && document.readyState === 'complete' && typeof gamesLoadScript === 'function'`;
 const ST = `(window.D37E && D37E.studioD37 ? D37E.studioD37.state() : null)`;
@@ -96,7 +112,9 @@ async function open(B, hash, tag){
 async function play(B, tag, frames = true){
   await B.ev(`document.querySelector('.s3-play').click(); 1`);
   const on = await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000);
-  ok(on, `${tag}: «▶ Играть» — мир играется на НАШЕМ движке`, await B.ev(ST));
+  const st0 = await B.ev(ST, 20000);
+  if (st0 === '__timeout') await B.hang(tag + ' «Играть»');
+  ok(on, `${tag}: «▶ Играть» — мир играется на НАШЕМ движке`, st0);
   ok(await B.ev(`!window.__s3.ed.playing && document.querySelector('.s3-play').textContent.includes('Стоп')`), `${tag}: старый движок не запускался, кнопка «■ Стоп»`);
   ok(await B.until(`!document.querySelector('.s3x-sheet')`, 3000), `${tag}: листы редактора закрыты (как при игре на старом движке)`);
   await sleep(2500);
@@ -306,6 +324,21 @@ async function run(port){
       const b = await B.ev(`JSON.stringify(JSON.parse(localStorage.getItem('d37_s3_oldw1')).objects)`);
       ok(a === b, 'старый мир: после игры на движке и сохранения — те же объекты', { a: a.slice(0, 200), b: b.slice(0, 200) });
     }
+    if (want('pairs')) {
+      // R2: «старый | наш» — один кадр «🪟 Рядом» (слева старый движок, справа наш, та же камера) для урока, двух шаблонов
+      // и двух заготовок режимов (заготовки играют на старом движке — «Рядом» всё равно рисует их мир нашим)
+      const blanks = await B.ev(`Object.keys(window.D37E?.studioTemplates || {}).slice(0, 2)`);
+      const list = [['lesson', '#/games/studio3d'], ['tpl-obby', '#/games/studio3d/new/obby'], ['tpl-grass', '#/games/studio3d/new/grass'], ...(blanks || []).map(b => ['blank-' + b, '#/games/studio3d/new/' + b])];
+      for (const [name, hash] of list) {
+        await open(B, hash, 'пара ' + name);
+        await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); document.querySelector('.s3d-side')?.click(); 1`);
+        const up = await B.until(`${ST}?.engine === true && ${ST}?.side === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000);
+        await sleep(5000);
+        const f = await B.shot('pair-' + name);
+        ok(up && !!f, `пара ${name}: «Рядом» — старый | наш, кадр снят`);
+        await B.ev(`document.querySelector('.s3d-side')?.click(); 1`);
+      }
+    }
     if (want('bar')) {
       // R2: верхняя панель — «👥 Тест вдвоём», «📤 Выложить», «▶ Играть» видны целиком без прокрутки (1920 и шире; телефон —
       // своё меню ☰). Ширины кнопок — в лог (что занимает место)
@@ -349,7 +382,7 @@ async function run(port){
         if (alive !== 1) break;
         await B.ev(`document.querySelector('.s3-play').click(); 1`, 10000);
         ok(await B.until(`${ST}?.playing === false && document.querySelector('.s3-play').textContent.includes('Играть')`, 15000), `${tag}: «■ Стоп»`);
-        const m = { i: i + 1, ...(await B.ev(MEM, 15000) || {}), gpu: B.gpuMem() };
+        const m = { i: i + 1, ...(await B.ev(MEM, 15000) || {}), gpu: B.gpuMem(), procs: B.procs() };
         mem.push(m);
         console.log('  память', JSON.stringify(m));
       }
