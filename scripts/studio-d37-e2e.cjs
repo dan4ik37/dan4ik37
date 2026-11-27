@@ -108,6 +108,13 @@ async function open(B, hash, tag){
   ok(g, `${tag}: движок проверил мир (ворота)`, await B.ev(ST));
   return B.ev(ST);
 }
+// R2 круг 3: студия как в первый раз — уйти со страницы студии (она сохраняет мир, уходя), стереть её записи (миры, отметки
+// урока), вернуться: «#/games/studio3d» снова открывает урок
+async function fresh(B){
+  await B.ev(`D37Route.go('#/'); 1`);
+  await sleep(1500);
+  await B.ev(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('d37_s3')) localStorage.removeItem(k); return 1; })()`);
+}
 // «▶ Играть» → на нашем движке, кадры в движении, «■ Стоп»
 async function play(B, tag, frames = true){
   await B.ev(`document.querySelector('.s3-play').click(); 1`);
@@ -331,7 +338,7 @@ async function run(port){
       const list = [['lesson', '#/games/studio3d'], ['tpl-obby', '#/games/studio3d/new/obby'], ['tpl-grass', '#/games/studio3d/new/grass'], ...(blanks || []).map(b => ['blank-' + b, '#/games/studio3d/new/' + b])];
       for (const [name, hash] of list) {
         // R2 круг 3: урок — как в первый раз (без сохранённых миров и отметок урока: иначе открывается «Старый мир»)
-        if (name === 'lesson') await B.ev(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('d37_s3')) localStorage.removeItem(k); return 1; })()`);
+        if (name === 'lesson') await fresh(B);
         await open(B, hash, 'пара ' + name);
         if (name === 'lesson') ok(await B.until(`!!document.querySelector('.s3x-tut')`, 8000), 'пара lesson: открылся урок (не «Старый мир»)');
         await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); document.querySelector('.s3d-side')?.click(); 1`);
@@ -351,9 +358,10 @@ async function run(port){
     if (want('starts')) {
       // R2 круг 3: «старый | наш» — первый кадр после «▶ Играть» (листы закрыты): урок и два шаблона — на нашем движке (R1),
       // затем тот же мир на старом (R0: галочка «наш движок» в окне ярлыка снята), затем галочка возвращена
-      const engOpt = (on) => `(() => { document.querySelector('.s3d-eng').click(); const c = document.querySelector('.s3d-sheet .s3d-opt'); if (c && c.checked !== ${on}) c.click(); document.querySelector('.s3d-sheet .s3d-x')?.click(); return c ? c.checked : null; })()`;
+      // окно ярлыка открывается не сразу: ждём галочку, щёлкаем, закрываем (как в проверке проверяющего)
+      const engOpt = (on) => `(async () => { const w = (ms) => new Promise(r => setTimeout(r, ms)); if (!document.querySelector('.s3d-sheet .s3d-opt')) document.querySelector('.s3d-eng').click(); let c = null; for (let k = 0; k < 30 && !(c = document.querySelector('.s3d-sheet .s3d-opt')); k++) await w(100); if (c && c.checked !== ${on}) c.click(); await w(300); const v = c ? c.checked : null; document.querySelector('.s3d-sheet .s3d-x')?.click(); await w(300); return v; })()`;
       for (const [name, hash] of [['lesson', '#/games/studio3d'], ['obby', '#/games/studio3d/new/obby'], ['grass', '#/games/studio3d/new/grass']]) {
-        if (name === 'lesson') await B.ev(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('d37_s3')) localStorage.removeItem(k); return 1; })()`);
+        if (name === 'lesson') await fresh(B);
         await open(B, hash, 'старт ' + name);
         await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); 1`);
         await B.ev(`(async () => { for (let k = 0; k < 20; k++) { document.querySelector('.s3x-sheet [data-x="close"]')?.click(); await new Promise(r => setTimeout(r, 100)); } return 1; })()`);

@@ -37,7 +37,16 @@ const BUILD_CHECK = true;
 // of a page (each studio world opens a new one) left a device full of screen-sized targets behind. Rollback: false.
 // (`?gpufree=0` / `=1` in the page address overrides it for the A/B check in studio-d37-e2e.cjs)
 const GPU_FREE = true;
-const gpuFree = () => { try { const q = new URLSearchParams(location.search).get('gpufree'); return q === null ? GPU_FREE : q === '1'; } catch (e) { return GPU_FREE; } };
+// R2 round 3 (the checker: the freeze was not reproduced and its cause is unknown, so GPU_FREE is unproven): only a
+// «Студия 3D» start (scene 'studio') collects and frees its devices; every other page of the site starts as before and
+// never patches GPUAdapter.requestDevice. Rollback: false (every start frees its device, round 2).
+const GPU_FREE_STUDIO_ONLY = true;
+const gpuFree = (o) => { try { const q = new URLSearchParams(location.search).get('gpufree'); if (q !== null) return q === '1'; } catch (e) { /* no address */ } return GPU_FREE && (!GPU_FREE_STUDIO_ONLY || (o && o.scene) === 'studio'); };
+// R2 round 3: «Играть» on a studio world starts with the old engine's camera (studio3d.js: E.cameraRig pitch 0.42 rad
+// down, 10 units = 8.57 m behind the head): the look 24° down, the zoom that makes the engine's chibi boom (4.9 m ×
+// 0.87) 8.57 m. Rollback: false (the look and zoom the player had).
+const STUDIO_OLD_CAM = true;
+const OLD_CAM_PITCH = -24, OLD_CAM_ZOOM = 2.0;
 // the WebGPU devices made while one start creates its renderer (one start at a time: an overlapping start keeps the
 // old behaviour rather than ever destroying a device it did not make)
 let devCollect = null, devPatched = false;
@@ -54,7 +63,7 @@ function collectDevices(list) {
 }
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = '0e268589fc';
+export const PAGE_BUILD = '40bbeabb2f';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -290,7 +299,7 @@ export async function start(o) {
   };
   fit();
   const gpuDevices = [];
-  const collecting = gpuFree() && collectDevices(gpuDevices);
+  const collecting = gpuFree(o) && collectDevices(gpuDevices);
   let app;
   try { app = await D37Web.create(canvas, !!o.gl); } finally { if (collecting) devCollect = null; }
   st.gpuDevices = gpuDevices;
@@ -936,7 +945,16 @@ export async function start(o) {
       check(text) { try { return JSON.parse(wasmApi.studio_check(String(text))); } catch (e) { return { ok: false, fits: false, error: 'движок не ответил: ' + String(e).slice(0, 120) }; } },
       load(text) { return st.app && !st.dead ? run('game studio file ' + B64(text)) : 'отказ: нет движка'; },
       cam(e, a) { if (!st.app || st.dead) return; const n = (v) => (Number.isFinite(+v) ? Math.max(-4999, Math.min(4999, +v)) : 0).toFixed(3); run('game studio cam ' + [e[0], e[1], e[2], a[0], a[1], a[2]].map(n).join(' ')); },
-      play() { return st.app && !st.dead ? run('game studio play') : 'отказ: нет движка'; },
+      play() {
+        if (!st.app || st.dead) return 'отказ: нет движка';
+        const r = run('game studio play');
+        if (STUDIO_OLD_CAM) {
+          // the zoom: to the far end, then back to OLD_CAM_ZOOM (each wheel step × 0.88; the far end is 2.2); the look
+          try { st.app.zoom_by(-100); st.app.zoom_by(Math.log(OLD_CAM_ZOOM / 2.2) / Math.log(0.88)); } catch (e) { /* older build */ }
+          try { const [, pitch] = Array.from(st.app.look_deg()); turn(0, (pitch - OLD_CAM_PITCH) / 0.08); } catch (e) { /* the look stays */ }
+        }
+        return r;
+      },
       stop() { return st.app && !st.dead ? run('game studio stop') : 'отказ: нет движка'; },
       cmd(list) { if (!st.app || st.dead || !list || !list.length) return; for (let i = 0; i < list.length; i += 4000) run('game studio cmd ' + B64(JSON.stringify(list.slice(i, i + 4000)))); },
       quit() { if (st.app && !st.dead) run('game studio quit'); },
@@ -1000,7 +1018,7 @@ export async function start(o) {
       try { a && a.audio_close(); } catch (e) { /* no sound */ }
       try { a && a.free(); } catch (e) { /* already freed */ }
       // c-studio R2 GPU_FREE: the device's memory now, not whenever the garbage collector runs
-      if (gpuFree()) {
+      if (gpuFree(o)) {
         for (const d of st.gpuDevices || []) { try { d.destroy(); } catch (e) { /* gone */ } }
         st.gpuDevices = [];
         try { const gl = canvas.getContext('webgl2'); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) { /* no GL context */ }
