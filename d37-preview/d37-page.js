@@ -18,7 +18,7 @@
 // /d37-config/games/<id>.json), ?tune=key:value,… a dev layer on top; fetched in parallel with the wasm, applied
 // before the world starts (the world Worker gets the same layers), the HUD shows the hashes (crates/d37-app/src/config.rs).
 import init, * as api from './d37_web.js';
-import { finishDigJob, planetJobs, terrainWorkerCount } from './planet-jobs.js';
+import { finishChunkJob, finishDigJob, planetJobs, terrainHydroPorts, terrainWorkerCount } from './planet-jobs.js';
 import { fetchLayers, layersJson, PAGE_BUILD, wasmBuildOf, reloadForBuild, ENGINE_FILES } from './engine-host.js';
 const { D37Web, ground_layer, wasm_memory_bytes } = api;
 
@@ -100,6 +100,11 @@ async function main() {
 
   // Workers: each has its own copy of the wasm and one builder (terrain columns, or planet chunks)
   const pool = [];
+  const dispatchPlanetJobs = planetJobs(app, pool);
+  const streamBeforeFirstFrame = () => {
+    if (state.frames || !app.is_planet()) return;
+    dispatchPlanetJobs(pool.filter(s => s.initialized && !s.busy && !s.dead), false);
+  };
   const worldWanted = (q.get('world') || WORLD_DEFAULT) === 'worker' && typeof Worker !== 'undefined' && typeof app.load_scene_remote === 'function';
   if (q.get('workers') !== '0' && typeof Worker !== 'undefined') {
     const n = terrainWorkerCount(navigator.hardwareConcurrency || 2, TOUCH, worldWanted);
@@ -109,14 +114,13 @@ async function main() {
         const slot = { w, ready: false, busy: false, dead: false };
         w.onmessage = (ev) => {
           const m = ev.data;
-          if (m.type === 'ready') { slot.ready = true; return; }
+          if (m.type === 'ready') { slot.ready = true; streamBeforeFirstFrame(); return; }
           if (m.type === 'done') {
             slot.busy = false;
             try { app.push_result(m.cx, m.cz, m.lo, m.hi, new Uint8Array(m.bytes), m.ms); } catch (e) { fail(e); }
           }
-          if (m.type === 'chunk') {
-            slot.busy = false;
-            try { app.push_chunk(new Uint8Array(m.bytes), m.ms); } catch (e) { fail(e); }
+          if (m.type === 'chunk' || m.type === 'chunk-cancelled') {
+            try { finishChunkJob(app, slot, m); streamBeforeFirstFrame(); } catch (e) { fail(e); }
           }
           if (m.type === 'dig') {
             try { finishDigJob(app, slot, m); } catch (e) { fail(e); }
@@ -134,7 +138,7 @@ async function main() {
           }
           if (m.type === 'error') fail(m.error);
         };
-        w.onerror = (e) => { slot.dead = true; finishDigJob(app, slot); console.warn('d37 worker failed', e.message); };
+        w.onerror = (e) => { slot.dead = true; finishChunkJob(app, slot); finishDigJob(app, slot); console.warn('d37 worker failed', e.message); };
         pool.push(slot);
       } catch (e) { console.warn('d37: no worker', e); }
     }
@@ -144,9 +148,14 @@ async function main() {
     const planet = app.is_planet();
     for (const s of pool) {
       if (s.initialized) continue;
-      s.w.postMessage({ type: 'init', scene: sceneText, planet, module });
+      const hydroPort = s.hydroPort;
+      s.w.postMessage({ type: 'init', scene: sceneText, planet, module, hydroPort }, hydroPort ? [hydroPort] : []);
+      s.hydroPort = undefined;
       s.initialized = true;
     }
+    // Send the first jobs with init. The worker can queue them while its
+    // builder starts, even when the page is already inside its first frame.
+    streamBeforeFirstFrame();
   };
   // ep13-worker: the world in its own thread (?world=worker); any failure falls back to this page's thread
   let ww = null;
@@ -154,21 +163,40 @@ async function main() {
     let w = null;
     try {
       w = new Worker(new URL('./d37-world-worker.js', import.meta.url), { type: 'module' });
+      let graph, basins, preparedBasins, firstFrame;
+      let markHydroReady;
+      const hydroReady = new Promise(resolve => { markHydroReady = resolve; });
       const ready = new Promise((res, rej) => {
         const to = setTimeout(() => rej(new Error('no first world frame in 20 s')), 20000);
         w.onmessage = (ev) => {
           const m = ev.data;
-          if (m.type === 'frame') { clearTimeout(to); app.world_in(new Uint8Array(m.bytes)); res(); }
+          if (m.type === 'frame') {
+            clearTimeout(to);
+            firstFrame ??= m.bytes;
+            markHydroReady();
+            res();
+          } else if (m.type === 'hydro') { graph = m.bytes; basins = m.basins; markHydroReady(); }
+          else if (m.type === 'spawn-basins') preparedBasins = m.bytes;
           else if (m.type === 'config') state.workerConfig = m.report;
           else if (m.type === 'error') { clearTimeout(to); rej(new Error(m.error)); }
         };
         w.onerror = (e) => { clearTimeout(to); try { e.preventDefault(); } catch (er) { /* old event */ } rej(new Error(e.message || 'the world Worker did not load')); };
       });
       const profile = q.get('world_profile') === '1';
-      w.postMessage({ type: 'init', scene: sceneText, save: null, module, profile, slow: +(q.get('world_slow') || 1), config: cfgJson });
-      app.load_scene_remote(sceneText, pool.length > 0);
+      const hydroPorts = typeof api.build_spawn_hydro === 'function' ? terrainHydroPorts(pool) : undefined;
+      w.postMessage({ type: 'init', scene: sceneText, save: null, module, profile, slow: +(q.get('world_slow') || 1), config: cfgJson, hydroPorts }, hydroPorts || []);
+      await Promise.race([hydroReady, ready]);
+      app.load_scene_remote(sceneText, pool.length > 0, graph ? new Uint8Array(graph) : undefined,
+        basins ? new Uint8Array(basins) : undefined);
       initTerrain();
       await ready;
+      if (preparedBasins) {
+        try { app.install_boot_basins(new Uint8Array(preparedBasins)); }
+        catch (e) { console.warn('d37 spawn basins:', e); }
+        preparedBasins = null;
+      }
+      app.warm_spawn_water?.();
+      app.world_in(new Uint8Array(firstFrame));
       if (profile) state.requestWorldProfile = () => { state.worldProfile = null; w.postMessage({ type: 'profile' }); };
       w.onmessage = (ev) => {
         const m = ev.data;
@@ -189,6 +217,11 @@ async function main() {
     } catch (e) {
       console.warn('d37: world Worker off —', String(e && e.message || e).slice(0, 200));
       try { w && w.terminate(); } catch (er) { /* gone */ }
+      for (const slot of pool) {
+        slot.hydroPort?.close();
+        slot.hydroPort = undefined;
+        slot.w.postMessage({ type: 'hydro-cancel' });
+      }
     }
   }
   state.world = ww ? 'worker' : 'main';
@@ -648,7 +681,6 @@ async function main() {
   publish();
 
   let last = performance.now(), acc = 0, n = 0, lastHud = 0;
-  const dispatchPlanetJobs = planetJobs(app, pool);
   function frame(now) {
     if (state.error) return;
     if (fitCanvas()) app.resize(canvas.width, canvas.height);

@@ -15,6 +15,7 @@
 //   world keeps ticking but makes no frames while hidden (nothing piles up for a page that does not draw); shown
 //   again, the next frame is a keyframe (WorldWorker::set_quiet).
 import init, * as api from './d37_web.js';
+import { rememberWorld, worldCacheEntry } from './planet-cache.js';
 const { WorldWorker, last_panic } = api;
 
 const ACCOUNT_FOR_FRAME_POST_TIME = true;
@@ -43,7 +44,7 @@ function fail(e) {
   world = null;
 }
 
-function wake() {
+function wake(pauseAfterFrame = false) {
   timer = 0;
   if (!world || paused) return;
   let wait = 16;
@@ -63,6 +64,7 @@ function wake() {
       try { postMessage({ type: 'pace', stats: String(world.pace_stats()).slice(0, 2000) }); } catch (e) { /* numbers only */ }
     }
   } catch (e) { fail(e); return; }
+  if (pauseAfterFrame) { paused = true; return; }
   const elapsed = ACCOUNT_FOR_FRAME_POST_TIME ? performance.now() - scheduleFrom : 0;
   const delay = wait - elapsed;
   if (delay > 0) {
@@ -85,13 +87,58 @@ onmessage = async (ev) => {
         try { r = JSON.parse(api.config_apply(m.config, true)); } catch (e) { /* the defaults */ }
         postMessage({ type: 'config', report: { hash: r.hash || '', rules_hash: r.rules_hash || '', warnings: r.warnings || 0 } });
       }
-      world = new WorldWorker(m.scene, m.save && m.save.length ? m.save : new Uint8Array(0));
+      let graph, basins, cache;
+      let fromDisk = false;
+      if (m.hydroPorts) {
+        const started = performance.now();
+        try {
+          const key = api.spawn_water_cache_key(m.scene);
+          if (key) {
+            cache = await worldCacheEntry(key);
+            if (cache.record && api.valid_spawn_hydro(m.scene, cache.record.graph)) {
+              ({ graph, basins } = cache.record);
+              fromDisk = true;
+            } else {
+              graph = api.build_spawn_hydro(m.scene);
+            }
+          }
+        } catch (e) {
+          console.warn('d37 shared drainage:', e);
+        }
+        for (const port of m.hydroPorts) {
+          if (graph?.length) {
+            const workerGraph = graph.slice();
+            const workerBasins = basins?.slice();
+            const transfer = [workerGraph.buffer];
+            if (workerBasins) transfer.push(workerBasins.buffer);
+            port.postMessage({ graph: workerGraph, basins: workerBasins }, transfer);
+          } else {
+            port.postMessage(null);
+          }
+          port.close();
+        }
+        const bytes = graph?.length ? graph.slice().buffer : null;
+        const lakeBytes = basins?.length ? basins.slice().buffer : null;
+        postMessage({ type: 'hydro', bytes, basins: lakeBytes, fromDisk, ms: performance.now() - started },
+          [bytes, lakeBytes].filter(Boolean));
+      }
+      world = new WorldWorker(m.scene, m.save && m.save.length ? m.save : new Uint8Array(0), graph, basins);
+
       if (m.profile) world.set_profile(true);
       if (m.slow > 1) world.set_slow(m.slow);   // tests: a phone emulation's CPU factor (DevTools cannot throttle Workers)
       // optim lane r2 (worker.rs WARM_START_TICKS): the world's first ticks — the weather's spin-up, the first forest
       // list — run now, while the page still shows its loading state, not as a frozen third of a second after it
       if (typeof world.warm_start === 'function') world.warm_start();
-      wake();
+      const prepared = cache && graph?.length ? world.basin_snapshot() : null;
+      if (prepared?.length && !basins?.length) {
+        const bytes = prepared.slice().buffer;
+        postMessage({ type: 'spawn-basins', bytes }, [bytes]);
+      }
+      wake(m.pauseAfterFirstFrame === true);
+      if (cache) {
+        if (prepared) setTimeout(() => void rememberWorld(cache, graph, prepared), 0);
+        else void cache.db.then(db => db?.close());
+      }
     } catch (e) { fail(e); }
   } else if (m.type === 'in') {
     if (!world) return;

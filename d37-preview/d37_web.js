@@ -74,6 +74,13 @@ export class D37Web {
         wasm.__wbg_d37web_free(ptr, 0);
     }
     /**
+     * @param {number} lo
+     * @param {number} hi
+     */
+    abandon_chunk(lo, hi) {
+        wasm.d37web_abandon_chunk(this.__wbg_ptr, lo, hi);
+    }
+    /**
      * Pointer movement in pixels (pointer lock, drag, touch): right turns the view right, up looks up
      * (`camera::apply_look`, the same rule as the native client).
      * look-fix (owner 13.11 «резко в разные стороны тащит»): every delta goes through `camera::LookFilter` (spikes
@@ -213,6 +220,15 @@ export class D37Web {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * @param {number} lo
+     * @param {number} hi
+     * @returns {boolean}
+     */
+    chunk_selected(lo, hi) {
+        const ret = wasm.d37web_chunk_selected(this.__wbg_ptr, lo, hi);
+        return ret !== 0;
     }
     /**
      * climbfix (host-shot climbing tour, diagnostics): the climbing hold and the look turns onto the held tree's
@@ -877,6 +893,24 @@ export class D37Web {
         }
     }
     /**
+     * @param {Uint8Array | number[]} bytes
+     */
+    install_boot_basins(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.d37web_install_boot_basins(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * True when the loaded scene is a planet scene (the page then feeds chunk Workers and shows the orbit button).
      * @returns {boolean}
      */
@@ -1057,14 +1091,28 @@ export class D37Web {
      * Worker's first message (the world is ready).
      * @param {string} scene_ron
      * @param {boolean} workers
+     * @param {Uint8Array | number[] | null} [hydro]
+     * @param {Uint8Array | number[] | null} [basins]
      */
-    load_scene_remote(scene_ron, workers) {
+    load_scene_remote(scene_ron, workers, hydro, basins) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            const val2 = +workers;
-            const ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-            const len0 = WASM_VECTOR_LEN;
-            wasm.d37web_load_scene_remote(retptr, this.__wbg_ptr, ptr0, len0, val2);
+            const val4 = +workers;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = isLikeNone(hydro) ? 0 : passArray8ToWasm0(hydro, wasm.__wbindgen_export);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = isLikeNone(basins) ? 0 : passArray8ToWasm0(basins, wasm.__wbindgen_export);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.d37web_load_scene_remote(retptr, this.__wbg_ptr, ptr0, len0, val4, ptr1, len1, ptr2, len2);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             if (r1) {
@@ -1461,6 +1509,23 @@ export class D37Web {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * @param {Uint32Array | number[]} words
+     */
+    release_spawn_chunks(words) {
+        const ptr0 = passArray32ToWasm0(words, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.d37web_release_spawn_chunks(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * Transfer terrain jobs from the pre-render worker batches to the live queue.
+     * @param {Uint32Array | number[]} words
+     */
+    reserve_spawn_chunks(words) {
+        const ptr0 = passArray32ToWasm0(words, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.d37web_reserve_spawn_chunks(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Discard a deliberate pause or visibility transition as a frame gap.
@@ -1867,6 +1932,12 @@ export class D37Web {
         return ret !== 0;
     }
     /**
+     * Warm local water samples after the page has sent the initial chunk jobs.
+     */
+    warm_spawn_water() {
+        wasm.d37web_warm_spawn_water(this.__wbg_ptr);
+    }
+    /**
      * @param {string} data
      */
     world_hitch(data) {
@@ -2004,6 +2075,67 @@ export class PlanetWorker {
         }
     }
     /**
+     * @param {Uint8Array | number[]} bytes
+     */
+    install_spawn_basins(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.planetworker_install_spawn_basins(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {Uint8Array | number[]} bytes
+     */
+    install_spawn_hydro(bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.planetworker_install_spawn_hydro(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {string} scene_ron
+     * @param {number} mesh0
+     * @param {number} mat0
+     * @returns {ScatterWorker}
+     */
+    make_scatter(scene_ron, mesh0, mat0) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +mesh0;
+            const val3 = +mat0;
+            const ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.planetworker_make_scatter(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return ScatterWorker.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {string} scene_ron
      */
     constructor(scene_ron) {
@@ -2032,6 +2164,12 @@ if (Symbol.dispose) PlanetWorker.prototype[Symbol.dispose] = PlanetWorker.protot
  * fly-hitch: the scatter tile builder of a Worker (scene text + the page's game rows from `scatter_rows`).
  */
 export class ScatterWorker {
+    static __wrap(ptr) {
+        const obj = Object.create(ScatterWorker.prototype);
+        obj.__wbg_ptr = ptr;
+        ScatterWorkerFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -2108,6 +2246,22 @@ export class WorldWorker {
         wasm.__wbg_worldworker_free(ptr, 0);
     }
     /**
+     * @returns {Uint8Array}
+     */
+    basin_snapshot() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.worldworker_basin_snapshot(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * "ticks world_hash mover_hash actions_hash pose_hash" (the single-thread / Worker equality test).
      * @returns {string}
      */
@@ -2166,22 +2320,30 @@ export class WorldWorker {
      * scene starts where it was made, the GAME section goes back into the game layer (same rule as `load_scene`).
      * @param {string} scene_ron
      * @param {Uint8Array | number[]} save
+     * @param {Uint8Array | number[] | null} [snapshot]
+     * @param {Uint8Array | number[] | null} [basins]
      */
-    constructor(scene_ron, save) {
+    constructor(scene_ron, save, snapshot, basins) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            let ptr0, len0, ptr1, len1;
+            let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
             try {
                 ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
                 len0 = WASM_VECTOR_LEN;
                 ptr1 = passArray8ToWasm0(save, wasm.__wbindgen_export);
                 len1 = WASM_VECTOR_LEN;
+                ptr2 = isLikeNone(snapshot) ? 0 : passArray8ToWasm0(snapshot, wasm.__wbindgen_export);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = isLikeNone(basins) ? 0 : passArray8ToWasm0(basins, wasm.__wbindgen_export);
+                len3 = WASM_VECTOR_LEN;
             } catch (e) {
+                if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
                 if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
                 if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
                 throw e;
             }
-            wasm.worldworker_new(retptr, ptr0, len0, ptr1, len1);
+            wasm.worldworker_new(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2541,6 +2703,32 @@ export function blocks_run(text, steps) {
 export function bridge_version() {
     const ret = wasm.bridge_version();
     return ret >>> 0;
+}
+
+/**
+ * Build the immutable graph in the world worker before the simulation starts.
+ * @param {string} scene_ron
+ * @returns {Uint8Array}
+ */
+export function build_spawn_hydro(scene_ron) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.build_spawn_hydro(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v2 = getArrayU8FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 1, 1);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
 }
 
 /**
@@ -3163,6 +3351,34 @@ export function mover_golden() {
 }
 
 /**
+ * Plan the same initial cut as the renderer, with no GPU or simulation initialization.
+ * @param {string} scene_ron
+ * @param {number} max
+ * @returns {Uint32Array}
+ */
+export function plan_spawn_chunks(scene_ron, max) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val2 = +max;
+        const ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.plan_spawn_chunks(retptr, ptr0, len0, val2);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v3 = getArrayU32FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 4, 4);
+        return v3;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * @returns {string}
  */
 export function planet_state_hash() {
@@ -3426,6 +3642,66 @@ export function settings_text() {
  */
 export function settings_theme_hint(light) {
     wasm.settings_theme_hint(light);
+}
+
+/**
+ * @param {string} scene_ron
+ * @returns {string | undefined}
+ */
+export function spawn_water_cache_key(scene_ron) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.spawn_water_cache_key(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        let v2;
+        if (r0 !== 0) {
+            v2 = getStringFromWasm0(r0, r1);
+            wasm.__wbindgen_export3(r0, r1 * 1, 1);
+        }
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * @param {string} scene_ron
+ * @param {Uint8Array | number[]} bytes
+ * @returns {boolean}
+ */
+export function valid_spawn_hydro(scene_ron, bytes) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(scene_ron, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.valid_spawn_hydro(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return r0 !== 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
 }
 
 /**
@@ -4560,7 +4836,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_21284(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_21333(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -5688,52 +5964,52 @@ function __wbg_get_imports() {
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_853);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_858);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 3329, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_21282);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 3331, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_21331);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 1, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_853_186);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_858_200);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("ErrorEvent")], shim_idx: 1, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_853_187);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_858_201);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 1567, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11396);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 1569, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11445);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 1568, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11397);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUUncapturedErrorEvent")], shim_idx: 1570, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11446);
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 1, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_853_190);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_858_204);
             return ret;
         },
         __wbindgen_generic_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 1567, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11396_191);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 1569, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11445_205);
             return ret;
         },
         __wbindgen_generic_0000000000000009: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 1567, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11396_192);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 1569, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_11445_206);
             return ret;
         },
         __wbindgen_generic_000000000000000a: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 7, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_858);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_863);
             return ret;
         },
         __wbindgen_generic_000000000000000b: function(arg0) {
@@ -5797,38 +6073,38 @@ function __wbg_get_imports() {
 }
 
 const lAudioContext = (typeof AudioContext !== 'undefined' ? AudioContext : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : undefined));
-function __wasm_bindgen_func_elem_858(arg0, arg1) {
-    wasm.__wasm_bindgen_func_elem_858(arg0, arg1);
+function __wasm_bindgen_func_elem_863(arg0, arg1) {
+    wasm.__wasm_bindgen_func_elem_863(arg0, arg1);
 }
 
-function __wasm_bindgen_func_elem_853(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_853(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_858(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_858(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_853_186(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_853_186(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_858_200(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_858_200(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_853_187(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_853_187(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_858_201(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_858_201(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_11397(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_11397(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_11446(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_11446(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_853_190(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_853_190(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_858_204(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_858_204(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_21284(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_21284(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_21333(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_21333(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_21282(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_21331(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_21282(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_21331(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -5839,10 +6115,10 @@ function __wasm_bindgen_func_elem_21282(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_11396(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_11445(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_11396(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_11445(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -5853,10 +6129,10 @@ function __wasm_bindgen_func_elem_11396(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_11396_191(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_11445_205(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_11396_191(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_11445_205(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -5867,10 +6143,10 @@ function __wasm_bindgen_func_elem_11396_191(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_11396_192(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_11445_206(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_11396_192(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_11445_206(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -6443,4 +6719,4 @@ async function __wbg_init_once(module_or_path) {
 
 export { initSync, __wbg_init as default };
 
-export const D37_GLUE_BUILD = '5d8460f3a9';
+export const D37_GLUE_BUILD = '03e816b4a7';
