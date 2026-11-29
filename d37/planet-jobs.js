@@ -6,9 +6,19 @@ export function terrainWorkerCount(cores, touch, separateWorld, configured = 4) 
   return Math.max(0, Math.min(configured, touch ? 2 : 4, available));
 }
 
+// The terrain builders receive the drainage graph independently of main-thread GPU setup.
+export function terrainHydroPorts(pool) {
+  return pool.map(slot => {
+    const { port1, port2 } = new MessageChannel();
+    slot.hydroPort = port2;
+    return port1;
+  });
+}
+
 export function planetJobs(app, pool) {
   let rows;
   let chunkDispatches = 0;
+  let nextChunkJob = 0;
 
   function scatter(idle, offset, max) {
     if (max <= 0) return 0;
@@ -28,6 +38,15 @@ export function planetJobs(app, pool) {
 
   return (idle, loaded) => {
     app.set_dig_background?.(pool.some(slot => slot.ready && !slot.dead));
+    if (loaded && app.chunk_selected) {
+      for (const slot of pool) {
+        const job = slot.chunk;
+        if (job && !job.cancelled && !slot.dead && !app.chunk_selected(job.lo, job.hi)) {
+          job.cancelled = true;
+          slot.w.postMessage({ type: 'cancel-chunk', ticket: job.ticket });
+        }
+      }
+    }
     if (!idle.length) return;
     // Independent cave bricks can be meshed together. Reserve a lane for surface chunks
     // while other terrain workers keep streaming the visible world.
@@ -58,11 +77,25 @@ export function planetJobs(app, pool) {
     for (let i = 0; i < count; i++) {
       const slot = idle[first + i];
       slot.busy = true;
-      slot.w.postMessage({ type: 'chunk', lo: jobs[i * 2], hi: jobs[i * 2 + 1] });
+      const job = { ticket: ++nextChunkJob, lo: jobs[i * 2], hi: jobs[i * 2 + 1] };
+      slot.chunk = job;
+      slot.w.postMessage({ type: 'chunk', ...job });
     }
     chunkDispatches = Math.min(3, chunkDispatches + count);
     scatter(idle, first + count, Math.min(idle.length - first - count, room));
   };
+}
+
+export function finishChunkJob(app, slot, message) {
+  const job = slot.chunk;
+  if (!job || (message && message.ticket !== job.ticket)) return;
+  slot.chunk = null;
+  slot.busy = false;
+  if (message?.bytes && (!job.cancelled || app.chunk_selected(job.lo, job.hi))) {
+    app.push_chunk(new Uint8Array(message.bytes), message.ms);
+  } else {
+    app.abandon_chunk?.(job.lo, job.hi);
+  }
 }
 
 export function finishDigJob(app, slot, message) {

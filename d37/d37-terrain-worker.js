@@ -7,10 +7,12 @@
 //   beside the page (materials/cc0/<stem>_albedo.png, _surface.png; ep15-look L2), else made by code);
 //   {type:'scatter', w, rows} -> {type:'scatter', w, bytes, ms}   (fly-hitch: one scatter LOD tile; w = the job's
 //   5 words from take_scatter_jobs, rows = scatter_rows(); the builder is made on the first job).
-import init, { ColumnWorker, PlanetWorker, ScatterWorker, D37_GLUE_BUILD, ground_layer, ground_layer_cc0, ground_layer_cc0_stem } from './d37_web.js';
+import init, { ColumnWorker, PlanetWorker, D37_GLUE_BUILD, ground_layer, ground_layer_cc0, ground_layer_cc0_stem } from './d37_web.js';
 
 let mesher = null, builder = null, scatter = null, sceneText = '';
-let chunkCache = null, pendingWrites = 0, writes = 0;
+let chunkCache = null, writeTimer = 0, writing = false, batches = 0;
+const chunkWrites = [];
+let cancelHydro, activeChunk;
 const CHUNK_STORE = 'chunks';
 const CHUNK_LIMIT = 2048;
 const CHUNK_BYTES_LIMIT = 96 * 1024;
@@ -55,30 +57,46 @@ function readChunk(cache, key) {
   });
 }
 
-function keepChunk(cache, key, bytes) {
-  if (pendingWrites >= 4) return;
-  try {
-    const tx = cache.db.transaction(CHUNK_STORE, 'readwrite');
-    const store = tx.objectStore(CHUNK_STORE);
-    store.put({ key, bytes, created: Date.now() });
-    pendingWrites++;
-    tx.oncomplete = tx.onabort = () => { pendingWrites--; };
-    if (writes++ % 32 !== 0) return;
-    const count = store.count();
-    count.onsuccess = () => {
-      let excess = count.result - CHUNK_LIMIT;
-      if (excess <= 0) return;
-      const oldest = store.index('created').openKeyCursor();
-      oldest.onsuccess = () => {
-        const row = oldest.result;
-        if (!row || excess-- <= 0) return;
-        store.delete(row.primaryKey);
-        row.continue();
+function scheduleChunkWrites(cache) {
+  if (!chunkWrites.length || writeTimer || writing) return;
+  writeTimer = setTimeout(() => {
+    writeTimer = 0;
+    const batch = chunkWrites.splice(0);
+    try {
+      const tx = cache.db.transaction(CHUNK_STORE, 'readwrite');
+      writing = true;
+      tx.oncomplete = tx.onabort = () => {
+        writing = false;
+        scheduleChunkWrites(cache);
       };
-    };
-  } catch {
-    // World streaming can always regenerate when storage is unavailable.
-  }
+      const store = tx.objectStore(CHUNK_STORE);
+      for (const row of batch) store.put(row);
+      if (batches++ % 4 !== 0) return;
+      const count = store.count();
+      count.onsuccess = () => {
+        let excess = count.result - CHUNK_LIMIT;
+        if (excess <= 0) return;
+        const oldest = store.index('created').openKeyCursor();
+        oldest.onsuccess = () => {
+          const row = oldest.result;
+          if (!row || excess-- <= 0) return;
+          store.delete(row.primaryKey);
+          row.continue();
+        };
+      };
+    } catch {
+      // If storage closes, the meshes can still be used and regenerated.
+      writing = false;
+      scheduleChunkWrites(cache);
+    }
+  }, 32);
+}
+
+function keepChunk(cache, key, bytes) {
+  if (chunkWrites.length >= 32) chunkWrites.shift();
+  // The caller transfers the mesh buffer to the renderer immediately.
+  chunkWrites.push({ key, bytes: bytes.slice(), created: Date.now() });
+  scheduleChunkWrites(cache);
 }
 
 function validChunk(bytes, lo, hi) {
@@ -95,7 +113,7 @@ function validScatter(bytes, words) {
     && 184 + data.getUint32(176, true) * 64 + data.getUint32(180, true) * 16 === bytes.byteLength;
 }
 
-async function loadTerrain(address, valid, build) {
+async function loadTerrain(address, valid, build, cancelled) {
   let timer;
   let cache, key, bytes;
   try {
@@ -116,6 +134,12 @@ async function loadTerrain(address, valid, build) {
   }
   const fromDisk = valid(bytes);
   if (!fromDisk) {
+    if (cancelled) {
+      // A worker message can supersede the request while the disk read is
+      // pending. Give it a chance before entering the synchronous mesher.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (cancelled()) return null;
+    }
     const built = build();
     bytes = built.buffer.slice(built.byteOffset, built.byteOffset + built.byteLength);
     if (cache && valid(bytes)) keepChunk(cache, key, bytes);
@@ -140,7 +164,7 @@ async function run(m) {
         ['scatter', ...m.rows, ...m.w],
         cached => validScatter(cached, m.w),
         () => {
-          if (!scatter) scatter = new ScatterWorker(sceneText, m.rows[0], m.rows[1]);
+          if (!scatter) scatter = builder.make_scatter(sceneText, m.rows[0], m.rows[1]);
           return scatter.build(Uint32Array.from(m.w));
         },
       );
@@ -166,12 +190,19 @@ async function run(m) {
     return;
   }
   if (m.type === 'chunk') {
-    const { bytes, fromDisk } = await loadTerrain(
+    const result = await loadTerrain(
       ['ground', m.hi, m.lo],
       cached => validChunk(cached, m.lo, m.hi),
       () => builder.build(m.lo, m.hi),
+      m.ticket === undefined ? undefined : () => m.cancelled,
     );
-    postMessage({ type: 'chunk', bytes, ms: performance.now() - t0, fromDisk }, [bytes]);
+    if (activeChunk === m) activeChunk = null;
+    if (!result || m.cancelled) {
+      postMessage({ type: 'chunk-cancelled', ticket: m.ticket });
+      return;
+    }
+    const { bytes, fromDisk } = result;
+    postMessage({ type: 'chunk', ticket: m.ticket, bytes, ms: performance.now() - t0, fromDisk, bootstrap: m.bootstrap }, [bytes]);
     return;
   }
   const bytes = mesher.mesh(m.cx, m.cz);
@@ -184,17 +215,47 @@ onmessage = async (ev) => {
   try {
     if (m.type === 'init') {
       // a host page that compiled the module already passes it (engine-host.js): no second download or compile
+      const graph = m.hydroPort ? new Promise((resolve) => {
+        const finish = (value) => {
+          clearTimeout(deadline);
+          m.hydroPort.close();
+          cancelHydro = undefined;
+          resolve(value);
+        };
+        const deadline = setTimeout(() => finish(null), 20000);
+        cancelHydro = () => finish(null);
+        m.hydroPort.onmessage = (e) => finish(e.data);
+      }) : null;
       await init({ module_or_path: m.module || new URL('./d37_web_bg.wasm', import.meta.url) });
       sceneText = m.scene;
       if (m.planet) {
-        builder = new PlanetWorker(m.scene);
+        const next = new PlanetWorker(m.scene);
         if (m.cacheChunks !== false) chunkCache = chunkStore(m.scene);
+        const water = await graph;
+        if (water) {
+          try {
+            next.install_spawn_hydro(water.graph);
+            if (water.basins?.length) next.install_spawn_basins(water.basins);
+          } catch (e) { console.warn('d37 terrain water cache:', e); }
+        }
+        builder = next;
       } else {
         mesher = new ColumnWorker(m.scene);
       }
       postMessage({ type: 'ready' });
+      if (m.bootstrap?.length) {
+        for (let i = 0; i < m.bootstrap.length; i += 2) {
+          await run({ type: 'chunk', lo: m.bootstrap[i], hi: m.bootstrap[i + 1], bootstrap: true });
+        }
+        postMessage({ type: 'bootstrap-done' });
+      }
       while (pending.length) await run(pending.shift());
+    } else if (m.type === 'cancel-chunk') {
+      if (activeChunk?.ticket === m.ticket) activeChunk.cancelled = true;
+    } else if (m.type === 'hydro-cancel') {
+      cancelHydro?.();
     } else if (m.type === 'job' || m.type === 'chunk' || m.type === 'ground' || m.type === 'scatter' || m.type === 'dig') {
+      if (m.type === 'chunk' && m.ticket !== undefined) activeChunk = m;
       if (mesher || builder) await run(m); else pending.push(m);
     }
   } catch (e) {
