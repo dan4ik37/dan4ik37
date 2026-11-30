@@ -125,11 +125,10 @@ const READY = `typeof sbClient !== 'undefined' && !!sbClient && !!window.D37Rout
 const GO = p => `(D37Route.go(${JSON.stringify(p)}), true)`;
 const LOADED = `!!(D37Hub._st.h && D37Hub._st.h.state.loaded)`;
 const ENGINE_LOOK = `(() => { const h = D37Hub._st.h; if (!h) return null; const s = h.stats(); return { body: s && s.body, text: h.state.app.wardrobe_look() }; })()`;
-// гардероб в движке: «👕» → «Мальчик» → первый ещё не выбранный цвет первой части (настоящие кнопки панели)
+// В студии панель открывается при входе. В мире B открывает выбор игровых существ.
+const WARDROBE_OPEN = `document.querySelector('.d37h-wardrobe')?.style.display === 'block'`;
 const DRESS = `(async () => {
-  const w = document.querySelector('.d37h-ward'); if (!w) return 'нет кнопки гардероба';
-  if (document.querySelector('.d37h-wardrobe').style.display !== 'block') w.click();
-  for (let i = 0; i < 30 && document.querySelector('.d37h-wardrobe').style.display !== 'block'; i++) await new Promise(r => setTimeout(r, 100));
+  if (!(${WARDROBE_OPEN})) return 'не открылась панель студии';
   const boy = [...document.querySelectorAll('.d37h-wardrobe button')].find(b => /Мальч/i.test(b.textContent)); if (!boy) return 'нет кнопки «Мальчик»';
   boy.click();
   // ждём, пока движок возьмёт тело и панель перерисуется под мальчика (его части и цвета)
@@ -138,6 +137,29 @@ const DRESS = `(async () => {
   sw.click();
   return 'ok:' + sw.title;
 })()`;
+
+async function dressInStudio(C){
+  await C.ev(GO('/hub/wardrobe'));
+  if (!await playUntilLoaded(C, 'студия гардероба')) throw new Error('Студия гардероба не загрузилась');
+  ok(await C.until(WARDROBE_OPEN, 3000), 'студия сама открыла панель');
+  const before = await C.ev(ENGINE_LOOK);
+  const r = await C.ev(DRESS);
+  ok(/^ok:/.test(r), 'гардероб: «Мальчик» + цвет', r);
+  const changed = await C.until(`(() => { const l = ${ENGINE_LOOK}; return l?.body === 'boy' && !!l.text && l.text !== ${JSON.stringify(before?.text ?? '')}; })()`, 5000);
+  const look = await C.ev(ENGINE_LOOK);
+  ok(changed, 'движок: мальчик, цвета поменялись', { before, after: look });
+  ok(await C.until(`D37Settings.get('d37body') === 'boy' && D37Settings.get('d37look') === ${JSON.stringify(look?.text)} && !!D37Settings.get('d37look')`, 8000), 'образ записан в настройки браузера', await C.ev(`[D37Settings.get('d37body'), D37Settings.get('d37look')]`));
+  await C.shot('wardrobe_open_pc.png');
+  await C.ev(`[...document.querySelectorAll('.d37h-wardrobe button')].find(b => b.textContent === 'Готово').click(), true`);
+  ok(await C.until(`!D37Hub.active && location.pathname === '/hub'`, 15000), '«Готово»: студия закрылась');
+  return look;
+}
+
+async function pressWardrobe(C){
+  for (const type of ['keyDown', 'keyUp']) {
+    await C.send('Input.dispatchKeyEvent', { type, code: 'KeyB', key: 'b', windowsVirtualKeyCode: 66 });
+  }
+}
 
 async function playUntilLoaded(C, label){
   const t0 = Date.now();
@@ -293,6 +315,7 @@ async function playUntilLoaded(C, label){
           await C.ev(`localStorage.removeItem('d37_theme'), true`); await C.send('Page.reload'); await C.until(READY, 60000);
           // «Играть» — экран загрузки, потом планета внутри сайта
           await C.view(1366, 800, false);
+          const want = await dressInStudio(C);
           // EP11: карточка «Играть» заполняется после чтения сохранения (IndexedDB) — ждём её кнопки, иначе клик по «/hub/play» без мира = клетка
           await C.until(`document.querySelector('#hub-page [data-tile="play"] .hub-spawn')?.childElementCount > 0`, 10000);
           await C.ev(`(document.querySelector('#hub-page [data-tile="play"] a[href="/hub/play/tribe"]') || document.querySelector('#hub-page [data-tile="play"] a.hub-play-main')).click(), true`);   // W8: без сохранения главная кнопка — «Новый мир» (клетка); рубить дерево — сразу с племени
@@ -304,18 +327,15 @@ async function playUntilLoaded(C, label){
             await sleep(2500);
             ok(await C.ev(`document.querySelector('.hub-play .hub-load').hidden === true`), 'экран загрузки убран');
             await C.shot('game_in_site_pc.png');
-            const look0 = await C.ev(ENGINE_LOOK);
-            const r = await C.ev(DRESS);
-            ok(/^ok:/.test(r), 'гардероб: «Мальчик» + цвет', r);
-            ok(await C.until(`D37Settings.get('d37body') === 'boy' && D37Settings.get('d37look') !== ''`, 8000), 'образ записан в настройки браузера', await C.ev(`[D37Settings.get('d37body'), D37Settings.get('d37look')]`));
-            await C.shot('wardrobe_open_pc.png');
-            const want = await C.ev(ENGINE_LOOK);
-            ok(want && want.body === 'boy' && want.text && want.text !== look0.text, 'движок: мальчик, цвета поменялись', { before: look0, after: want });
+            await pressWardrobe(C);
+            ok(await C.until(WARDROBE_OPEN + ` && !!document.querySelector('.d37h-wardrobe button.on')`, 3000), 'B в мире: открылась панель с текущим существом');
+            await pressWardrobe(C);
+            ok(await C.until(`!(${WARDROBE_OPEN})`, 3000), 'B в мире: панель закрылась');
             // EP7: игра в долине — дерево рубится действием (E), верстак ставится, автосохранение уходит в мир
             const GS = `D37Hub._st.h.gameStats()`;
             const g0 = await C.ev(GS);
             ok(g0 && g0.on === true && g0.ring > 150, 'долина: игровой слой включён, вокруг деревья, камни, ягоды', g0);
-            await C.ev(`(D37Hub._st.h.send({ t: 'wardrobe', on: false }), D37Hub._st.h.state.app.admin('game plant tree_broad 1.2'), true)`);
+            await C.ev(`(D37Hub._st.h.state.app.admin('game plant tree_broad 1.2'), true)`);
             await sleep(300);
             const chop = () => C.ev(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true })), setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE', bubbles: true })), 6500), true)`);
             await chop();
@@ -436,15 +456,12 @@ async function playUntilLoaded(C, label){
           await C.ev(login);
           await sleep(1500);
           ok(await C.until(`/Тестер/.test((document.querySelector('#hub-page .hub-acc') || document.querySelector('#hub-page .hc-me'))?.textContent || '')`, 8000), 'меню: «Ты играешь как Тестер»');
+          const want = await dressInStudio(C);
+          for (let i = 0; i < 50 && !(FAKE.prefs?.d37body === 'boy' && FAKE.prefs.d37look === want?.text); i++) await sleep(200);
+          ok(FAKE.prefs?.d37body === 'boy' && FAKE.prefs.d37look === want?.text, 'образ ушёл в аккаунт (prefs_set)', FAKE.prefs && { body: FAKE.prefs.d37body, look: FAKE.prefs.d37look });
           await C.ev(GO('/hub/play'));
           if (await playUntilLoaded(C, 'вход')) {
             ok(FAKE.calls.includes('cloud_list'), 'облако спрошено при входе в игру (cloud_list)', FAKE.calls);
-            const r = await C.ev(DRESS);
-            ok(/^ok:/.test(r), 'гардероб: «Мальчик» + цвет', r);
-            ok(await C.until(`D37Settings.get('d37body') === 'boy'`, 8000), 'образ в настройках');
-            const want = await C.ev(ENGINE_LOOK);
-            for (let i = 0; i < 50 && !(FAKE.prefs && FAKE.prefs.d37body === 'boy'); i++) await sleep(200);
-            ok(FAKE.prefs && FAKE.prefs.d37body === 'boy' && FAKE.prefs.d37look === want.text, 'образ ушёл в аккаунт (prefs_set)', FAKE.prefs && { body: FAKE.prefs.d37body, look: FAKE.prefs.d37look });
             // 21.11: раньше здесь ждали версию 1 — будто сохранение при выходе первое. Но движок сам просит сохранить мир раньше (save_ready →
             // saveWorld), и первое такое сохранение сразу идёт в облако (по замыслу: «не чаще раза в 25 с, при выходе — сразу»). Поэтому
             // проверяем само сохранение при выходе: оно одно (ровно одна новая запись в облаке, не две) и версия выросла ровно на 1.
