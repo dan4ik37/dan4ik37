@@ -161,6 +161,19 @@ async function pressWardrobe(C){
   }
 }
 
+async function checkGameWardrobe(C){
+  await pressWardrobe(C);
+  const bodies = `(() => { const row = document.querySelector('.d37h-wardrobe .d37h-wr'); return row ? [...row.querySelectorAll('button')].map(b => b.textContent) : []; })()`;
+  ok(await C.until(`${WARDROBE_OPEN} && ${bodies}.join(',') === 'Когтезуб,Рогач'`, 3000), 'B в мире: только Когтезуб и Рогач', await C.ev(bodies));
+  await C.ev(`[...document.querySelectorAll('.d37h-wardrobe button')].find(b => b.textContent === 'Рогач').click()`);
+  ok(await C.until(`JSON.parse(D37Hub._st.h.state.app.wardrobe_json()).body === 'rogach'`, 3000), 'в гардеробе выбрал Рогача');
+  await C.ev(`[...document.querySelectorAll('.d37h-wardrobe button')].find(b => b.textContent === 'Когтезуб').click()`);
+  ok(await C.until(`JSON.parse(D37Hub._st.h.state.app.wardrobe_json()).body === 'kogtezub'`, 3000), 'в гардеробе вернулся к Когтезубу');
+  await C.shot('game_wardrobe_pc.png');
+  await pressWardrobe(C);
+  ok(await C.until(`!(${WARDROBE_OPEN})`, 3000), 'B в мире: панель закрылась');
+}
+
 async function playUntilLoaded(C, label){
   const t0 = Date.now();
   const ok1 = await C.until(LOADED, 120000);
@@ -327,10 +340,7 @@ async function playUntilLoaded(C, label){
             await sleep(2500);
             ok(await C.ev(`document.querySelector('.hub-play .hub-load').hidden === true`), 'экран загрузки убран');
             await C.shot('game_in_site_pc.png');
-            await pressWardrobe(C);
-            ok(await C.until(WARDROBE_OPEN + ` && !!document.querySelector('.d37h-wardrobe button.on')`, 3000), 'B в мире: открылась панель с текущим существом');
-            await pressWardrobe(C);
-            ok(await C.until(`!(${WARDROBE_OPEN})`, 3000), 'B в мире: панель закрылась');
+            await checkGameWardrobe(C);
             // EP7: игра в долине — дерево рубится действием (E), верстак ставится, автосохранение уходит в мир
             const GS = `D37Hub._st.h.gameStats()`;
             const g0 = await C.ev(GS);
