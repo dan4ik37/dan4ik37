@@ -280,6 +280,7 @@
             if (e1) { ok.disabled = false; err.textContent = 'Такой ник сейчас нельзя — попробуй другой'; return; }
             if (typeof currentProfile !== 'undefined' && currentProfile) currentProfile.nick = nick;
             try { if (typeof chatNick !== 'undefined') chatNick = nick; localStorage.setItem('d37_nick', nick); } catch (e) {}
+            try { if (typeof trackOnline === 'function') trackOnline(); } catch (e) {}   // «Сейчас на сайте» — новый ник всем
             try { if (typeof updateGlobalAuthBtn === 'function') updateGlobalAuthBtn(); } catch (e) {}
           }
           lsSet('d37_welcome_' + u.id, '1');

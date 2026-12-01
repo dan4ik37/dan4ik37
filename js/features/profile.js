@@ -1269,6 +1269,7 @@ async function saveProfileNick(){
     if (currentProfile) currentProfile.nick = nick;
     chatNick = nick;
     try { localStorage.setItem('d37_nick', nick); } catch(e) {}
+    try { if (typeof trackOnline === 'function') trackOnline(); } catch(e) {}   // «Сейчас на сайте» — новый ник всем
     document.getElementById('profileNick').textContent = nick;
     toggleNickEdit(false);
     const np = document.getElementById('profileNickPrompt'); if (np) np.hidden = true;   // «Придумай ник» больше не нужен
