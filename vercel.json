@@ -154,6 +154,17 @@
   ],
   "redirects": [
     {
+      "source": "/:path((?!api/).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "dan4ik37.vercel.app"
+        }
+      ],
+      "destination": "https://www.dan4ik37.com/:path",
+      "permanent": true
+    },
+    {
       "source": "/play/d37",
       "destination": "/hub/play",
       "permanent": false
