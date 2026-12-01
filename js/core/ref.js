@@ -135,7 +135,9 @@
   }
 
   const origin = () => {
-    try { const o = root.location?.origin; if (o && /^https?:\/\//.test(o)) return o; } catch (e) {}
+    // ссылки-приглашения всегда на главный адрес (SITE), даже если сайт открыт через старый dan4ik37.vercel.app;
+    // свой адрес — только на локальной разработке
+    try { const o = root.location?.origin; if (o && /^https?:\/\//.test(o) && /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$|\.test$/.test(new URL(o).hostname)) return o; } catch (e) {}
     return SITE;
   };
   // Своя ссылка: /r/<код>, to — куда позвать (games/chess/abcd, games/world, g/<id>…)
@@ -154,7 +156,7 @@
     if (!c || !url) return url;
     try {
       const u = new URL(url, origin());
-      const own = u.origin === origin() || /(^|\.)dan4ik37\.vercel\.app$/.test(u.hostname);
+      const own = u.origin === origin() || /(^|\.)(dan4ik37\.vercel\.app|dan4ik37\.com)$/.test(u.hostname);
       if (!own || u.searchParams.has('ref') || /^\/r\//.test(u.pathname)) return url;
       u.searchParams.set('ref', c);
       touch();

@@ -49,7 +49,7 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
     const P = s => JSON.stringify(R.parse(s));
     ok(P('k7m2qz') === '{"c":"k7m2qz","k":"code"}', 'разбор: код');
     ok(P('  K7M-2QZ ') === '{"c":"k7m2qz","k":"code"}' && P('k7m 2qz') === '{"c":"k7m2qz","k":"code"}', 'разбор: регистр, пробелы и дефис не мешают');
-    ok(P('https://dan4ik37.vercel.app/r/K7M2QZ?to=games%2Fchess') === '{"c":"k7m2qz","k":"code"}', 'разбор: ссылка /r/<код>');
+    ok(P('https://www.dan4ik37.com/r/K7M2QZ?to=games%2Fchess') === '{"c":"k7m2qz","k":"code"}', 'разбор: ссылка /r/<код>');
     ok(P('https://dan4ik37.vercel.app/games/chess?ref=bcd234&s=5') === '{"c":"bcd234","k":"code"}', 'разбор: ?ref= в ссылке');
     ok(P('Вася') === '{"c":"вася","k":"nick"}' && P('?ref=%D0%92%D0%B0%D1%81%D1%8F') === '{"c":"вася","k":"nick"}', 'разбор: старый ник (кириллица, из ссылки)');
     ok(R.parse('') === null && R.parse('<script>') === null && R.parse('a'.repeat(25)) === null && R.parse(null) === null, 'разбор: мусор — null');
@@ -107,7 +107,7 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
   }
   // /r/<код>: d37RefStore — то же правило
   {
-    const e = head('https://dan4ik37.vercel.app/r/k7m2qz');
+    const e = head('https://www.dan4ik37.com/r/k7m2qz');
     e.run(`d37RefStore('k7m2qz', 'link', 'games/world')`);
     ok(JSON.stringify(stored(e)) === '{"c":"k7m2qz","k":"code","s":"link","p":"games/world"}', '/r/<код>: d37RefStore записывает код и «куда»');
     e.run(`d37RefStore('bcd234', 'link', '')`);
@@ -143,7 +143,7 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
     ok(e.R.wrap('https://dan4ik37.vercel.app/g/AbC123') === 'https://dan4ik37.vercel.app/g/AbC123?ref=mnp234', 'wrap: игра игрока /g/');
     ok(e.R.wrap('https://dan4ik37.vercel.app/games/chess?s=5&n=x') === 'https://dan4ik37.vercel.app/games/chess?s=5&n=x&ref=mnp234', 'wrap: «Вызов» с рекордом');
     ok(e.R.wrap('https://example.com/x') === 'https://example.com/x' && e.R.wrap('https://dan4ik37.vercel.app/?ref=bcd234') === 'https://dan4ik37.vercel.app/?ref=bcd234'
-      && e.R.wrap('https://dan4ik37.vercel.app/r/mnp234') === 'https://dan4ik37.vercel.app/r/mnp234', 'wrap: чужой сайт, уже с ref, /r/ — как есть');
+      && e.R.wrap('https://www.dan4ik37.com/r/mnp234') === 'https://www.dan4ik37.com/r/mnp234', 'wrap: чужой сайт, уже с ref, /r/ — как есть');
     await new Promise(r => setTimeout(r, 10));
     ok(calls.filter(c => c[0] === 'ref_ping' && c[1].p_active === true).length === 1, 'поделился — один ref_ping(p_active) в день (сервер запомнит IP/устройство)');
     e.ctx.currentUser = { id: 'u2' };
@@ -189,14 +189,14 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
   {
     // ссылка и «Поделиться»
     const e = spa('https://dan4ik37.vercel.app/#/invite'), R = e.R;
-    ok(R.link('k7m2qz') === 'https://dan4ik37.vercel.app/r/k7m2qz' && R.link('k7m2qz', 'games/chess/abcd') === 'https://dan4ik37.vercel.app/r/k7m2qz?to=games%2Fchess%2Fabcd'
-      && R.link('k7m2qz', '#/games/world') === 'https://dan4ik37.vercel.app/r/k7m2qz?to=games%2Fworld', 'ссылка: /r/<код> и ?to=<куда>');
-    ok(R.link('k7m2qz', '"><script>') === 'https://dan4ik37.vercel.app/r/k7m2qz' && R.link('плохо') === '', 'ссылка: мусор в «куда» отброшен, плохой код — пусто');
+    ok(R.link('k7m2qz') === 'https://www.dan4ik37.com/r/k7m2qz' && R.link('k7m2qz', 'games/chess/abcd') === 'https://www.dan4ik37.com/r/k7m2qz?to=games%2Fchess%2Fabcd'
+      && R.link('k7m2qz', '#/games/world') === 'https://www.dan4ik37.com/r/k7m2qz?to=games%2Fworld', 'ссылка: /r/<код> и ?to=<куда>');
+    ok(R.link('k7m2qz', '"><script>') === 'https://www.dan4ik37.com/r/k7m2qz' && R.link('плохо') === '', 'ссылка: мусор в «куда» отброшен, плохой код — пусто');
     const loc = spa('http://localhost:5558/#/invite');
     ok(loc.R.link('k7m2qz') === 'http://localhost:5558/r/k7m2qz', 'ссылка: свой адрес сайта (локально — localhost)');
-    const s = R.shareUrls('https://dan4ik37.vercel.app/r/k7m2qz', 'Залетай & играй 🎁');
-    ok(s.tg === 'https://t.me/share/url?url=https%3A%2F%2Fdan4ik37.vercel.app%2Fr%2Fk7m2qz&text=%D0%97%D0%B0%D0%BB%D0%B5%D1%82%D0%B0%D0%B9%20%26%20%D0%B8%D0%B3%D1%80%D0%B0%D0%B9%20%F0%9F%8E%81'
-      && s.vk.startsWith('https://vk.com/share.php?url=https%3A%2F%2Fdan4ik37.vercel.app%2Fr%2Fk7m2qz&title=') && s.wa.startsWith('https://wa.me/?text=') && s.wa.endsWith('%20https%3A%2F%2Fdan4ik37.vercel.app%2Fr%2Fk7m2qz'), '«Поделиться»: Telegram, ВКонтакте, WhatsApp', s);
+    const s = R.shareUrls('https://www.dan4ik37.com/r/k7m2qz', 'Залетай & играй 🎁');
+    ok(s.tg === 'https://t.me/share/url?url=https%3A%2F%2Fwww.dan4ik37.com%2Fr%2Fk7m2qz&text=%D0%97%D0%B0%D0%BB%D0%B5%D1%82%D0%B0%D0%B9%20%26%20%D0%B8%D0%B3%D1%80%D0%B0%D0%B9%20%F0%9F%8E%81'
+      && s.vk.startsWith('https://vk.com/share.php?url=https%3A%2F%2Fwww.dan4ik37.com%2Fr%2Fk7m2qz&title=') && s.wa.startsWith('https://wa.me/?text=') && s.wa.endsWith('%20https%3A%2F%2Fwww.dan4ik37.com%2Fr%2Fk7m2qz'), '«Поделиться»: Telegram, ВКонтакте, WhatsApp', s);
     const d1 = R.device(), d2 = R.device();
     ok(/^[A-Za-z0-9_-]{24}$/.test(d1) && d1 === d2, 'ключ браузера: случайный, один и тот же');
   }
@@ -249,8 +249,8 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
     ok(rsOk, 'коды коррекции: синдромы — ноль');
     const verInfo = v => { let rem = v; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25); return (v << 12) | rem; };
     ok(verInfo(7) === 0x07c94 && verInfo(8) === 0x085bc && verInfo(9) === 0x09a99 && verInfo(10) === 0x0a4d3, 'сведения о версии 7–10 — как в стандарте');
-    const texts = ['https://dan4ik37.vercel.app/r/k7m2qz', 'https://dan4ik37.vercel.app/r/k7m2qz?to=games%2Fchess%2Fabcd', 'Привет, это Денчик37! 🎁',
-      'x', 'https://dan4ik37.vercel.app/r/k7m2qz?to=games%2Fstudio3d%2Fplay%2Fabcdefghijkl%2Fqwerty1234567890abcdefghij1234567890' + 'z'.repeat(60), 'https://dan4ik37.vercel.app/r/k7m2qz?to=' + 'q'.repeat(171)];
+    const texts = ['https://www.dan4ik37.com/r/k7m2qz', 'https://www.dan4ik37.com/r/k7m2qz?to=games%2Fchess%2Fabcd', 'Привет, это Денчик37! 🎁',
+      'x', 'https://www.dan4ik37.com/r/k7m2qz?to=games%2Fstudio3d%2Fplay%2Fabcdefghijkl%2Fqwerty1234567890abcdefghij1234567890' + 'z'.repeat(60), 'https://www.dan4ik37.com/r/k7m2qz?to=' + 'q'.repeat(171)];
     const qs = texts.map(t => Q.make(t));
     ok(qs.every(q => q && q.size === 17 + 4 * q.version && q.mask >= 0 && q.mask < 8), 'make: размер по версии, маска 0–7', qs.map(q => q && [q.version, q.mask]));
     ok(qs[0].version === 3 && qs[4].version >= 7 && qs[5].version === 10, 'короткая ссылка — версия 3, длинные — 9 и 10 (блок версии, блоки разной длины)', qs.map(q => q.version));
@@ -333,7 +333,7 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
       list: [{ nick: 'GoogleGuy', lv: 13, st: 'ok', m: { l3: true, l5: true, l10: true }, id: 'g1', at: '2026-10-15T09:00:00Z' }, { nick: 'Malysh', lv: 3, st: 'ok', m: { l3: true, l5: false, l10: false }, hid: true },
         { nick: 'Dvoinik', lv: 3, st: 'no', m: { l3: true, l5: false, l10: false } }], invited: null }, off: false, err: false, place: '' });
     h = I._test.page();
-    ok(h.includes('value="https://dan4ik37.vercel.app/r/k7m2qz"') && h.includes('data-a="tg"') && h.includes('data-a="vk"') && h.includes('data-a="wa"') && h.includes('data-a="qr"') && h.includes('data-a="copy"'), 'вошёл: ссылка /r/<код>, Telegram, ВК, WhatsApp, QR, «Скопировать»');
+    ok(h.includes('value="https://www.dan4ik37.com/r/k7m2qz"') && h.includes('data-a="tg"') && h.includes('data-a="vk"') && h.includes('data-a="wa"') && h.includes('data-a="qr"') && h.includes('data-a="copy"'), 'вошёл: ссылка /r/<код>, Telegram, ВК, WhatsApp, QR, «Скопировать»');
     ok(h.includes('id="rfPlace"') && h.includes('value="games/chess"') && h.includes('🌍 Мир Денчика'), '«Куда позвать»: мир и игры');
     ok(h.includes('🏆 Все ступени пройдены') === false && h.includes('След «Салют»') && h.includes('1 из 10'), 'ступени: следующая — «Салют», 1 из 10 друзей до 10 ур.');
     ok(h.includes('💎 Бонус за поддержку') && h.includes('120 из 500'), 'бонус за поддержку: 120 из 500 в этом месяце');
@@ -341,7 +341,7 @@ const stored = e => { try { const r = JSON.parse(e.store.d37_ref2 || 'null'); if
     ok(h.includes('Попугай') && h.includes('Мегафон') && h.includes('Рамка «Посол» вместо рамки уровня'), 'заработанное: вещи и переключатель рамки');
     ok(h.includes('3 награды ждут'), 'отложенные награды — видно');
     ST.place = 'games/chess';
-    ok(I.myLink() === 'https://dan4ik37.vercel.app/r/k7m2qz?to=games%2Fchess' && /«Шахматы»/.test(I.shareText()), '«Куда позвать»: игра → ссылка ?to= и текст «Сыграй со мной в «Шахматы»»');
+    ok(I.myLink() === 'https://www.dan4ik37.com/r/k7m2qz?to=games%2Fchess' && /«Шахматы»/.test(I.shareText()), '«Куда позвать»: игра → ссылка ?to= и текст «Сыграй со мной в «Шахматы»»');
     ST.place = '';
     e.ctx.D37Age = { kid: () => true };
     h = I._test.page();
