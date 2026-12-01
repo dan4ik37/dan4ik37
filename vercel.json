@@ -154,6 +154,17 @@
   ],
   "redirects": [
     {
+      "source": "/api/auth",
+      "has": [
+        {
+          "type": "host",
+          "value": "dan4ik37.vercel.app"
+        }
+      ],
+      "destination": "https://www.dan4ik37.com/api/auth",
+      "permanent": false
+    },
+    {
       "source": "/:path((?!api/).*)",
       "has": [
         {
