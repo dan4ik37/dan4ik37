@@ -84,7 +84,8 @@ export default async function handler(req, res) {
     title: 'Реклама у dan4ik37 — медиакит игрового стримера',
     description: ch ? `Медиакит dan4ik37: ${fmtCount(ch.subscriberCount)} подписчиков, ${fmtCount(ch.viewCount)} просмотров, ${lastYear.toLocaleString("ru")} ${ru(lastYear, "ролик", "ролика", "роликов")} за год. Интеграции в видео, реклама на стримах, посты, баннер на сайте.` : 'Медиакит игрового стримера dan4ik37: форматы рекламы и контакты.',
     url: `${SITE}/reklama`, image: ch?.thumb || SITE + '/og-image.jpg', body, css: CSS,
-    ld: { '@context': 'https://schema.org', '@type': 'ProfilePage', name: 'Реклама у dan4ik37', url: `${SITE}/reklama`, inLanguage: 'ru' }
+    ld: { '@context': 'https://schema.org', '@type': 'ProfilePage', name: 'Реклама у dan4ik37', url: `${SITE}/reklama`, inLanguage: 'ru',
+      mainEntity: { '@type': 'Person', '@id': SITE + '/#person', name: 'dan4ik37', alternateName: 'Денчик37', url: SITE + '/', ...(ch?.thumb ? { image: ch.thumb } : {}) } }
   }));
 }
 
