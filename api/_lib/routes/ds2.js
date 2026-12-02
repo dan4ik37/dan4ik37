@@ -51,6 +51,47 @@ export async function turnCred(req, res) {
   } catch (e) { return res.status(200).json({ off: true, reason: 'upstream' }); }
 }
 
+// ── /api/turn — пароли TURN нашего сервера-посредника (server/rt) через свой адрес (03.12) ──
+// Браузер с www.dan4ik37.com не может прочитать https://130.61.75.73/turn: в списке адресов посредника (server/rt/src/config.js на
+// сервере) пока только dan4ik37.vercel.app, а зайти на сервер владелец сейчас не может. Сервер сайта спрашивает посредника сам
+// (Origin разрешённого адреса) и отдаёт тот же JSON { iceServers, ttl }. Пароли общие для всех и временные (их и так отдаёт /turn
+// любому посетителю), поэтому держим их в памяти до истечения срока минус 15 мин — посредник ограничивает /turn по адресу
+// (10 сразу, потом 1 в минуту), а у Vercel адреса общие. Пароли не пишем в журнал. Свой лимит: 20 запросов в минуту с адреса.
+const RT_RELAY = (process.env.RT_URL || 'https://130.61.75.73').replace(/\/+$/, '');
+const RT_ORIGIN = 'https://dan4ik37.vercel.app';
+const rtT = { body: null, at: 0, until: 0, p: null, badUntil: 0 }, rtHits = new Map();
+const rtIp = req => String(req.headers?.['x-real-ip'] || String(req.headers?.['x-forwarded-for'] || '').split(',')[0] || '').trim().slice(0, 64);
+function rtFetch() {
+  if (rtT.p) return rtT.p;
+  rtT.p = (async () => {
+    try {
+      const r = await timedFetch(RT_RELAY + '/turn', { headers: { Origin: RT_ORIGIN, Accept: 'application/json' }, cache: 'no-store' }, { timeoutMs: 4000, retries: 0 });
+      if (!r.ok) { rtT.badUntil = Date.now() + 30e3; return null; }
+      const j = await r.json();
+      const list = Array.isArray(j?.iceServers) ? j.iceServers.filter(s => s && (typeof s.urls === 'string' || Array.isArray(s.urls))).slice(0, 4) : [];
+      const ttl = Number(j?.ttl);
+      if (!list.length || !(ttl > 0)) { rtT.badUntil = Date.now() + 30e3; return null; }
+      rtT.body = { iceServers: list, ttl }; rtT.at = Date.now(); rtT.until = Date.now() + Math.max(60, ttl - 15 * 60) * 1000;
+      return rtT.body;
+    } catch (e) { rtT.badUntil = Date.now() + 30e3; return null; }
+    finally { rtT.p = null; }
+  })();
+  return rtT.p;
+}
+export async function rtTurn(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const ip = rtIp(req) || '?', now = Date.now();
+  let h = rtHits.get(ip);
+  if (!h || now - h.at > 60e3) { h = { at: now, n: 0 }; rtHits.set(ip, h); }
+  if (++h.n > 20) return res.status(429).json({ error: 'rate' });
+  if (rtHits.size > 5000) rtHits.clear();
+  let body = rtT.body && now < rtT.until ? rtT.body : null;
+  if (!body && now >= rtT.badUntil) body = await rtFetch();
+  if (!body) return res.status(503).json({ error: 'relay' });
+  // ttl — сколько паролям осталось жить на самом деле (из памяти отдаём не полный срок)
+  return res.status(200).json({ iceServers: body.iceServers, ttl: Math.max(60, Math.round(body.ttl - (Date.now() - rtT.at) / 1000)) });
+}
+
 // ── картинка: тип и размер по первым байтам (чистая функция — проверка в scripts/t167-test.cjs) ──
 export function sniffImage(b) {
   if (!b || b.length < 24) return null;

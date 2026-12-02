@@ -551,6 +551,7 @@
 
   // ═══ TURN для WebRTC ═══
   const turn = { list: null, exp: 0, busy: false, badUntil: 0, mine: null };
+  const TURN_SAME = true;
   function prefetchTurn(force){   // force — повтор после «сервер не ответил» (calls.js relayTick), не чаще раза в 30 с
     if (!enabled() || turn.busy || (!force && now() < turn.badUntil)) return;
     if (turn.list && turn.exp - now() > 10 * 60e3) return;
@@ -558,8 +559,13 @@
     let done = false;
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     const fin = ok => { if (done) return; done = true; turn.busy = false; if (!ok) turn.badUntil = now() + 5 * 60e3; };
-    const tm = setTimeout(() => { try { ac?.abort(); } catch (e) {} fin(false); }, 5000);
-    root.fetch(baseUrl() + '/turn', { cache: 'no-store', signal: ac?.signal }).then(r => r.ok ? r.json() : null).then(j => {
+    const tm = setTimeout(() => { try { ac?.abort(); } catch (e) {} fin(false); }, 8000);
+    // 03.12: сначала свой адрес /api/turn (сервер сайта спрашивает посредника сам — CORS посредника не пускал www.dan4ik37.com),
+    // не вышло — прямо посредник, как раньше. Откат: TURN_SAME = false.
+    const get = u => root.fetch(u, { cache: 'no-store', signal: ac?.signal }).then(r => r.ok ? r.json() : null);
+    const direct = () => get(baseUrl() + '/turn');
+    const same = TURN_SAME && /^https:$/.test(root.location?.protocol || '') && !/github\.io$/i.test(root.location?.hostname || '');
+    (same ? get('/api/turn').then(j => (Array.isArray(j?.iceServers) && j.iceServers.length ? j : direct()), direct) : direct()).then(j => {
       clearTimeout(tm);
       const list = Array.isArray(j?.iceServers) ? j.iceServers.filter(s => s && (typeof s.urls === 'string' || Array.isArray(s.urls))).slice(0, 4) : null;
       if (!list || !list.length || !(j.ttl > 0)) { fin(false); return; }
