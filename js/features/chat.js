@@ -158,6 +158,55 @@ async function onAuthStateChange(user) {
 // Выход (global-auth.js шлёт d37:auth) — у ленты пересчитать «можно ли писать»
 window.addEventListener('d37:auth', () => { if (!currentUser) { OFF.info = OFF.info ? Object.assign({}, OFF.info, { staff: null, muted_until: null }) : null; } chatRefresh(); trackOnline(); });
 
+// 02.12 «модератор не может свои функции делать»: роль читалась один раз при входе — выданная онлайн роль (модератор/хелпер)
+// не появлялась без перезахода. Перечитываем свою роль/ник/аватар при возврате во вкладку и раз в ~2 мин, пока вкладка видна;
+// поменялось — обновляем currentRole/currentProfile, классы модерации, chat_info (staff) и онлайн. Откат: ROLE_POLL_ON = false.
+const ROLE_POLL_ON = true;
+let rolePollAt = 0, rolePollBusy = false;
+function applyStaffUi(){
+  const msgs = document.getElementById('chatMsgs');
+  msgs?.classList.toggle('is-mod', isChatStaff() && currentRole !== 'helper');
+  msgs?.classList.toggle('is-helper', currentRole === 'helper');
+  if (isChatStaff()) {
+    const roleLabel = currentRole === 'admin' ? '👑 Администратор' : currentRole === 'moderator' ? '🛡 Модератор' : '🧹 Хелпер';
+    const mr = document.getElementById('modPanelRole'); if (mr) mr.textContent = roleLabel;
+    const mn = document.getElementById('modPanelNick'); if (mn) mn.textContent = currentProfile?.nick || fallbackNick(currentUser);
+    return roleLabel;
+  }
+  return '';
+}
+async function refreshOwnRole(force){
+  if (!ROLE_POLL_ON || !sbClient || !currentUser || rolePollBusy) return;
+  if (!force && Date.now() - rolePollAt < 20000) return;
+  rolePollBusy = true; rolePollAt = Date.now();
+  try {
+    const uid = currentUser.id;
+    const { data, error } = await (await sbProfiles()).select('*').eq('id', uid).maybeSingle();
+    if (error || !data || currentUser?.id !== uid) return;
+    const role = data.role || 'user';
+    const nickCh = !!data.nick && data.nick !== currentProfile?.nick;
+    const avaCh = 'avatar_url' in data && data.avatar_url !== currentProfile?.avatar_url;
+    if (role === currentRole && !nickCh && !avaCh) return;
+    const roleCh = role !== currentRole;
+    currentRole = role;
+    currentProfile = Object.assign({}, currentProfile || {}, data);
+    if (nickCh) { chatNick = data.nick; try { localStorage.setItem('d37_nick', chatNick); } catch (e) {} }
+    const label = applyStaffUi();
+    if (roleCh) {
+      if (label) showChatStatus(`${label} — режим модерации активен`, true);
+      await chatInfo(true);   // staff в chat_info тоже свежий (кнопки удаления/мута в меню сообщения)
+      window.dispatchEvent(new Event('d37:role'));
+    }
+    if (typeof updateGlobalAuthBtn === 'function') updateGlobalAuthBtn();
+    chatRefresh(); trackOnline();
+  } catch (e) {} finally { rolePollBusy = false; }
+}
+if (ROLE_POLL_ON) {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshOwnRole(); });
+  window.addEventListener('focus', () => refreshOwnRole());
+  setInterval(() => { if (!document.hidden) refreshOwnRole(true); }, 120000);
+}
+
 // ─── BANS ───
 async function loadBans() {
   if (!sbClient) return;
