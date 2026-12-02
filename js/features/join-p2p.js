@@ -196,7 +196,8 @@
   }
 
   // ═══ Комната: соединения WebRTC (канал данных 'room') ═══
-  let last = null;   // lane N0: диагностика последней попытки (остаётся после выхода — для F3 и e2e) { h, game, code, host, sig, conns: Map(tag → c), links: Map(link → c), next, build, meta, toast }
+  let last = null;   // lane N0: диагностика последней попытки (остаётся после выхода — для F3 и e2e)
+  let room = null;   // { h, game, code, host, sig, conns: Map(tag → c), links: Map(link → c), next, build, meta, toast }
   function sigOpen(r){
     const ch = channel('p2p-' + r.code, tag); if (!ch) return null;
     ch.on('broadcast', { event: 'sig' }, msg => { const d = msg && (msg.payload || msg); if (room === r) onSig(r, d).catch(e => report('sig', e && e.message)); });
