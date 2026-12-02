@@ -551,8 +551,8 @@
 
   // ═══ TURN для WebRTC ═══
   const turn = { list: null, exp: 0, busy: false, badUntil: 0, mine: null };
-  function prefetchTurn(){
-    if (!enabled() || turn.busy || now() < turn.badUntil) return;
+  function prefetchTurn(force){   // force — повтор после «сервер не ответил» (calls.js relayTick), не чаще раза в 30 с
+    if (!enabled() || turn.busy || (!force && now() < turn.badUntil)) return;
     if (turn.list && turn.exp - now() > 10 * 60e3) return;
     turn.busy = true;
     let done = false;

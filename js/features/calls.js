@@ -61,7 +61,7 @@
   //   сервер: cam_me / cv_pass.cam, community.sql ч. 15; без ч. 15 кнопки камеры нет); NETFIX — перезапуск ICE вместо нового соединения,
   //   состояние у каждого, «нет интернета → вернулся»; VLIMIT — лимит голосового канала и «кто внутри» (cv_who / cv_ping / cv_leave);
   //   UVOL — своя громкость каждого собеседника (нажми на плитку).
-  const DEVCHECK = true, CAM_ON = true, NETFIX = true, VLIMIT = true, UVOL = true;
+  const DEVCHECK = true, CAM_ON = true, NETFIX = true, VLIMIT = true, UVOL = true, RELAY_RETRY = true;
   // выбранные устройства — на этом устройстве (d37_phone): micId / camId / spkId; шумоподавление ns, эхо ec, автогромкость agc
   const micC = () => Object.assign({ echoCancellation: P.set.ec !== false, noiseSuppression: P.set.ns !== false, autoGainControl: P.set.agc !== false, channelCount: 1 },
     DEVCHECK && P.set.micId ? { deviceId: { ideal: P.set.micId } } : {});
@@ -213,6 +213,7 @@
     });
     // уровни громкости — раз в 100 мс
     R.vadT = setInterval(() => vadTick(R), 100);
+    if (!opt.observe && RELAY_RETRY) R.relayT = setInterval(() => relayTick(R), 10000);
     if (R.stream) R.localAn = analyser(R.stream);
     return R;
   }
@@ -220,7 +221,7 @@
     if (!R || R.closed) return;
     if (bye) R.send({ t: 'bye' });
     R.closed = true;
-    clearInterval(R.vadT); clearTimeout(R.changeT);
+    clearInterval(R.vadT); clearInterval(R.relayT); clearTimeout(R.changeT);
     for (const p of R.peers.values()) dropPeer(R, p);
     R.peers.clear();
     try { R.ch.untrack(); } catch (er) {}
@@ -230,6 +231,25 @@
     if (R.camTrack) { try { R.camTrack.stop(); } catch (er) {} R.camTrack = null; }
     for (const k of [...R.vids.keys()]) dropVids(R, k);
     R.vids.clear();
+  }
+  // 02.12 «бесконечно соединяет»: адрес скрыт, а сервер-посредник (TURN) не ответил — не висим в «соединяем…»: плитки честно пишут
+  // «ждём посредника», раз в 10 с снова спрашиваем пароли TURN; появились — пересоздаём несоединённых. Откат: RELAY_RETRY = false.
+  function relayTick(R){
+    if (R.closed || !C.hideIp()) { if (R.noRelay) { R.noRelay = false; R.changed(); } return; }
+    if (!C.relayOk()) {
+      R.relayN = (R.relayN || 0) + 1;
+      if (!R.noRelay) { R.noRelay = true; R.changed(); }
+      try { window.D37RT?.prefetchTurn?.(R.relayN % 3 === 0); } catch (er) {}
+      cfTurn();
+      return;
+    }
+    if (!R.noRelay) return;
+    R.noRelay = false;
+    for (const [key, p] of [...R.peers]) if (p.state !== 'ok') { dropPeer(R, p); R.peers.delete(key); }
+    R.failed?.clear();
+    for (const t of R.hiT.values()) clearTimeout(t);
+    R.hiT.clear();
+    sync(R);
   }
   async function sync(R){
     if (R.closed) return;
@@ -252,7 +272,9 @@
       });
     }
     // T-177: кого модератор убрал из канала (cv_ping2 → R.banned) — для нас его в комнате нет, даже если его вкладка ещё «внутри»
-    const list = [...seen.values()].filter(m => m.k === R.myKey || !R.banned?.has(m.uid)).map(m => ({ key: m.k, at: m.at, ok: m.k === R.myKey || R.verified.get(m.k) === true }));
+    // 02.12 «вижу себя дважды»: моя же другая вкладка / устройство (или зависшая копия) — не собеседник: не соединяемся (эхо) и не рисуем
+    const myUid = R.opt.me?.uid || null;
+    const list = [...seen.values()].filter(m => m.k === R.myKey || (!R.banned?.has(m.uid) && !(myUid && m.uid === myUid))).map(m => ({ key: m.k, at: m.at, ok: m.k === R.myKey || R.verified.get(m.k) === true }));
     const me = seen.get(R.myKey);
     if (!me) { R.changed(); return; }
     const pl = plan(list, R.myKey, R.opt.max || MAX);
@@ -506,6 +528,7 @@
     const out = [{ key: R.myKey, uid: P.me(), nick: P.myNick() || 'Я', me: true, speaking: !!R.speaking, mute: R.mute || (P.set.ptt && !pttHeld), deaf: R.deaf, state: 'ok', cam: !!R.camTrack }];
     for (const [key, m] of R.members) {
       if (key === R.myKey || R.verified.get(key) !== true) continue;
+      if (m.uid && m.uid === R.opt.me?.uid) continue;   // 02.12: моя другая вкладка — не второй «я»
       const p = R.peers.get(key);
       out.push({ key, uid: m.uid, nick: m.nick, speaking: !!p?.speaking, mute: !!(p?.mute || m.mute), deaf: !!(p?.deaf || m.deaf), state: p ? p.state : (R.failed?.has(key) ? 'fail' : 'connecting'),
         cam: !!(R.camOk && p?.cam && p?.vstream), route: p?.route || '' });
@@ -921,7 +944,7 @@
     C.focus(null);
   });
   // подпись под плиткой: как идёт связь (честно)
-  const tileState = p => p.state === 'fail' ? '⚠️ нет прямой связи' : p.state === 'reconnect' ? '🔄 переподключаем…' : p.state === 'connecting' ? 'соединяем…'
+  const tileState = p => p.state === 'fail' ? '⚠️ нет прямой связи' : p.state === 'reconnect' ? '🔄 переподключаем…' : p.state === 'connecting' ? (S?.room?.noRelay ? '🕶 ждём сервер-посредник…' : 'соединяем…')
     : p.speaking ? 'говорит' : !p.me && p.route === 'relay' ? 'через посредник' : ' ';
   // видео — одни и те же элементы <video> переносятся в новую плитку (экран перерисовывается часто — без мигания).
   // T-177 (чёрная камера в окне телефона): раньше на человека был ОДИН <video> на все экраны — его забирал последний перерисованный

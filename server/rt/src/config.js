@@ -10,7 +10,7 @@ const num = (k, d, lo = -Infinity, hi = Infinity) => {
 const bool = (k, d) => { const v = str(k, ''); return v ? /^(1|true|yes|on)$/i.test(v) : d; };
 
 // Site origins allowed to open a socket / read /health and /turn (browsers send Origin; scripts can fake it — limits still apply)
-const ORIGINS = ['https://dan4ik37.vercel.app', 'https://dan4ik37.github.io', ...str('ORIGINS_EXTRA').split(',').map(s => s.trim()).filter(Boolean)];
+const ORIGINS = ['https://www.dan4ik37.com', 'https://dan4ik37.com', 'https://dan4ik37.vercel.app', 'https://dan4ik37.github.io', ...str('ORIGINS_EXTRA').split(',').map(s => s.trim()).filter(Boolean)];
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 
 const C = {

@@ -316,9 +316,33 @@
       const v = window.D37Calls?.voiceInfo?.();
       const key = b.dataset.vch;
       const here = v && (key[0] === 'o' ? v.kind === 'official' && String(+v.channel || 0) === key.slice(1) : v.kind !== 'official' && String(v.channel) === key);   // T-169: несколько голосовых сайта
-      b.innerHTML = here ? v.people.map(p => `<span class="${p.speaking ? 'spk' : ''}">${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick)}${p.mute ? ' 🔇' : ''}</span>`).join('') : '';
+      if (here) { b.innerHTML = v.people.map(p => `<span class="${p.speaking ? 'spk' : ''}">${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick)}${p.mute ? ' 🔇' : ''}</span>`).join(''); return; }
+      // 02.12 «я в войсе, меня не видно»: кто внутри канала, где меня нет — с сервера (cv_who, voice_here), как в Дискорде
+      if (!VWHO_ON || !P.me()) { b.innerHTML = ''; return; }
+      const w = vwho(key);
+      b.innerHTML = (w?.ppl || []).slice(0, 12).map(p => `<span>${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick || 'игрок')}</span>`).join('');
     });
   }
+  // кэш «кто внутри» по каналу: не чаще раза в 20 с на канал; пустой голосовой сайта (site_voice_list n = 0) не спрашиваем. Откат: VWHO_ON = false
+  const VWHO_ON = true, VW = new Map();
+  function vwho(key){
+    const c = VW.get(key) || { at: 0, ppl: [], busy: false };
+    VW.set(key, c);
+    const num = key[0] === 'o' ? +key.slice(1) || 0 : +key;
+    const sv = key[0] === 'o' ? SV.list?.find(x => +x.id === num) : null;
+    if (sv && !(+sv.n > 0) && !c.ppl.length) return c;
+    if (c.busy || Date.now() - c.at < 20000 || !Number.isFinite(num)) return c;
+    c.busy = true;
+    P.rpc('cv_who', { p_channel: num }).then(r => {
+      c.busy = false; c.at = Date.now();
+      const ppl = r.data?.ok && Array.isArray(r.data.people) ? r.data.people.filter(p => p && typeof p.uid === 'string').map(p => ({ uid: p.uid, nick: String(p.nick || 'игрок').slice(0, 24) })) : [];
+      const was = JSON.stringify(c.ppl); c.ppl = ppl;
+      if (was !== JSON.stringify(ppl)) document.querySelectorAll('.ds-chans').forEach(box => voicePeople(box));
+    }, () => { c.busy = false; c.at = Date.now(); });
+    return c;
+  }
+  // пока открыт #/chat и вкладка видна — раз в 25 с обновить счётчики голосовых и «кто внутри»
+  if (VWHO_ON) setInterval(() => { if (document.hidden || !page?.root?.isConnected) return; svLoad(); voicePeople(page.root); }, 25000);
   // Внизу списка каналов: я (ник, роль) и голосовой, если подключён
   function meHtml(){
     const me = P.me(), nick = (typeof chatNick !== 'undefined' && chatNick) || P.myNick();
