@@ -163,6 +163,13 @@ window.addEventListener('d37:auth', () => { if (!currentUser) { OFF.info = OFF.i
 // поменялось — обновляем currentRole/currentProfile, классы модерации, chat_info (staff) и онлайн. Откат: ROLE_POLL_ON = false.
 const ROLE_POLL_ON = true;
 let rolePollAt = 0, rolePollBusy = false;
+// «версия» аватара — 8 знаков от адреса (адрес меняется с каждой загрузкой: ?t=…): по ней другие узнают, что картинка новая
+function avatarVer(url){
+  if (!url || typeof url !== 'string') return '';
+  let h = 0; for (let i = 0; i < url.length; i++) h = (h * 31 + url.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36).slice(0, 8);
+}
+window.D37AvatarVer = avatarVer;
 function applyStaffUi(){
   const msgs = document.getElementById('chatMsgs');
   msgs?.classList.toggle('is-mod', isChatStaff() && currentRole !== 'helper');
@@ -191,6 +198,7 @@ async function refreshOwnRole(force){
     currentRole = role;
     currentProfile = Object.assign({}, currentProfile || {}, data);
     if (nickCh) { chatNick = data.nick; try { localStorage.setItem('d37_nick', chatNick); } catch (e) {} }
+    try { window.D37Phone?.dropProf?.(uid); } catch (e) {}   // свой профиль в кэше списков — тоже новый
     const label = applyStaffUi();
     if (roleCh) {
       if (label) showChatStatus(`${label} — режим модерации активен`, true);
@@ -600,6 +608,7 @@ function onlineMeta(){
     if (currentRole && currentRole !== 'user') meta.r = currentRole;
     const t = typeof getVipTier === 'function' && currentProfile ? getVipTier(currentProfile) : null;
     if (t) meta.v = t.key;
+    const av = avatarVer(currentProfile?.avatar_url); if (av) meta.av = av;   // 02.12: сменил аватар — у других кэш профиля забывается
     // ребёнок до 13 (безопасность детей) — «чем занят» и код комнаты всем не рассылаем: друзьям — через friends_online (сервер)
     if ((currentProfile?.profile_visibility || 'all') === 'all' && window.D37Phone?.activity && !(window.D37Age?.kid?.() && window.D37Age?.kidsafe?.())) {
       const a = window.D37Phone.actCode(window.D37Phone.activity(), 'pub');   // 'pub' — для всех: комната «только друзья» сюда не идёт (T-174, join.js)
@@ -644,7 +653,7 @@ function chatOnline(){
   const users = new Map(); let guests = 0;
   for (const metas of Object.values(st)) {
     const m = (metas || [])[metas.length - 1]; if (!m) continue;
-    if (typeof m.u === 'string' && /^[0-9a-f-]{36}$/.test(m.u)) { if (!users.has(m.u)) users.set(m.u, { id: m.u, nick: String(m.nick || 'игрок').slice(0, 24), role: ['admin', 'moderator', 'helper'].includes(m.r) ? m.r : null, vip: ['gold', 'silver', 'bronze'].includes(m.v) ? m.v : null, a: typeof m.a === 'string' ? m.a.slice(0, 200) : '' }); }
+    if (typeof m.u === 'string' && /^[0-9a-f-]{36}$/.test(m.u)) { if (!users.has(m.u)) users.set(m.u, { id: m.u, nick: String(m.nick || 'игрок').slice(0, 24), role: ['admin', 'moderator', 'helper'].includes(m.r) ? m.r : null, vip: ['gold', 'silver', 'bronze'].includes(m.v) ? m.v : null, a: typeof m.a === 'string' ? m.a.slice(0, 200) : '', av: typeof m.av === 'string' ? m.av.slice(0, 12) : '' }); }
     else guests++;
   }
   // T-168: total = люди без повторов + гости — одно число для заголовка «В сети», групп и 👥 (раньше считались вкладки: одна вкладка

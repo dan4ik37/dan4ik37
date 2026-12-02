@@ -26,7 +26,7 @@
 //   состояние) — всем (плоский мир рисует 📱 над игроком). Чистая функция: D37Phone.handFor(открыт, путь, звонок).
 // Приложение: D37Phone.define(id, { render(el, arg, ctx) → функция уборки (необязательно), title }).
 (() => {
-  const VER = '28';   // 28 — правки по проверке 21.11: P.dropProf, роль читается с сервера (ds-mod.js), непонятный свой срок — отказ, а не час (community2.js, ds-mod.js); 27 — T-177 остатки / T-170: убрать из голосового и cv_ping2 (calls.js), свой срок тайм-аута (community2.js), жалобы на людей, роль, чистка сообщений (ds-mod.js); 26 — T-175: D37Calls.iceFor для комнат игр без сервера (calls.js); 25 — T-174: «▶ Присоединиться» к другу в комнате игры движка: плитки голосового и «кто внутри» (calls.js), список друзей и возраст (phone-apps.js), карточка приглашения в комнату (msgview.js); 24 — T-169: несколько голосовых сайта и лимит (community.js, calls.js), из жалобы к файлу и сообщению (ds-mod.js), своё — без 🚩 (msgview.js); 23 — T-168: «в сети» одним числом (chat.js), приветствие, гайд «свой сервер», страница «что здесь есть», подсказки у значков (ds-help.js), пустые экраны с действием (ds-people, msgview), раскладка как приложение (community.js); 22 — T-167: проверка микрофона и камеры, камера в звонках, перезапуск ICE, лимит голосового, громкость каждого (calls.js), пароль канала (community.js), черновики (msgview.js), картинки с сервера сообщества — выключено (ds-fun.js); 21 — T-165: файлы приложений качаются параллельно (порядок выполнения прежний), P.rpc помнит «функции нет», лента: подгрузка истории без перерисовки всего, текст файла без повтора имени (msgview, files); 20 — T-164: ds-fun: эмодзи, стикеры, звуки сервера, «Играть вместе», сцена, уровни (ds-fun.js, msgview, community); ds-people: статусы, карточка, друзья, группы ЛС, игнор (ds-people.js; крючки msgview, community, minicard); ds-msg: ветки, опросы, разметка, поиск from:/has:, история правок, форумы (js/features/ds-msg.js); 🛡 центр модерации (ds-mod.js, css/ds-mod.css), жалобы на себя и на создателя скрыты (msgview, files); 19 — T-162: правка не стирает вложение, настройки «как в Дискорде» (msgview, community, community2); 18 — T-160: файлы — кнопки карточки, причины, TURN, номер сообщения общего чата (files.js; sw.js отдаёт ?v= из кэша, без нового VER телефон держит старый files.js); 17 — T-141: 📎 файлы от устройства к устройству (files.js); 16 — T-141: «📺 Смотреть вместе» (chatplayer.js), «🕶 Скрыть мой адрес» и ⚙️ в звонке (calls.js), «📍 Позвать» ко мне / в игру / на сервер (phone-apps.js P.invite); 15 — карточка человека в ленте — общая мини-карточка сайта (js/features/minicard.js, T-086), community.js; 14 — worldchat.js: «🌍 Весь мир» не держит закрытый мир в памяти (T-085); 13 — «🏦 Банк» (денки «Живого города», js/games/mir-econ.js); 12 — msgview: ссылка «сайт//чужой.сайт» больше не считается своей (T-011); 11 — безопасность детей (ЛС, звонки с пропуском, «только читать» до 9): msgview, community, calls, phone-apps; 10 — настоящие адреса
+  const VER = '29';   // 29 — 02.12: голосовой поверх сайта и «ждём посредника» (calls.js), кто в голосовом — всем (community.js), аватары не залипают (phone.js); 28 — правки по проверке 21.11: P.dropProf, роль читается с сервера (ds-mod.js), непонятный свой срок — отказ, а не час (community2.js, ds-mod.js); 27 — T-177 остатки / T-170: убрать из голосового и cv_ping2 (calls.js), свой срок тайм-аута (community2.js), жалобы на людей, роль, чистка сообщений (ds-mod.js); 26 — T-175: D37Calls.iceFor для комнат игр без сервера (calls.js); 25 — T-174: «▶ Присоединиться» к другу в комнате игры движка: плитки голосового и «кто внутри» (calls.js), список друзей и возраст (phone-apps.js), карточка приглашения в комнату (msgview.js); 24 — T-169: несколько голосовых сайта и лимит (community.js, calls.js), из жалобы к файлу и сообщению (ds-mod.js), своё — без 🚩 (msgview.js); 23 — T-168: «в сети» одним числом (chat.js), приветствие, гайд «свой сервер», страница «что здесь есть», подсказки у значков (ds-help.js), пустые экраны с действием (ds-people, msgview), раскладка как приложение (community.js); 22 — T-167: проверка микрофона и камеры, камера в звонках, перезапуск ICE, лимит голосового, громкость каждого (calls.js), пароль канала (community.js), черновики (msgview.js), картинки с сервера сообщества — выключено (ds-fun.js); 21 — T-165: файлы приложений качаются параллельно (порядок выполнения прежний), P.rpc помнит «функции нет», лента: подгрузка истории без перерисовки всего, текст файла без повтора имени (msgview, files); 20 — T-164: ds-fun: эмодзи, стикеры, звуки сервера, «Играть вместе», сцена, уровни (ds-fun.js, msgview, community); ds-people: статусы, карточка, друзья, группы ЛС, игнор (ds-people.js; крючки msgview, community, minicard); ds-msg: ветки, опросы, разметка, поиск from:/has:, история правок, форумы (js/features/ds-msg.js); 🛡 центр модерации (ds-mod.js, css/ds-mod.css), жалобы на себя и на создателя скрыты (msgview, files); 19 — T-162: правка не стирает вложение, настройки «как в Дискорде» (msgview, community, community2); 18 — T-160: файлы — кнопки карточки, причины, TURN, номер сообщения общего чата (files.js; sw.js отдаёт ?v= из кэша, без нового VER телефон держит старый files.js); 17 — T-141: 📎 файлы от устройства к устройству (files.js); 16 — T-141: «📺 Смотреть вместе» (chatplayer.js), «🕶 Скрыть мой адрес» и ⚙️ в звонке (calls.js), «📍 Позвать» ко мне / в игру / на сервер (phone-apps.js P.invite); 15 — карточка человека в ленте — общая мини-карточка сайта (js/features/minicard.js, T-086), community.js; 14 — worldchat.js: «🌍 Весь мир» не держит закрытый мир в памяти (T-085); 13 — «🏦 Банк» (денки «Живого города», js/games/mir-econ.js); 12 — msgview: ссылка «сайт//чужой.сайт» больше не считается своей (T-011); 11 — безопасность детей (ЛС, звонки с пропуском, «только читать» до 9): msgview, community, calls, phone-apps; 10 — настоящие адреса
   // файлы приложений (грузятся при первом открытии); лента сообщений msgview.js — общая для чата, сообществ и ЛС
   const MODS = { mv: ['js/features/files.js', 'js/features/msgview.js', 'js/features/ds-msg.js'], apps: ['js/features/files.js', 'js/features/msgview.js', 'js/features/ds-msg.js', 'js/features/phone-apps.js'], calls: ['js/features/ns2.js', 'js/features/calls.js'], ds: ['js/features/files.js', 'js/features/msgview.js', 'js/features/ds-msg.js', 'js/features/community.js', 'js/features/community2.js', 'js/features/ds-fun.js', 'js/features/ds-mod.js', 'js/features/chatplayer.js', 'js/features/ds-people.js', 'js/features/ds-help.js'], wchat: ['js/features/worldchat.js'], econ: ['js/games/mir-econ.js'], ppl: ['js/features/ds-people.js'] };
   const APPS = [
@@ -117,15 +117,18 @@
   // Профили по id: ник, роль, аватар, VIP (публичные колонки, privacy.sql); кэш на визит
   const profCache = new Map();
   const profMiss = new Map();
+  // 02.12 «картинки не обновляются»: профиль из кэша старше 5 мин спрашиваем заново (старый показываем, пока не пришёл новый). Откат: PROF_TTL = 0
+  const PROF_TTL = 300000, profAt = new Map();
+  const profStale = id => PROF_TTL > 0 && profCache.has(id) && Date.now() - (profAt.get(id) || 0) > PROF_TTL;
   P.profiles = async ids => {
     // T-169: кого база не вернула (удалён, скрыт) — не спрашиваем снова 5 минут (раньше — на каждую перерисовку участников)
-    const need = [...new Set(ids.filter(id => id && !profCache.has(id) && !(Date.now() - (profMiss.get(id) || 0) < 300000)))];
+    const need = [...new Set(ids.filter(id => id && (!profCache.has(id) || profStale(id)) && !(Date.now() - (profMiss.get(id) || 0) < 300000)))];
     need.forEach(id => profMiss.set(id, Date.now())); if (profMiss.size > 2000) profMiss.clear();
     if (need.length && sb() && typeof sbProfiles === 'function') {
       try {
         for (let i = 0; i < need.length; i += 100) {
           const { data } = await (await sbProfiles()).select('id, nick, role, avatar_url, is_vip, vip_until').in('id', need.slice(i, i + 100));
-          (data || []).forEach(p => profCache.set(p.id, p));
+          (data || []).forEach(p => { profCache.set(p.id, p); profAt.set(p.id, Date.now()); });
         }
       } catch (e) {}
     }
@@ -134,7 +137,16 @@
   };
   P.prof = id => profCache.get(id) || null;
   // забыть профиль (ник или роль сменили) — следующий P.profiles спросит сервер заново
-  P.dropProf = id => { profCache.delete(id); profMiss.delete(id); };
+  P.dropProf = id => { profCache.delete(id); profMiss.delete(id); profAt.delete(id); };
+  // свежий профиль пришёл другим путём (мини-карточка, свой профиль) — обновить кэш, чтобы списки показали новый аватар и ник
+  P.putProf = p => {
+    if (!p?.id || !profCache.has(p.id)) return;
+    const c = profCache.get(p.id), keys = ['nick', 'role', 'avatar_url', 'is_vip', 'vip_until'];
+    if (keys.every(k => !(k in p) || p[k] === c[k])) { profAt.set(p.id, Date.now()); return; }
+    const n = Object.assign({}, c); keys.forEach(k => { if (k in p) n[k] = p[k]; });
+    profCache.set(p.id, n); profAt.set(p.id, Date.now());
+    window.dispatchEvent(new CustomEvent('d37:profchange', { detail: p.id }));
+  };
   // Друзья (принятые) и входящие заявки — кэш 30 с
   let friendsCache = null;
   P.friends = async fresh => {

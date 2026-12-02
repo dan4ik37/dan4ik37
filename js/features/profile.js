@@ -1289,6 +1289,7 @@ async function removeProfileImage(bucket){
     // профиле, это и быстрее, и безопаснее (без риска задеть чужой путь
     // случайным несовпадением расширения файла).
     renderProfilePage(currentUser.id);
+    try { if (typeof refreshOwnRole === 'function') refreshOwnRole(true); } catch (e) {}
   } catch(e) {
     statusEl.textContent = '⚠ Не удалось удалить: ' + humanErr(e);
   }
@@ -1463,6 +1464,7 @@ async function uploadProfileImage(bucket, file){
     }
     say('✅ Обновлено!', 'var(--tw)');
     renderProfilePage(uid);
+    try { if (typeof refreshOwnRole === 'function') refreshOwnRole(true); } catch (e) {}   // 02.12: новый аватар — свой кэш и «кто онлайн» сразу
     setTimeout(() => { if (statusEl && statusEl.textContent === '✅ Обновлено!') statusEl.textContent = ''; }, 2500);
   } catch(e) {
     say(isNetworkBlockError(e) ? UPLOAD_BLOCK_HINT : '⚠ Не получилось: ' + humanErr(e));

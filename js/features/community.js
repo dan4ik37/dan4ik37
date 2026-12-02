@@ -284,7 +284,8 @@
       const recent = (await C.recentAuthors()).filter(x => !onlineIds.has(x.id)).slice(0, 30).map(x => ({ ...x, off: true }));
       // человек сменил ник (в «кто онлайн» уже новый) — старый профиль из кэша забыть, чтобы список показал новый ник
       const dropT = (window.__d37NickDrop ||= new Map());   // не чаще раза в минуту на человека (если ники расходятся надолго)
-      u.forEach(x => { const c = P.prof(x.id); if (c && x.nick && c.nick && c.nick !== x.nick && Date.now() - (dropT.get(x.id) || 0) > 60000) { dropT.set(x.id, Date.now()); P.dropProf?.(x.id); } });
+      const avOf = window.D37AvatarVer || (() => '');   // 02.12: и аватар сменил (в «кто онлайн» — его версия av)
+      u.forEach(x => { const c = P.prof(x.id); if (c && ((x.nick && c.nick && c.nick !== x.nick) || (x.av && avOf(c.avatar_url) !== x.av)) && Date.now() - (dropT.get(x.id) || 0) > 60000) { dropT.set(x.id, Date.now()); P.dropProf?.(x.id); } });
       await P.profiles([...u.map(x => x.id), ...recent.map(x => x.id)]);
       box.innerHTML = `<div class="ds-mtitle" title="Люди без повторов (две вкладки — один человек) и гости">Сейчас на сайте — ${on.total || 0}</div>`
         + (!u.length && !on.guests ? '<div class="ds-dim">Сейчас никого — позови друзей!</div>' : '')

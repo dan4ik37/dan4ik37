@@ -178,7 +178,7 @@
     if (typeof sbClient === 'undefined' || !sbClient || typeof sbProfiles !== 'function') return c?.p || null;
     try {
       const { data } = await (await sbProfiles()).select('*').eq('id', uid).maybeSingle();
-      if (data) { PC.set(uid, { p: data, t: Date.now() }); if (PC.size > 300) PC.delete(PC.keys().next().value); }
+      if (data) { PC.set(uid, { p: data, t: Date.now() }); if (PC.size > 300) PC.delete(PC.keys().next().value); try { P()?.putProf?.(data); } catch (er) {} }
       return data || null;
     } catch (er) { return c?.p || null; }
   }
