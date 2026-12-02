@@ -32,7 +32,8 @@ async function cached(key, ttlMs, fn) {
   try { return await p; } catch (e) { mem.delete(key); throw e; }
 }
 
-async function api(path) {
+// export — для /api/live (routes/live.js): тот же ключ и Referer, без второй копии ключа
+export async function api(path) {
   // Ключ может быть ограничен по HTTP-рефереру (настройка в Google Cloud) — представляемся сайтом
   const r = await fetch(API + path + '&key=' + KEY, { headers: { Referer: 'https://dan4ik37.vercel.app/' } });
   if (!r.ok) throw new Error('YouTube API ' + r.status);

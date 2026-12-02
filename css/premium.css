@@ -1018,6 +1018,48 @@ body.high .hf-ph{animation:skeletonShimmer 1.4s ease infinite}
 .hf-note[hidden]{display:none}
 .hf-note a{color:var(--yt)}
 
+/* ── Эфир в герое (hero-live.js, /api/live): идёт сейчас или скоро; иначе — «Новое видео» ── */
+.hl[hidden],.hf-video[hidden]{display:none}
+.hl-dot{width:10px;height:10px;border-radius:50%;background:#ff2d55;box-shadow:0 0 12px #ff2d55;color:rgba(255,45,85,.55)}
+body.high .hl-dot{animation:pillPulse 1.6s ease-out infinite}
+.hl.is-next .hl-dot{background:var(--yt);box-shadow:0 0 12px var(--yt)}
+.hl.is-tw .hl-dot{background:#9147ff;box-shadow:0 0 12px #9147ff}
+.hl-card{text-decoration:none;color:inherit;border-color:rgba(255,45,85,.55)}
+.hl.is-tw .hl-card{border-color:rgba(145,71,255,.6)}
+.hl.is-next .hl-card{border-color:rgba(255,64,64,.35)}
+.hl-badge{position:absolute;left:.7rem;top:.7rem;z-index:2;padding:.32rem .65rem;border-radius:8px;font-size:.72rem;font-weight:800;
+  letter-spacing:.06em;color:#fff;background:#e0002b;box-shadow:0 6px 18px -6px rgba(0,0,0,.6)}
+.hl-badge:empty{display:none}
+.hl.is-next .hl-badge{background:rgba(10,10,18,.85);border:1px solid rgba(255,255,255,.18);text-transform:none;letter-spacing:0}
+.hl.is-tw .hl-badge{background:#9147ff}
+.hl-when{display:block;margin-top:.45rem;font-size:.8rem;color:var(--text-hi);opacity:.85}
+.hl-when:empty{display:none}
+.hl-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem}
+.hl-btn{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 1.1rem;border-radius:14px;
+  font-size:.82rem;font-weight:800;letter-spacing:.04em;color:#fff;text-decoration:none;background:linear-gradient(135deg,#ff4040,#d90429);
+  box-shadow:0 12px 30px -12px rgba(255,64,64,.8)}
+.hl.is-tw .hl-btn:not(.hl-ghost){background:linear-gradient(135deg,#9147ff,#6d28d9);box-shadow:0 12px 30px -12px rgba(145,71,255,.8)}
+.hl-btn.hl-ghost{flex:0 1 auto;background:rgba(var(--fg-rgb),.06);border:1px solid rgba(var(--fg-rgb),.16);color:var(--text-hi);box-shadow:none}
+.hl-btn[hidden]{display:none}
+.hl-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* Главная кнопка героя во время эфира — «Смотреть эфир»; «Подписаться» становится второстепенной, Twitch-кнопка лишняя */
+.hero-btn.is-live{width:100%;justify-content:center;height:56px;font-size:.84rem;
+  background:linear-gradient(135deg,#ff2d55,#c9002b);box-shadow:0 14px 34px -10px rgba(255,45,85,.8),inset 0 1px 0 rgba(255,255,255,.4)}
+.hero-btn.is-live[hidden]{display:none}
+.hero-btn.is-live .hb-ic{color:#fff;animation:none}
+body.high .hero-btn.is-live:not(.is-next) .hb-ic{animation:pillPulse 1.6s ease-out infinite}
+body.hero-live-on .hero-btn.is-yt{height:50px;font-size:.76rem;flex:1 1 calc(50% - .4rem);width:auto;justify-content:center;
+  background:rgba(255,64,64,.14);border:1px solid rgba(255,64,64,.55);box-shadow:none}
+body.hero-live-on .hero-btn.is-tw{display:none}
+body.hero-live-on .hero-btn.is-don{flex:1 1 calc(50% - .4rem);justify-content:center}
+/* «Скоро эфир»: на телефоне — неброская строка под «Подписаться», ведёт к карточке; на ПК карточка и так рядом */
+.hero-btn.is-live.is-next{order:5;height:44px;font-size:.74rem;text-transform:none;letter-spacing:.02em;
+  background:rgba(var(--fg-rgb),.06);border:1px solid rgba(255,64,64,.45);box-shadow:none}
+@media(min-width:1100px){ .hero-btn.is-live.is-next{display:none} }
+@media(max-width:1099px){
+  body.hero-live-on .hero-new,body.hero-live-on .hero-desc{display:none}
+}
+
 @media(max-width:640px){
   .hero-feature{margin-top:2.2rem}
   .hf-play{width:62px;height:62px;margin:-31px 0 0 -31px;font-size:1.25rem}

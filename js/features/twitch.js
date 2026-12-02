@@ -66,6 +66,7 @@ function applyTwitchStatus(live){
   const txt = document.getElementById('twStatusText');
   const next = document.getElementById('twNext');
   if (typeof window.__renderHeroPill === 'function') window.__renderHeroPill();
+  if (typeof window.__heroLiveRender === 'function') window.__heroLiveRender(); // эфир в герое (hero-live.js)
   if (!box || !txt) return;
   box.classList.toggle('is-live', live === true);
   box.classList.toggle('is-offline', live === false);

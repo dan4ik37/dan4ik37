@@ -262,6 +262,10 @@
       "destination": "/api/pages?page=feed"
     },
     {
+      "source": "/api/live",
+      "destination": "/api/pages?page=live"
+    },
+    {
       "source": "/api/vstats",
       "destination": "/api/pages?page=vstats"
     },
