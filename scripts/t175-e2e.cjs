@@ -137,7 +137,9 @@ const FRIENDS = me => `(() => { const P = D37Phone; P.friends = async () => ({ l
 const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0], m[1]]));
 function agree(a, b){ let same = 0, diff = 0; for (const [k, v] of a) if (b.has(k)) { if (b.get(k) === v) same++; else diff++; } return { same, diff }; }
 
-(async () => {
+// lane N: помощники — для scripts/n-e2e.cjs (причины, выравнивание, две сборки); сам тест запускается только напрямую
+module.exports = { rtHub, startSite, chrome, INJECT, READY, GO, ST, LOADED, UIDS, FRIENDS, sleep, PACK };
+if (require.main === module) (async () => {
   if (!fs.existsSync(path.join(PACK, 'engine-host.js'))) { console.log('нет пакета движка: ' + PACK + ' (PACK=…)'); process.exit(1); }
   const rt = rtHub();
   const site = await startSite(rt);
