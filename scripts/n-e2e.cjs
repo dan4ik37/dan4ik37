@@ -37,11 +37,11 @@ const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0
     const tab = await A.ev(`(() => { const J = D37JoinP2P, T = J.CAUSE_TEXT; const eng = {
         'desync: your world kept going out of step with the host\\'s (3 resyncs in a minute did not help)': 'desync',
         'your world went out of step with the room (hash)': 'desync', 'the host took you out of this session': 'kicked', 'the session is full': 'full',
-        'the host limited this session by age': 'age', 'правила мира не совпадают с сервером (у тебя 1, у сервера 2)': 'rules', 'protocol 3, the host speaks 4': 'proto', 'host gone': 'hostgone', 'another room': 'closed' };
+        'the host limited this session by age': 'age', 'правила мира не совпадают с сервером (у тебя 1, у сервера 2)': 'rules', 'protocol 3, the host speaks 4': 'proto', 'host gone': 'hostgone', 'another room': 'closed', 'host left': 'hostleft' };
       const bad = Object.entries(eng).filter(([w, k]) => J.causeOf(w) !== k);
-      const codes = ['nosig', 'missing', 'version', 'host_old', 'full', 'relay', 'ice', 'timeout', 'engine', 'desync', 'rules', 'proto', 'age', 'kicked', 'hostgone', 'closed'];
+      const codes = ['nosig', 'missing', 'version', 'host_old', 'full', 'relay', 'ice', 'timeout', 'engine', 'desync', 'rules', 'proto', 'age', 'kicked', 'hostgone', 'hostleft', 'closed'];
       return { bad, missing: codes.filter(c => !(typeof T[c] === 'string' && T[c].length > 10)) }; })()`);
-    ok(tab.bad.length === 0 && tab.missing.length === 0, 'причины: 16 кодов с текстом, 9 отказов движка → свой код', tab);
+    ok(tab.bad.length === 0 && tab.missing.length === 0, 'причины: 17 кодов с текстом, 10 отказов движка → свой код', tab);
 
     // ═══ 1. A создаёт комнату ═══
     await A.ev(FRIENDS(UIDS[0]));
@@ -129,6 +129,16 @@ const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0
     await C.ev(GO('/hub/play/klet2/' + CODE));
     ok(await C.until(`${DIAG}.cause === 'nosig'`, 60000), 'C: без канала входа → причина nosig', await C.ev(DIAG));
     ok(await C.until(toastHas('/Нет связи с сервером входа/'), 5000), 'C: текст «нет связи с сервером входа»');
+
+    // ═══ 8b. N4: общий мир по ссылке /hub/play?join=<КОД> — на движке без хозяина-авторитета честная причина «engine», а движок с
+    // ним (h.net.worldOk) становится хозяином мира (нет записи с этим кодом) ═══
+    await A.ev(GO('/hub/lobby/klet2'));
+    await sleep(1500);
+    await A.ev(GO('/hub/play?join=WWWW22'));
+    ok(await A.until(LOADED, 180000), 'A: мир по ссылке загрузился');
+    const worldOk = await A.ev('!!(D37Hub._st.h && D37Hub._st.h.net && D37Hub._st.h.net.worldOk && D37Hub._st.h.net.worldOk())');
+    if (worldOk) ok(await A.until(`(() => { const s = D37JoinP2P.state(); return s && s.host && ${DIAG}.role === 'host' && !${DIAG}.cause; })()`, 30000), 'A: хозяин общего мира (движок считает мир)', await A.ev(DIAG));
+    else ok(await A.until(`${DIAG}.cause === 'engine' && ${DIAG}.game === 'world'`, 30000), 'A: движок без хозяина-авторитета → причина engine (пакет ещё старый)', await A.ev(DIAG));
 
     // ═══ 9. errlog: p2p:<код> на каждую причину, без тегов, номеров аккаунтов и IP ═══
     const errC = await C.ev('window.__errs || []'), errB = await B.ev('window.__errs || []');

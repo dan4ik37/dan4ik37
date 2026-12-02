@@ -19,7 +19,7 @@
   if (root.D37JoinP2P) return;
   // localhost: тест комнат на сервере игр (t174-e2e) выключает этот путь сам — d37_join_p2p = '0'
   const ON = () => { try { if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('d37_join_p2p') === '0') return false; } catch (e) {} try { return typeof JOIN_P2P === 'undefined' ? true : !!JOIN_P2P; } catch (e) { return true; } };
-  const GAMES = { klet2: 1, hole2: 1, umode: 1 };   // umode: любая арена — файл арены раздаёт движок (ep39)
+  const GAMES = { klet2: 1, hole2: 1, umode: 1, world: 1 };   // world — общий мир планеты (lane N4: хозяин-авторитет)   // umode: любая арена — файл арены раздаёт движок (ep39)
   const gameOk = g => Object.prototype.hasOwnProperty.call(GAMES, g);
   const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
   const TAG_RE = /^[a-z0-9]{8,16}$/;
@@ -52,10 +52,11 @@
     age: 'Хозяин ограничил комнату по возрасту',
     kicked: 'Хозяин убрал тебя из комнаты',
     hostgone: 'Хозяин вышел — комната закрылась',
+    hostleft: 'Хозяин вышел — общий мир на паузе (все общие изменения сохранены у хозяина)',
     closed: 'Комната закрылась',
   };
   // причина из текста отказа движка (d37-net p2p.rs Refuse / closed)
-  const causeOf = why => { const w = String(why || ''); return /^desync|hash/.test(w) ? 'desync' : /took you out/.test(w) ? 'kicked' : /full/.test(w) ? 'full' : /by age/.test(w) ? 'age' : /правила мира|rules/i.test(w) ? 'rules' : /protocol/.test(w) ? 'proto' : /host gone/.test(w) ? 'hostgone' : 'closed'; };
+  const causeOf = why => { const w = String(why || ''); return /^desync|hash/.test(w) ? 'desync' : /took you out/.test(w) ? 'kicked' : /full/.test(w) ? 'full' : /by age/.test(w) ? 'age' : /правила мира|rules/i.test(w) ? 'rules' : /protocol/.test(w) ? 'proto' : /host gone/.test(w) ? 'hostgone' : /host left/.test(w) ? 'hostleft' : 'closed'; };
   function newDiag(r){
     return { at: Date.now(), game: r.game, role: r.host ? 'host' : 'member', carrier: 'p2p', policy: '', turn: '', turnOk: false, sig: false,
       cands: { host: 0, srflx: 0, prflx: 0, relay: 0 }, buildMe: r.build || '', buildHost: '', firstMs: -1, net: '', cause: '', resyncs: 0, migrations: 0 };
@@ -372,14 +373,21 @@
       else if (ev.ev === 'resync') { if (r.diag) r.diag.resyncs++; }
       else if (ev.ev === 'closed') { const k = causeOf(ev.why); if (r.diag && r.diag.cause) r.diag.cause = ''; setCause(r, k); }
     });
-    if (r.host) {
-      h.net.host(t.game, t.code, '', tag);
-      lob.mine = myEntry(r, Object.assign({ n: 1 }, r.meta || {}));
+    // lane N (N4): общий мир (o.world) — мир считает движок хозяина (хозяин-авторитет), друзья — обычные клиенты
+    const hostNow = () => {
+      if (o.world) {
+        if (!(h.net.worldOk && h.net.worldOk())) { r.failed = 'engine'; setCause(r, 'engine'); room = null; return false; }
+        h.net.hostWorld(t.game, t.code, '', tag);
+      } else h.net.host(t.game, t.code, '', tag);
+      lob.mine = myEntry(r, Object.assign({ n: 1 }, o.world ? { vis: 'code', max: 4 } : {}, r.meta || {}));
       if (lob.ok) lobTrack(true);
       return true;
-    }
-    const e = await find(t.code, 8000);
+    };
+    if (r.host) return hostNow();
+    const e = await find(t.code, o.world ? 5000 : 8000);
     if (room !== r) return false;
+    // общий мир по ссылке, а хозяина ещё нет: этот игрок и есть хозяин (тот, кто позвал, открывает ссылку первым)
+    if (!e && o.world) { r.host = true; r.diag.role = 'host'; return hostNow(); }
     if (!e) { r.failed = 'missing'; setCause(r, 'missing'); return false; }
     r.diag.buildHost = e.v || '';
     if (e.v && r.build && e.v !== r.build) {

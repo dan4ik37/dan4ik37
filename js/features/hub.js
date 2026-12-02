@@ -767,9 +767,23 @@
       showError('start', msg);
     } finally { st.starting = false; }
   }
+  // lane N (N4): общий мир без сервера игр — /hub/play?join=<КОД>: есть хозяин с этим кодом → входим к нему (его движок считает мир),
+  // нет → хозяин я (позвавший открывает ссылку первым). Без P2P или со старым движком — честная причина. Откат — P2P_WORLD = false.
+  const P2P_WORLD = true;
+  function p2pWorld(){
+    const P = root.D37JoinP2P, gen = st.gen;
+    if (!P2P_WORLD || !P || !P.on()) { toast('🌍 Общие миры скоро — пока играешь в своём мире'); return; }
+    let n = 0;
+    const go = () => {
+      if (gen !== st.gen || !st.active) return;
+      if (!st.h) { if (++n < 50) setTimeout(go, 100); return; }
+      P.enter(st.h, { game: 'world', code: st.join }, { world: true, toast }).catch(e => { report('p2p-world', e && e.message); toast('Не получилось войти в общий мир — играешь в своём'); });
+    };
+    go();
+  }
   function onMsg(m){
     if (!m || typeof m.t !== 'string') return;
-    if (m.t === 'loaded' && st.join && !NET_URL) toast('🌍 Общие миры скоро — пока играешь в своём мире');
+    if (m.t === 'loaded' && st.join && !NET_URL) p2pWorld();
     if (m.t === 'mode') { if (J() && m.data) J().onMode(m.data); return; }   // T-174: где игрок (presence) — друзьям и в список
     if (m.t === 'loaded' && st.h && J()) J().loaded(st.h);
     if (m.t === 'loaded') { st.ready = true; if (ui) ui.load.hidden = true; ym('d37_ready'); if (st.opt === 'new') toast('🦠 Новый мир: ты — клетка в приливной луже'); else if (st.opt === 'tribe') toast('🔥 Племя: собирай, строй, зови людей'); }
@@ -815,7 +829,8 @@
     if (h && SAVES(st.mode, st.opt)) { try { h.pause(); await saveWorld('exit'); } catch (e) {} }
     // последний образ — сразу, не ждать 1,5 с
     if (st.lookT) { clearTimeout(st.lookT); st.lookT = 0; const [b, t] = st.lastLook.split('|'); if (b) keepLook(b, t || ''); }
-    if (ROOMS[st.opt] && J()) J().closed();   // вышел сам — из комнаты (обрыв и перезагрузка — место держится, см. join.js)
+    if (ROOMS[st.opt] && J()) J().closed();
+    else if (st.join && root.D37JoinP2P) { try { root.D37JoinP2P.leave(); } catch (e) {} }   // lane N4: из общего мира без сервера   // вышел сам — из комнаты (обрыв и перезагрузка — место держится, см. join.js)
     try { h && h.dispose(); } catch (e) {}
     st.h = null; st.active = false; st.ready = false; st.mode = ''; st.opt = ''; st.t0 = 0; st.gen++;
     if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
