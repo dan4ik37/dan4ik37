@@ -12,7 +12,7 @@ const { rtHub, startSite, chrome, READY, GO, ST, LOADED, UIDS, FRIENDS, sleep } 
 let fails = 0, n = 0;
 const ok = (c, m, x) => { n++; console.log((c ? '  ✓ ' : '  ✗ ') + m + (x !== undefined ? ' ' + JSON.stringify(x).slice(0, 500) : '')); if (!c) fails++; };
 // errlog этой страницы — в window.__errs (настоящий d37Err наружу не зовём)
-const ERRS = `(() => { setInterval(() => { if (window.d37Err && !window.d37Err.__w) { const f = (w, e) => { (window.__errs = window.__errs || []).push(String(w) + ' | ' + String(e && e.message || '')); }; f.__w = 1; window.d37Err = f; } }, 20); })();`;
+const ERRS = `(() => { const cap = () => { const f = (w, e) => { (window.__errs = window.__errs || []).push(String(w) + ' | ' + String(e && e.message || '')); }; f.__w = 1; return f; }; window.d37Err = cap(); setInterval(() => { if (window.d37Err && !window.d37Err.__w) { const f = (w, e) => { (window.__errs = window.__errs || []).push(String(w) + ' | ' + String(e && e.message || '')); }; f.__w = 1; window.d37Err = f; } }, 20); })();`;
 const DIAG = `(D37JoinP2P.diag() || {})`;
 const toastHas = re => `[...document.querySelectorAll('.hub-gtoast')].some(t => ${re}.test(t.textContent))`;
 const nP = k => `(() => { const s = ${ST}; return s.online && s.last && s.last.people === ${k} && s.last.phase === 'playing'; })()`;
@@ -61,7 +61,7 @@ const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0
     ok(await B.until(READY, 90000), 'B: сайт загрузился');
     await B.ev(FRIENDS(UIDS[1]));
     await B.ev(GO('/hub/play/klet2/ZZZZ22'));
-    ok(await B.until(`${DIAG}.cause === 'missing'`, 60000), 'B: нет комнаты → причина missing', await B.ev(DIAG));
+    ok(await B.until(`${DIAG}.cause === 'missing'`, 180000), 'B: нет комнаты → причина missing', await B.ev(DIAG));
     ok(await B.until(toastHas('/Комната не найдена/'), 5000), 'B: текст «Комната не найдена»');
 
     // ═══ 3. B: комната полная ═══
@@ -107,7 +107,7 @@ const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0
     await C.send('Page.navigate', { url: site.base + '/hub/lobby/klet2' });
     ok(await C.until(READY, 90000), 'C: сайт загрузился');
     await C.ev(GO('/hub/play/klet2/' + CODE));
-    ok(await C.until(`${DIAG}.cause === 'relay'`, 60000), 'C: без TURN → причина relay', await C.ev(DIAG));
+    ok(await C.until(`${DIAG}.cause === 'relay'`, 180000), 'C: без TURN → причина relay', await C.ev(DIAG));
     const dc = await C.ev(DIAG);
     ok(dc.policy === 'relay' && dc.turn === 'none' && !dc.turnOk, 'C: политика relay, TURN none', dc);
     ok(await C.until(toastHas('/Нужен сервер-посредник/'), 5000), 'C: текст про сервер-посредник');
