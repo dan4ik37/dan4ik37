@@ -106,6 +106,9 @@ html.gs-full .cel-adv{--cel-top:8px}
 .cel-adv-s{margin-left:auto;white-space:nowrap;color:#ffd23f}.cel-adv-w+.cel-adv-s{margin-left:0}
 .cel-adv.done{pointer-events:none;display:flex;flex-direction:column}
 body.cel-ban-on .cel-adv{display:none}
+body[data-route="chat"] .cel-adv,body.game-on .cel-adv,html.ph-open .cel-adv{display:none}
+.cel-adv-pw{display:inline-flex;align-items:center;gap:3px}.cel-adv-x{border:0;background:rgba(16,24,48,.75);color:#cbd5e1;border-radius:50%;width:20px;height:20px;padding:0;font-size:11px;line-height:20px;cursor:pointer}
+@media (max-width:700px){.cel-adv:not(.col):not(.done){max-width:min(300px,calc(100vw - 20px));font-size:12px}}
 .cel-ban{margin:10px auto 0;max-width:1100px;width:calc(100% - 32px);box-sizing:border-box;padding:10px 16px;border-radius:14px;background:linear-gradient(90deg,rgba(76,201,240,.18),rgba(199,125,255,.18));border:1px solid rgba(147,197,253,.35);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 .cel-ban b{font-size:16px}.cel-ban span{opacity:.92}.cel-ban i{font-style:normal;font-weight:800;color:#ffd23f;font-variant-numeric:tabular-nums}
 .cel-ban.cel-spring{background:linear-gradient(90deg,rgba(0,175,202,.22),rgba(254,197,12,.2))}
@@ -286,6 +289,9 @@ body.cel-ban-on .cel-adv{display:none}
   // ═══ Новогоднее задание ═══
   const advLoad = y => { const s = lsGet('d37_advent', null); return s && s.y === y && s.done && typeof s.done === 'object' ? s : { y, done: {}, col: mobile(), plays: [], wins: 0, d: 0 }; };
   let adv = null, advEl = null, advDay = 0;
+  // 02.12 «очень сильно мешает»: карточка задания полностью — только при первом показе, потом при каждой загрузке — маленькая
+  // таблетка 🎄; ✕ убирает её до конца задания (помнит браузер; задание остаётся в полосе на главной). Откат: ADV_CALM = false
+  const ADV_CALM = true; let advCalmInit = false;
   const fmtLeft = s => { s = Math.max(0, Math.floor(s)); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60, p = v => String(v).padStart(2, '0'); return d ? `${d} дн ${p(h)}:${p(m)}:${p(ss)}` : `${p(h)}:${p(m)}:${p(ss)}`; };
   function advDone(day, how){
     if (!adv || adv.done[day]) return;
@@ -382,11 +388,14 @@ body.cel-ban-on .cel-adv{display:none}
     const after = !A && p.m === 1 && p.d <= 2 ? lsGet('d37_advent', null) : null;   // 1–2 января: итог задания
     if (!A && !after) { advEl?.remove(); advEl = null; return; }
     if (A && (!adv || adv.y !== A.year)) adv = advLoad(A.year);
+    if (ADV_CALM && A && !advCalmInit) { advCalmInit = true; if (adv.seen) adv.col = true; else { adv.seen = 1; lsSet('d37_advent', adv); } }
+    if (ADV_CALM && A && adv.x) { advEl?.remove(); advEl = null; return; }
     if (!advEl) {
       advEl = doc.createElement('div'); advEl.className = 'cel-adv'; advEl.setAttribute('role', 'region'); advEl.setAttribute('aria-label', 'Новогоднее задание');
       advEl.addEventListener('click', e => {
         const b = e.target.closest('button');
         if (b?.dataset.a === 'col') { adv.col = !adv.col; lsSet('d37_advent', adv); advRender(true); e.stopPropagation(); return; }
+        if (b?.dataset.a === 'x') { adv.x = 1; lsSet('d37_advent', adv); advEl?.remove(); advEl = null; e.stopPropagation(); toast('🎄 Скрыто. Задание дня — в полосе на главной'); return; }
         if (b?.dataset.a === 'wish') { advCheck('wish'); return; }
         if (adv?.col) { adv.col = false; lsSet('d37_advent', adv); advRender(true); }
       });
@@ -399,8 +408,8 @@ body.cel-ban-on .cel-adv{display:none}
     advDay = A.day; advEl.dataset.col = String(!!adv.col);
     advEl.className = 'cel-adv' + (adv.col ? ' col' : '') + (done ? ' ok' : '');
     advEl.innerHTML = adv.col
-      ? `<button type="button" class="cel-adv-pill" data-a="col" title="Новогоднее задание — развернуть">🎄 <span data-left>${left}</span>${done ? ' ✓' : ''}</button>`
-      : `<div class="cel-adv-h"><b>🎄 До Нового года</b><span data-left>${left}</span><button type="button" class="cel-adv-c" data-a="col" aria-label="Свернуть">▾</button></div>
+      ? `<span class="cel-adv-pw"><button type="button" class="cel-adv-pill" data-a="col" title="Новогоднее задание — развернуть">🎄 <span data-left>${left}</span>${done ? ' ✓' : ''}</button>${ADV_CALM ? '<button type="button" class="cel-adv-x" data-a="x" aria-label="Скрыть" title="Скрыть">✕</button>' : ''}</span>`
+      : `<div class="cel-adv-h"><b>🎄 До Нового года</b><span data-left>${left}</span><button type="button" class="cel-adv-c" data-a="col" aria-label="Свернуть">▾</button>${ADV_CALM ? '<button type="button" class="cel-adv-c" data-a="x" aria-label="Скрыть" title="Скрыть">✕</button>' : ''}</div>
         <div class="cel-adv-t">${done ? '✅' : t.icon} <span>День ${A.day}: ${esc(t.text)}</span></div>
         <div class="cel-adv-f"><i style="width:${Math.round(n / 31 * 100)}%"></i><small>${n} из 31</small>${t.kind === 'wish' && !done ? '<button type="button" class="cel-adv-w" data-a="wish">✨ Загадал!</button>' : ''}${srvLine()}</div>`;
   }
