@@ -167,7 +167,8 @@ const D37Route = (() => {
     if (u.origin !== loc().origin) return;
     if ((u.pathname === '/' || u.pathname === '/index.html') && (u.hash || '').startsWith('#/')) { e.preventDefault(); go(u.hash); return; }
     const h = toHash(u.pathname);
-    if (!h) return;   // серверная страница — обычный переход
+    // 02.12: идёт голосовой/звонок — серверная страница (полная перезагрузка оборвала бы звук) открывается в новой вкладке. Откат: false
+    if (!h) { if (true && root.D37Calls?.inCall?.()) { e.preventDefault(); try { root.open(u.href, '_blank', 'noopener'); } catch (er) {} } return; }   // серверная страница — обычный переход
     e.preventDefault();
     go(h === '#/home' ? '/' + u.search : u.pathname + u.search);
   }

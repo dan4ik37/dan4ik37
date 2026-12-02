@@ -62,6 +62,10 @@
   //   состояние у каждого, «нет интернета → вернулся»; VLIMIT — лимит голосового канала и «кто внутри» (cv_who / cv_ping / cv_leave);
   //   UVOL — своя громкость каждого собеседника (нажми на плитку).
   const DEVCHECK = true, CAM_ON = true, NETFIX = true, VLIMIT = true, UVOL = true, RELAY_RETRY = true;
+  // 02.12 «войс не выходил, когда меняешь вкладку — поверх, как Discord»: VOICE_KEEP — собеседник, чья связь с сервером знакомства
+  // (presence) на миг пропала (фоновая вкладка, телефон свернули), но звук идёт, не отключается 60 с; вернулся во вкладку — снова «я тут».
+  // VOICE_BAR — плашка голосового на любой странице: канал, 🎙, 🎧, ✕. Откат — false.
+  const VOICE_KEEP = true, VOICE_BAR = true;
   // выбранные устройства — на этом устройстве (d37_phone): micId / camId / spkId; шумоподавление ns, эхо ec, автогромкость agc
   const micC = () => Object.assign({ echoCancellation: P.set.ec !== false, noiseSuppression: P.set.ns !== false, autoGainControl: P.set.agc !== false, channelCount: 1 },
     DEVCHECK && P.set.micId ? { deviceId: { ideal: P.set.micId } } : {});
@@ -208,7 +212,8 @@
       if (R.closed) return;
       if (st === 'SUBSCRIBED') {
         if (opt.observe) return;   // только смотреть, кто внутри (звонят мне — ещё не ответил)
-        await ch.track({ k: myKey, uid: opt.me.uid || null, nick: String(opt.me.nick || 'игрок').slice(0, 24), at: R.at, pub: keys.pub, pass: opt.pass || null, m: false });
+        R.trackMeta = { k: myKey, uid: opt.me.uid || null, nick: String(opt.me.nick || 'игрок').slice(0, 24), at: R.at, pub: keys.pub, pass: opt.pass || null, m: false };
+        await ch.track(R.trackMeta);
       } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') opt.onError?.('Связь с сервером знакомства потерялась — переподключаемся…');
     });
     // уровни громкости — раз в 100 мс
@@ -221,7 +226,7 @@
     if (!R || R.closed) return;
     if (bye) R.send({ t: 'bye' });
     R.closed = true;
-    clearInterval(R.vadT); clearInterval(R.relayT); clearTimeout(R.changeT);
+    clearInterval(R.vadT); clearInterval(R.relayT); clearTimeout(R.changeT); clearTimeout(R.keepT);
     for (const p of R.peers.values()) dropPeer(R, p);
     R.peers.clear();
     try { R.ch.untrack(); } catch (er) {}
@@ -281,7 +286,12 @@
     if (pl.full) { R.full = true; R.opt.onFull?.(R, pl); return; }
     R.full = false;
     const want = new Set([...pl.offer, ...pl.wait]);
-    for (const [key, p] of R.peers) if (!want.has(key)) { dropPeer(R, p); R.peers.delete(key); }
+    for (const [key, p] of R.peers) {
+      if (want.has(key)) { p.goneAt = 0; continue; }
+      // пропал только из presence, а звук идёт — подождать до 60 с (вернётся с тем же ключом — без нового соединения)
+      if (VOICE_KEEP && !seen.has(key) && p.state === 'ok' && Date.now() - (p.goneAt || (p.goneAt = Date.now())) < 60000) { clearTimeout(R.keepT); R.keepT = setTimeout(() => sync(R), 61000); continue; }
+      dropPeer(R, p); R.peers.delete(key);
+    }
     for (const key of pl.offer) if (!R.peers.has(key)) { const p = newPeer(R, key, true); R.peers.set(key, p); setTimeout(() => { if (!R.closed && R.peers.get(key) === p) offer(R, p); }, 700); }
     for (const key of pl.wait) if (!R.hiT.has(key)) R.hiT.set(key, setTimeout(() => hiCheck(R, key, 0), 6000));
     const others = [...seen.keys()].filter(k => k !== R.myKey);
@@ -530,9 +540,12 @@
       if (key === R.myKey || R.verified.get(key) !== true) continue;
       if (m.uid && m.uid === R.opt.me?.uid) continue;   // 02.12: моя другая вкладка — не второй «я»
       const p = R.peers.get(key);
+      if (p) p.meta = { uid: m.uid, nick: m.nick };
       out.push({ key, uid: m.uid, nick: m.nick, speaking: !!p?.speaking, mute: !!(p?.mute || m.mute), deaf: !!(p?.deaf || m.deaf), state: p ? p.state : (R.failed?.has(key) ? 'fail' : 'connecting'),
         cam: !!(R.camOk && p?.cam && p?.vstream), route: p?.route || '' });
     }
+    // VOICE_KEEP: на миг пропал из presence, но звук идёт — плитка остаётся
+    for (const [key, p] of R.peers) if (!R.members.has(key) && p.meta && p.state === 'ok') out.push({ key, uid: p.meta.uid, nick: p.meta.nick, speaking: !!p.speaking, mute: !!p.mute, deaf: !!p.deaf, state: 'ok', cam: false, route: p.route || '' });
     return out;
   };
   C.voiceInfo = () => S && S.kind === 'voice' && S.state !== 'ended' ? { kind: S.spec.kind, channel: S.spec.channel, title: S.title, state: S.room?.full ? 'full' : people().some(p => !p.me && p.state === 'ok') || people().length === 1 ? 'ok' : 'wait', mute: !!S.room?.mute, deaf: !!S.room?.deaf, people: people() } : null;
@@ -859,7 +872,7 @@
       pillEl.addEventListener('click', ev => {
         const b = ev.target.closest('[data-p]');
         if (!b) { P.open('incall'); return; }
-        if (b.dataset.p === 'mute') C.voiceMute(); else if (b.dataset.p === 'leave') C.leave();
+        if (b.dataset.p === 'mute') C.voiceMute(); else if (b.dataset.p === 'deaf') C.voiceDeaf(); else if (b.dataset.p === 'leave') C.leave();
       });
       document.body.appendChild(pillEl);
       document.addEventListener('fullscreenchange', () => { const fs = document.fullscreenElement; const host = fs && fs.tagName !== 'IFRAME' && fs.tagName !== 'VIDEO' && fs !== document.documentElement ? fs : document.body; if (pillEl.parentElement !== host) host.appendChild(pillEl); });
@@ -870,11 +883,20 @@
     const upd = () => {
       if (!S) return;
       const n = people().length, R = S.room;
-      pillEl.innerHTML = `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${S.state === 'out' ? 'Вызов…' : e(S.kind === 'call' && S.peer ? S.peer.nick : S.title)}</b><span class="cp-t">${S.t0 && S.state === 'live' ? clock() : ''}${n > 1 ? ` · ${n} 👥` : ''}</span><button type="button" data-p="mute" title="Микрофон">${R?.mute ? '🔇' : '🎙'}</button><button type="button" data-p="leave" class="cp-end" title="Завершить">✕</button>`;
+      const vb = VOICE_BAR && S.kind === 'voice';
+      pillEl.innerHTML = `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : S.title)}</b><span class="cp-t">${S.t0 && S.state === 'live' ? clock() : ''}${n > 1 ? ` · ${n} 👥` : ''}</span><button type="button" data-p="mute" title="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb ? `<button type="button" data-p="deaf" title="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
     };
     upd(); pillT = setInterval(upd, 1000);
   }
   window.addEventListener('d37:route', () => setTimeout(pill, 50));
+  // VOICE_KEEP: вернулся во вкладку — звук снова играет (телефон мог приостановить), и если сервер знакомства меня забыл — «я тут» ещё раз
+  if (VOICE_KEEP) document.addEventListener('visibilitychange', () => {
+    const R = S?.room; if (document.hidden || !R || R.closed || !R.trackMeta) return;
+    for (const p of R.peers.values()) { try { p.audio?.play?.()?.catch?.(() => {}); } catch (er) {} }
+    if (Date.now() - (R.retrackAt || 0) < 15000) return;   // presence: ≤5 track за 30 с
+    const st = R.ch.presenceState?.() || {};
+    if (!st[R.myKey]) { R.retrackAt = Date.now(); R.ch.track(R.trackMeta).catch?.(() => {}); }
+  });
   C.pill = pill;
 
   // ═══ Экран разговора (телефон: incall) ═══
