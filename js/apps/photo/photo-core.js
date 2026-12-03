@@ -117,6 +117,10 @@
     const doc = { w: 1280, h: 720, bg: '#ffffff', name: 'Без названия', layers: [], active: null, seq: 0 };
     let tool = 'move', dirty = false, disposed = false, paused = false, queue = Promise.resolve(), busyN = 0;
     const brush = { size: 24, color: '#ff3b5c', opacity: 100, hardness: 80 };
+    // 🧹 «Убрать фон» без ИИ: сеанс (null — не идёт), настройки (помнятся между сеансами), замеры (проверки, отчёт)
+    const PCut = PC.CUT_BG ? root.D37PhotoCut : null, CUT_MAX = phone ? 1024 : 1600, CUT_FREE = new Set(['info', 'undo', 'redo']);
+    let cut = null, cutT = 0;
+    const cutOpts = { mode: 'pick', tol: 30, edge: 2, size: 0 }, cutMs = { prep: 0, tap: 0, taps: 0, full: 0 };
     const layerById = id => doc.layers.find(L => L.id === id) || null;
     const activeLayer = () => layerById(doc.active);
     function resolveLayer(ref, need){
@@ -208,7 +212,7 @@
     // Освободить память слоя, которого больше нет ни в документе, ни в истории
     function release(L){
       if (!L || L.dead || doc.layers.includes(L)) return;
-      L.dead = true; L.src = null;
+      L.dead = true; L.src = null; L.cut = null;
       if (L.type === 'raster') dropFilt(L);
       try { L.obj.dispose && L.obj.dispose(); } catch (e) {}
       if (L.canvas) { L.canvas.width = L.canvas.height = 0; L.canvas = null; }
@@ -237,9 +241,16 @@
       }
       setDirty(); emit('history', histState());
     }
-    const histState = () => ({ undo: hist.done.length, redo: hist.undone.length, label: hist.done.length ? hist.done[hist.done.length - 1].label : '', bytes: hist.bytes });
-    async function undo(){ const e = hist.done.pop(); if (!e) return false; hist.bytes -= e.bytes || 0; await e.undo(); hist.undone.push(e); hist.bytes += e.bytes || 0; afterChange(); emit('history', histState()); return true; }
-    async function redo(){ const e = hist.undone.pop(); if (!e) return false; await e.redo(); hist.done.push(e); afterChange(); emit('history', histState()); return true; }
+    // идёт «Убрать фон» — «↶ / ↷» сначала по его шагам (нажатия и кисти); шагов нет — обычная история (сеанс закрывается)
+    const histState = () => (cut && (cut.ops.length || cut.redo.length)
+      ? { undo: cut.ops.length, redo: cut.redo.length, label: cut.ops.length ? 'Фон: ' + (cut.ops[cut.ops.length - 1].t === 'f' ? 'нажатие' : 'кисть') : '', bytes: hist.bytes }
+      : { undo: hist.done.length, redo: hist.undone.length, label: hist.done.length ? hist.done[hist.done.length - 1].label : '', bytes: hist.bytes });
+    async function undo(){
+      if (cut) { if (cut.ops.length) return cutUndo(); if (cut.redo.length) return false; cutEnd(); }
+      const e = hist.done.pop(); if (!e) return false; hist.bytes -= e.bytes || 0; await e.undo(); hist.undone.push(e); hist.bytes += e.bytes || 0; afterChange(); emit('history', histState()); return true; }
+    async function redo(){
+      if (cut) { if (cut.redo.length) return cutRedo(); if (cut.ops.length) return false; cutEnd(); }
+      const e = hist.undone.pop(); if (!e) return false; await e.redo(); hist.done.push(e); afterChange(); emit('history', histState()); return true; }
     function afterChange(){ setDirty(); syncTool(); cv.requestRenderAll(); emit('layers'); emit('doc', docInfo()); }
 
     // Снимки свойств слоя (для отмены перемещения, прозрачности, коррекций…)
@@ -429,8 +440,8 @@
         for (let i = 1; i < 3; i++) { ctx.moveTo(x + w * i / 3, y); ctx.lineTo(x + w * i / 3, y + h); ctx.moveTo(x, y + h * i / 3); ctx.lineTo(x + w, y + h * i / 3); }
         ctx.stroke();
       }
-      if (hover && (tool === 'brush' || tool === 'eraser')) {
-        const z = cv.getZoom(), rr = Math.max(2, brush.size * z / 2);
+      if (hover && (tool === 'brush' || tool === 'eraser' || (tool === 'cut' && cutOpts.mode !== 'pick'))) {
+        const z = cv.getZoom(), rr = Math.max(2, (tool === 'cut' ? cutOpts.size : brush.size) * z / 2);
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hover.x, hover.y, rr, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(hover.x, hover.y, rr + 1.5, 0, Math.PI * 2); ctx.stroke();
       }
@@ -450,14 +461,17 @@
       const A = activeLayer();
       if (move && A && A.obj.visible && !A.locked) { if (cv.getActiveObject() !== A.obj) cv.setActiveObject(A.obj); }
       else if (!cropObj) cv.discardActiveObject();
-      cv.defaultCursor = { brush: 'crosshair', eraser: 'crosshair', hand: 'grab', text: 'text' }[tool] || 'default';
+      cv.defaultCursor = { brush: 'crosshair', eraser: 'crosshair', cut: 'crosshair', hand: 'grab', text: 'text' }[tool] || 'default';
       cv.requestRenderAll();
     }
     function setTool(t){
-      if (!['move', 'brush', 'eraser', 'crop', 'text', 'hand'].includes(t)) return;
+      if (!['move', 'brush', 'eraser', 'crop', 'text', 'hand', 'cut'].includes(t)) return;
+      if (t === 'cut' && !PCut) { toast('«Убрать фон» не загрузился — обнови страницу', 'warn'); return; }
       if (tool === 'crop' && t !== 'crop') cropCancel();
+      if (tool === 'cut' && t !== 'cut') cutCommit();   // ушли из «Фона» — сделанное применяется (одно «↶» вернёт)
       tool = t; hover = null;
       if (t === 'crop') cropStart(cropAspect);
+      if (t === 'cut') { try { cutBegin(cutLayer()); } catch (e) { toast(e.message, 'warn'); } }
       syncTool(); emit('tool', t);
     }
     function select(id){
@@ -614,7 +628,7 @@
     function strokeCancel(st){ if (!st) return; if (st.any) { swapTiles(st.L, st.tiles); for (const t of st.tiles.values()) t.c.width = t.c.height = 0; } }
 
     // ═══ Ввод: инструменты, щипок двумя пальцами, колесо, рука ═══
-    const pts = new Map(); let gest = null, pan = null, spaceDown = false;
+    const pts = new Map(); let gest = null, pan = null, spaceDown = false, cutPress = null;
     const local = e => { const r = cv.upperCanvasEl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const scene = p => { const v = cv.viewportTransform; return { x: (p.x - v[4]) / v[0], y: (p.y - v[5]) / v[3] }; };
     let downSnap = null;
@@ -623,6 +637,7 @@
       pts.set(e.pointerId, local(e));
       if (pts.size === 2) {   // второй палец — щипок/сдвиг; начатое одним пальцем отменяем
         if (stroke) { strokeCancel(stroke); stroke = null; }
+        cutPress = null; if (cut && cut.stroke) cutStrokeCancel();
         if (downSnap && downSnap.L && cv._currentTransform) { applySnap(downSnap.L, downSnap.s); cv._currentTransform = null; }
         downSnap = null;
         const [a, b] = [...pts.values()];
@@ -642,6 +657,13 @@
         try { stroke = strokeBegin(L ? L : resolveLayer('active'), { size: brush.size, hardness: brush.hardness, opacity: brush.opacity, color: brush.color, erase: tool === 'eraser' }); }
         catch (er) { stroke = null; toast(er.message, 'warn'); return; }
         const s = scene(p); strokeTo(stroke, s.x, s.y); strokeShow(stroke);
+        return;
+      }
+      if (tool === 'cut') {   // «Фон»: нажатие — убрать фон отсюда (повёл пальцем — сдвиг вида); кисти — стереть / вернуть
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (!cut) { try { cutBegin(cutLayer()); } catch (er) { toast(er.message, 'warn'); return; } }
+        if (cutOpts.mode === 'pick') cutPress = { x: p.x, y: p.y };
+        else { const s = scene(p); cutStrokeBegin(s.x, s.y); }
         return;
       }
       if (tool === 'text') {
@@ -667,14 +689,25 @@
         cv.setViewportTransform(v); fitted = false; cv.requestRenderAll(); emit('zoom', z);
         e.stopImmediatePropagation(); e.preventDefault(); return;
       }
+      if (cutPress && pts.has(e.pointerId)) {   // палец поехал дальше 10 px — это сдвиг вида, а не нажатие
+        const p = local(e);
+        if (Math.hypot(p.x - cutPress.x, p.y - cutPress.y) > 10) { pan = { x: cutPress.x, y: cutPress.y }; cutPress = null; }
+        else { e.stopImmediatePropagation(); return; }
+      }
       if (pan && pts.has(e.pointerId)) { const p = local(e); panBy(p.x - pan.x, p.y - pan.y); pan = p; e.stopImmediatePropagation(); return; }
+      if (cut && cut.stroke && pts.has(e.pointerId)) {
+        const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+        if (evs && evs.length) for (let i = 0; i < evs.length; i++) { const s = scene(local(evs[i])); cutStrokeTo(s.x, s.y); }
+        else { const s = scene(local(e)); cutStrokeTo(s.x, s.y); }
+        e.stopImmediatePropagation(); return;
+      }
       if (stroke && pts.has(e.pointerId)) {
         const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
         for (const ce of (evs && evs.length ? evs : [e])) { const s = scene(local(ce)); strokeTo(stroke, s.x, s.y); }
         strokeShow(stroke);
         e.stopImmediatePropagation(); return;
       }
-      if ((tool === 'brush' || tool === 'eraser') && e.pointerType === 'mouse') { hover = local(e); cv.requestRenderAll(); }
+      if ((tool === 'brush' || tool === 'eraser' || (tool === 'cut' && cutOpts.mode !== 'pick')) && e.pointerType === 'mouse') { hover = local(e); cv.requestRenderAll(); }
     }
     // Отпускание всегда доходит до fabric (иначе он «думает», что палец ещё на экране)
     function onUp(e){
@@ -682,6 +715,8 @@
       pts.delete(e.pointerId);
       if (gest) { if (pts.size < 2) gest = null; return; }
       if (pan) { pan = null; return; }
+      if (cutPress) { const s = scene(cutPress); cutPress = null; if (cut) cutTap(s.x, s.y); return; }
+      if (cut && cut.stroke) { cutStrokeEnd(); return; }
       if (stroke) { const st = stroke; stroke = null; strokeEnd(st); }
       downSnap = null;
     }
@@ -980,8 +1015,190 @@
       } finally { busy(false); if (phone) W.recycle(); }
     }
 
+    // ═══ 🧹 Убрать фон без ИИ (D37PhotoCut, photo-cut.js): сеанс на уменьшенной копии слоя (телефон ≤ 1024 px) — нажатие
+    //     убирает фон от точки, кисти «Стереть» / «Вернуть» — своя маска поверх; на экране — копия с прозрачностью (пиксели слоя
+    //     не тронуты). «Готово» (или другой инструмент / команда / сохранение) — то же в полный размер одним шагом «Убрать фон».
+    //     Исходник слоя хранится, пока этот шаг в истории: открыл «Фон» снова — прежние нажатия на месте, можно поправить. ═══
+    function cutLayer(){
+      const A = activeLayer();
+      if (A && A.type === 'raster') return A;
+      for (let i = doc.layers.length - 1; i >= 0; i--) if (doc.layers[i].type === 'raster' && doc.layers[i].obj.visible) { select(doc.layers[i].id); return doc.layers[i]; }
+      throw userErr('Нет слоя-картинки — сначала открой фото');
+    }
+    function cutBegin(L){
+      if (!PCut) throw userErr('«Убрать фон» не загрузился — обнови страницу');
+      if (!L || L.type !== 'raster') throw userErr('Фон убирается у слоя-картинки — выбери фото');
+      if (!L.obj.visible) throw userErr('Слой скрыт — включи его, чтобы убрать фон');
+      if (cut && cut.L === L) return cut;
+      if (cut) cutCommit();
+      const t0 = performance.now();
+      const again = !!(L.cut && L.cut.out === L.canvas && L.cut.rev === L.pxRev && L.cut.src && L.cut.src.width);
+      const src = again ? L.cut.src : L.canvas, W = src.width, H = src.height;
+      const k = Math.min(1, CUT_MAX / Math.max(W, H)), sw = Math.max(1, Math.round(W * k)), sh = Math.max(1, Math.round(H * k));
+      const c = canvasOf(sw, sh), g = c.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, sw, sh);
+      const img = g.getImageData(0, 0, sw, sh);
+      const m = L.obj.calcTransformMatrix();
+      cut = { L, src, W, H, k: sw / W, S: PCut.create(new Uint8Array(img.data.buffer.slice(0)), sw, sh), prev: c, pctx: g, img,
+        inv: F.util.invertTransform(m), scale: Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1,
+        ops: again ? L.cut.ops.map(o => Object.assign({}, o)) : [], redo: [], seq: again ? L.cut.seq : 0, stroke: null, dirty: null };
+      if (again) cutOpts.edge = L.cut.edge;
+      if (!cutOpts.size) cutOpts.size = Math.max(8, Math.round(Math.min(doc.w, doc.h) / 18));
+      PCut.replay(cut.S, cut.ops, cut.k);
+      PCut.update(cut.S, cutOpts.edge * cut.k, null);
+      cutShow(null);
+      const o = L.obj; o._element = c; o._filterScalingX = sw / W; o._filterScalingY = sh / H; o.dirty = true;
+      cutMs.prep = Math.round(performance.now() - t0);
+      cv.requestRenderAll(); emit('history', histState()); emit('cut', cutState());
+      return cut;
+    }
+    // копия на экране: прозрачность из маски (режим «Вернуть» — убранное видно бледно: понятно, что можно вернуть)
+    function cutShow(r){
+      const c = cut, S = c.S, a = S.alpha, px = S.px, d = c.img.data, w = S.w;
+      const x0 = r ? Math.max(0, r.x0) : 0, y0 = r ? Math.max(0, r.y0) : 0, x1 = r ? Math.min(w - 1, r.x1) : w - 1, y1 = r ? Math.min(S.h - 1, r.y1) : S.h - 1;
+      if (x1 < x0 || y1 < y0) return;
+      const ghost = cutOpts.mode === 'restore' ? 70 : 0;
+      for (let y = y0; y <= y1; y++) for (let i = y * w + x0, e = y * w + x1, p = i * 4 + 3; i <= e; i++, p += 4) { const v = a[i] > ghost ? a[i] : ghost; d[p] = (px[p] * v + 127) / 255 | 0; }
+      c.pctx.putImageData(c.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+      c.L.obj.dirty = true; cv.requestRenderAll();
+    }
+    // рамка изменения + запас мягкого края (в пикселях копии)
+    function cutGrow(b){ const R = PCut.edgeRadii(cutOpts.edge * cut.k), m = R.er + 2 * R.br + 2; return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }; }
+    const cutPx = (x, y) => toLayerPx(cut.L, x, y, cut.inv);   // точка документа → пиксель слоя
+    function cutChanged(){ emit('history', histState()); emit('cut', cutState()); }
+    // нажатие (x, y — документ): убрать фон от этой точки
+    function cutTap(x, y, quiet){
+      const c = cut; if (!c) return 0;
+      const p = cutPx(x, y);
+      if (p.x < 0 || p.y < 0 || p.x >= c.W || p.y >= c.H) { if (!quiet) toast('Нажми на само фото', 'info'); return 0; }
+      const t0 = performance.now(), id = (c.seq % PCut.MAX_ID) + 1;
+      const r = PCut.fill(c.S, p.x * c.k, p.y * c.k, cutOpts.tol, id);
+      if (!r.n) { if (!quiet) toast('Здесь уже убрано — нажми на оставшийся фон (или прибавь «Допуск»)', 'info'); return 0; }
+      c.seq++;
+      c.ops.push({ t: 'f', x: p.x, y: p.y, tol: cutOpts.tol, id }); c.redo = [];
+      const g = cutGrow(r.box);
+      PCut.update(c.S, cutOpts.edge * c.k, g); cutShow(g);
+      cutMs.tap = Math.round((performance.now() - t0) * 10) / 10; cutMs.taps++;
+      cutChanged();
+      return r.n;
+    }
+    // кисти «Стереть» / «Вернуть»: точки — в пикселях слоя; на копии рисуется сразу, экран — раз в кадр
+    function cutStrokeBegin(x, y){
+      const c = cut; if (!c) return;
+      c.stroke = { t: 's', v: cutOpts.mode === 'erase' ? 1 : 2, r: Math.max(0.5, cutOpts.size / c.scale / 2), pts: [] };
+      cutStrokeTo(x, y);
+    }
+    function cutStrokeTo(x, y){
+      const c = cut, st = c && c.stroke; if (!st) return;
+      const p = cutPx(x, y), n = st.pts.length;
+      if (n && Math.hypot(p.x - st.pts[n - 2], p.y - st.pts[n - 1]) < st.r * 0.25) return;
+      const lx = n ? st.pts[n - 2] : p.x, ly = n ? st.pts[n - 1] : p.y;
+      st.pts.push(p.x, p.y);
+      const b = PCut.stroke(c.S.brush, c.S.w, c.S.h, lx * c.k, ly * c.k, p.x * c.k, p.y * c.k, st.r * c.k, st.v);
+      c.dirty = PCut.unionBox(c.dirty, b);
+      if (!cutT) cutT = requestAnimationFrame(cutFlush);
+    }
+    function cutFlush(){
+      cutT = 0; const c = cut; if (!c || !c.dirty) return;
+      const g = cutGrow(c.dirty); c.dirty = null;
+      PCut.update(c.S, cutOpts.edge * c.k, g); cutShow(g);
+    }
+    function cutStrokeEnd(){
+      const c = cut, st = c && c.stroke; if (!st) return;
+      c.stroke = null;
+      if (cutT) { cancelAnimationFrame(cutT); cutT = 0; }
+      cutFlush();
+      if (st.pts.length) { c.ops.push(st); c.redo = []; cutChanged(); }
+    }
+    function cutStrokeCancel(){ const c = cut; if (!c || !c.stroke) return; c.stroke = null; cutRebuild(); }
+    // заново все шаги (отмена шага, другой допуск у последнего нажатия)
+    function cutRebuild(){
+      const c = cut; if (!c) return;
+      if (cutT) { cancelAnimationFrame(cutT); cutT = 0; }
+      c.dirty = null;
+      PCut.replay(c.S, c.ops, c.k); PCut.update(c.S, cutOpts.edge * c.k, null); cutShow(null);
+    }
+    function cutUndo(){ const c = cut, o = c.ops.pop(); if (!o) return false; c.redo.push(o); cutRebuild(); cutChanged(); return true; }
+    function cutRedo(){ const c = cut, o = c.redo.pop(); if (!o) return false; c.ops.push(o); cutRebuild(); cutChanged(); return true; }
+    function cutReset(){ const c = cut; if (!c || !c.ops.length) return; c.redo = c.ops.reverse(); c.ops = []; cutRebuild(); cutChanged(); }   // «↷» вернёт по шагу
+    // ползунки (live — тянут: экран не чаще раза в кадр)
+    let cutLive = 0;
+    function cutLater(fn){ cutLive = fn; if (!cutT) cutT = requestAnimationFrame(() => { cutT = 0; const f = cutLive; cutLive = 0; f && f(); }); }
+    function cutMode(m){ if (!['pick', 'erase', 'restore'].includes(m)) return; const was = cutOpts.mode; cutOpts.mode = m; hover = null; if (cut && (was === 'restore') !== (m === 'restore')) cutShow(null); emit('cut', cutState()); }
+    function cutTol(v){
+      cutOpts.tol = clamp(Math.round(v), 1, 100);
+      const c = cut, last = c && c.ops[c.ops.length - 1];
+      if (last && last.t === 'f' && last.tol !== cutOpts.tol) { last.tol = cutOpts.tol; cutLater(cutRebuild); }
+    }
+    function cutEdge(v){ cutOpts.edge = clamp(+v || 0, 0, 20); if (cut) cutLater(() => { if (!cut) return; PCut.update(cut.S, cutOpts.edge * cut.k, null); cutShow(null); }); }
+    function cutSize(v){ cutOpts.size = clamp(Math.round(v), 2, 2000); cv.requestRenderAll(); }
+    function cutState(){ return { on: !!cut, layer: cut ? cut.L.id : null, mode: cutOpts.mode, tol: cutOpts.tol, edge: cutOpts.edge, size: cutOpts.size, steps: cut ? cut.ops.length : 0, ms: Object.assign({}, cutMs) }; }
+    // закрыть сеанс без изменений: на экране снова сам слой
+    function cutEnd(){
+      const c = cut; if (!c) return;
+      cut = null; cutPress = null;
+      if (cutT) { cancelAnimationFrame(cutT); cutT = 0; }
+      const L = c.L, o = L.obj;
+      if (!L.dead && L.canvas) {
+        if (hasAdj(L)) applyFilters(L, true); else { o._element = L.canvas; o._filterScalingX = o._filterScalingY = 1; }
+        o.dirty = true;
+      }
+      c.prev.width = c.prev.height = 0; c.S = null; c.img = null;
+      cv.requestRenderAll(); emit('history', histState()); emit('cut', null);
+    }
+    // слою — другой холст (шаг «Убрать фон» и его отмена): копия для экрана и коррекции — заново
+    function swapCanvas(L, c){
+      const o = L.obj;
+      L.canvas = c; o._element = c; o._originalElement = c; o._filterScalingX = o._filterScalingY = 1;
+      L.pxRev++; L.rev++;
+      if (hasAdj(L)) applyFilters(L, true);
+      o.dirty = true; cv.requestRenderAll();
+    }
+    const zeroC = c => { if (c) c.width = c.height = 0; };
+    // «Готово»: полный размер (края — по настоящим пикселям), один шаг истории; исходник — для правки и «↶»
+    function cutCommit(){
+      const c = cut; if (!c) return null;
+      if (c.stroke) cutStrokeEnd();
+      if (!c.ops.length) { cutEnd(); return null; }
+      const t0 = performance.now(), L = c.L, W = c.W, H = c.H;
+      const out = canvasOf(W, H), g = out.getContext('2d');
+      g.drawImage(c.src, 0, 0);
+      const img = g.getImageData(0, 0, W, H);
+      const removed = PCut.applyFull(c.S, img.data, W, H, c.ops, cutOpts.edge);
+      g.putImageData(img, 0, 0);
+      const before = L.canvas, ops = c.ops.slice(), edge = cutOpts.edge, srcC = c.src, seq = c.seq;
+      cutEnd();
+      swapCanvas(L, out);
+      L.cut = { src: srcC, out, ops, edge, seq, rev: L.pxRev };
+      push({ label: 'Убрать фон', bytes: W * H * 8,
+        undo(){ swapCanvas(L, before); },
+        redo(){ swapCanvas(L, out); if (L.cut && L.cut.out === out) L.cut.rev = L.pxRev; },
+        // шаг ушёл из истории: исходник больше не нужен (и правка «Фона» начнётся с нынешней картинки); отменённый шаг затёрт новым
+        free(kind){
+          if (kind === 'drop') { if (L.cut && L.cut.src === before) L.cut = null; if (before !== L.canvas) zeroC(before); }
+          else { if (L.cut && L.cut.out === out) L.cut = null; if (out !== L.canvas) zeroC(out); }
+        } });
+      afterChange();
+      cutMs.full = Math.round(performance.now() - t0);
+      return { layer: L.id, removed: Math.round(removed * 1000) / 1000, w: W, h: H };
+    }
+    // команда cutBg (ИИ, кнопки): нажатия по точкам документа → сразу «Готово»
+    function cutBgCmd(a){
+      const L = resolveLayer(a.layer, 'raster');
+      if (a.tolerance != null) cutOpts.tol = a.tolerance;
+      if (a.edge != null) cutOpts.edge = a.edge;
+      cutBegin(L);
+      let n = 0;
+      for (const [x, y] of a.points) n += cutTap(x, y, true) ? 1 : 0;
+      if (!n) { cutEnd(); throw userErr('В этих точках фон не нашёлся (точки вне фото или уже убрано)'); }
+      const r = cutCommit();
+      if (tool === 'cut') { tool = 'move'; syncTool(); emit('tool', tool); }
+      return r;
+    }
+
     // ── экспорт ──
     async function exportBlob(a = {}){
+      if (cut) cutCommit();
       const type = a.format === 'jpeg' ? 'image/jpeg' : a.format === 'webp' ? 'image/webp' : 'image/png';
       let scale = a.scale || 1;
       if (a.maxSide) scale = Math.min(scale, a.maxSide / Math.max(doc.w, doc.h));
@@ -1027,6 +1244,7 @@
       catch (e) { const bmp = await createImageBitmap(c); return (await W.local('encode', { bitmap: bmp, type: 'image/png' })).blob; }
     }
     async function saveProject(label){
+      if (cut) cutCommit();
       busy(true, label || 'Сохраняю проект…');
       try {
         const layers = [], parts = [];
@@ -1174,6 +1392,7 @@
       filter: a => { const L = resolveLayer(a.layer, 'raster'); change('Фильтр', [L], () => { L.preset = a.preset; applyFilters(L); }); return { layer: L.id }; },
       auto: a => autoEnhance(resolveLayer(a.layer, 'raster')),
       removeBg: a => removeBg(resolveLayer(a.layer, 'raster')),
+      cutBg: a => cutBgCmd(a),
       text: a => { const L = mkText(a); addLayer(L, 'Надпись'); return { layer: L.id }; },
       textEdit: a => {
         const L = resolveLayer(a.layer, 'text');
@@ -1243,6 +1462,7 @@
     const commands = {};
     for (const [name, sch] of Object.entries(PC.SCHEMAS)) commands[name] = Object.assign({}, sch, { run: serial(async (a, ctx) => {
       if (disposed) throw userErr('Редактор закрыт');
+      if (cut && !CUT_FREE.has(name)) cutCommit();   // «Фон» открыт, а пришла другая команда — сначала применить
       const n0 = hist.seq;
       try { return await RUN[name](a); } finally { if (ctx) ctx.steps = hist.seq - n0; }   // ничего не поменялось — 0 шагов
     }) });
@@ -1302,6 +1522,8 @@
       root.removeEventListener('keyup', onKey, true);
       upper.removeEventListener('pointerleave', onLeave);
       if (filtT) cancelAnimationFrame(filtT);
+      if (cutT) cancelAnimationFrame(cutT);
+      if (cut) { cut.prev.width = cut.prev.height = 0; cut = null; }
       const all = new Set(doc.layers);
       for (const e of hist.done.concat(hist.undone)) { try { e.free && e.free('drop'); e.free && e.free('redo'); } catch (er) {} }
       hist.done = []; hist.undone = [];
@@ -1334,9 +1556,10 @@
       // проект и черновик: edited — есть работа после открытия/создания/сохранения; markSaved — сохранили (проектом)
       saveProject: serial(() => saveProject()), openProject: serial(openProject), saveDraft: serial(saveDraft), findDraft, dropDraft,
       get edited(){ return hist.seq > baseSeq; }, markSaved(){ baseSeq = hist.seq; dirty = false; emit('dirty', false); },
-      pause(on){ paused = !!on; if (paused) { pts.clear(); gest = pan = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } } }, get paused(){ return paused; },
+      pause(on){ paused = !!on; if (paused) { pts.clear(); gest = pan = null; cutPress = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } if (cut) { if (cut.stroke) cutStrokeEnd(); cutCommit(); } } }, get paused(){ return paused; },
+      cut: { state: cutState, begin: () => cutBegin(cutLayer()), mode: cutMode, tol: cutTol, edge: cutEdge, size: cutSize, reset: cutReset, cancel: () => cutEnd(), commit: () => cutCommit() },
       get threaded(){ return W.threaded; }, on(f){ subs.add(f); return () => subs.delete(f); }, emit, toast, dispose, get disposed(){ return disposed; },
-      _test: { hist, rasterPixels, renderLayers, strokeBegin, strokeTo, strokeEnd },
+      _test: { hist, rasterPixels, renderLayers, strokeBegin, strokeTo, strokeEnd, get cutMs(){ return cutMs; } },
     };
   }
 

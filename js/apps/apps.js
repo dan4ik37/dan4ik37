@@ -10,7 +10,7 @@
 // three r149 (the same build as the games, only if not loaded yet), js/apps/ai3d/*, css/ai3d.css; leaving the route → unmount().
 (function () {
   'use strict';
-  const VER = '7';   // 7 — AI3D A2 после проверки (носки, стоп, шаги вбок, Biped); 6 — AI3D: общий скелет и действия (T-131, A2); 5 — 3D-мастерская AI3D /tools/3d; 4 — проект .d37photo и черновик при уходе из редактора
+  const VER = '8';   // 8 — «🧹 Фон»: убрать фон без ИИ (photo-cut.js); 7 — AI3D A2 после проверки (носки, стоп, шаги вбок, Biped); 6 — AI3D: общий скелет и действия (T-131, A2); 5 — 3D-мастерская AI3D /tools/3d; 4 — проект .d37photo и черновик при уходе из редактора
   const FABRIC = 'https://cdn.jsdelivr.net/npm/fabric@7.4.0/dist/index.min.js';
   // ИИ «🪄 Убрать фон» — только по кнопке: ONNX Runtime Web 1.30.0 (MIT) с jsDelivr + модель U²-Netp (Apache-2.0, ~4,6 МБ)
   // с Hugging Face, закреплённая на коммите (лицензии проверены — docs/PHOTO.md)
@@ -18,7 +18,7 @@
   const AI = { ortUrl: ORT_BASE + 'ort.wasm.min.js', ortBase: ORT_BASE,
     modelUrl: 'https://huggingface.co/BritishWerewolf/U-2-Netp/resolve/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8/onnx/model.onnx' };
   const CORE = { tools: 'js/core/tools.js', assets: 'js/core/assets.js', ai: 'js/core/ai-bridge.js' };
-  const PHOTO = [FABRIC, CORE.tools, CORE.assets, CORE.ai, 'js/apps/photo/photo-cmds.js', 'js/apps/photo/photo-core.js', 'js/apps/photo/photo-ui.js'];
+  const PHOTO = [FABRIC, CORE.tools, CORE.assets, CORE.ai, 'js/apps/photo/photo-cmds.js', 'js/apps/photo/photo-cut.js', 'js/apps/photo/photo-core.js', 'js/apps/photo/photo-ui.js'];
   // AI3D: three r149 — the same file js/games/world3d.js loads (one copy of THREE on the page)
   const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js';
   const AI3D = ['js/engine/skel.js', 'js/apps/ai3d/ai3d-rig.js', 'js/apps/ai3d/ai3d-gltf.js', 'js/apps/ai3d/ai3d-core.js', 'js/apps/ai3d/ai3d-ui.js'];

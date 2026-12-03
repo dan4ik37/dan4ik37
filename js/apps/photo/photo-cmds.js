@@ -230,6 +230,8 @@
       part: l => data.slice(l.part[0], l.part[0] + l.part[1], l.mime) };
   }
 
+  // 🧹 «Убрать фон» без ИИ (photo-cut.js: нажатия по фону, кисти «Стереть» / «Вернуть», мягкий край). Откат — false: нет кнопки и команды
+  const CUT_BG = true;
   // ═══ Схемы команд «d37 v1» инструмента photo ═══
   const LAYER = { type: ['integer', 'string'], description: 'номер слоя из info или "active" (выбранный)', default: 'active' };
   const COLOR = { type: 'string', pattern: COLOR_RE, description: 'цвет: #rrggbb, rgba(…) или название (red, жёлтый…)' };
@@ -260,6 +262,9 @@
     filter:     { title: 'Готовый фильтр слоя', undoable: true, args: obj({ layer: LAYER, preset: { type: 'string', enum: Object.keys(PRESETS) } }, ['preset']) },
     auto:       { title: 'Автоулучшение: яркость, контраст и цвет по гистограмме', undoable: true, args: obj({ layer: LAYER }) },
     removeBg:   { title: 'Убрать фон (ИИ в браузере): остаётся главный предмет или человек, фон — прозрачный', undoable: true, args: obj({ layer: LAYER }) },
+    cutBg:      { title: 'Убрать фон без ИИ: от каждой точки на фоне соседние пиксели того же цвета до границы предмета становятся прозрачными (углы фото — обычно фон)', undoable: true,
+      args: obj({ layer: LAYER, points: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'array', minItems: 2, maxItems: 2, items: NUM(-20000, 20000) }, description: '[[x, y], …] точки на фоне, пиксели документа' },
+        tolerance: INT(1, 100, 'допуск цвета: 30 — обычно, больше — убирает смелее'), edge: NUM(0, 20, 'мягкий край, пиксели: 2 — обычно, 4–6 — волосы') }, ['points']) },
     text:       { title: 'Новая надпись (слой текста)', undoable: true, args: obj(TEXT_PROPS, ['text']) },
     textEdit:   { title: 'Изменить надпись', undoable: true, args: obj(Object.assign({ layer: LAYER }, TEXT_PROPS, { text: { type: 'string', minLength: 1, maxLength: 500 } })) },
     layerNew:   { title: 'Новый пустой слой для рисования', undoable: true, args: obj({ name: { type: 'string', maxLength: 60 }, fill: COLOR }) },
@@ -286,8 +291,9 @@
     'Координаты — в пикселях документа, (0,0) — левый верхний угол; x, y у слоя — его центр. Коррекции и фильтры не портят пиксели — их можно менять. ' +
     'Номера слоёв — из команды info (поле layers[].id); "active" — выбранный слой. Картинки для open/place — номера из «Моих материалов» (export … to: "assets" возвращает asset).';
 
+  if (!CUT_BG) delete SCHEMAS.cutBg;
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
