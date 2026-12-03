@@ -1,7 +1,8 @@
 // lane N (N4, ENGINE_SITE_INTEGRATION §1.2): ОБЩИЙ МИР без сервера игр — /hub/play?join=<КОД> в трёх настоящих Chrome (headless, без npm,
 // загрузки запрещены). A открывает ссылку первым — его движок становится хозяином мира (хозяин-авторитет), B входит по той же ссылке
 // (обычный клиент мира по каналу данных WebRTC), оба видят один мир: та же планета, те же постройки, хозяин считает обоих; C приходит
-// позже и видит тот же мир. Ошибок страницы и p2p-записей в errlog нет.
+// позже и видит тот же мир. Ошибок страницы и p2p-записей в errlog нет. Мир считает хозяин: страница читает его состояние власти
+// (mode_state), выдача себе 50 досок у участника откатывается хозяином (lane C 03.12).
 // Запуск из корня сайта:
 //   node scripts/n4-e2e.cjs                                  — локально: сайт scripts/serve.py + свой «Realtime» (t175-e2e), пакет d37/
 //   BASE=https://www.dan4ik37.com node scripts/n4-e2e.cjs     — на живом сайте: настоящий Supabase Realtime и ICE сайта (вход не нужен:
@@ -62,6 +63,25 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     const mA = await A.ev(MARKS), mB = await B.ev(MARKS);
     ok(mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops, 'A и B: один мир — та же планета, те же постройки и предметы на земле', { a: mA, b: mB });
     ok(await B.until(`(() => { const d = ${DIAG}; return !d.cause && (D37JoinP2P.state() || {}).links >= 1; })()`, 2000), 'B: через 10 с всё ещё в мире A');
+
+    // ═══ 2б. мир считает хозяин (lane C 03.12, продолжение lane N): страница читает состояние власти движка (mode_state:
+    // режим «world», кто хозяин, власть вкл., последний отказ с кодом причины), «читерская» выдача себе 50 досок у B
+    // откатывается хозяином за ограниченное время (движок: хозяин присылает карманы каждые POCKETS_EVERY = 120 шагов) ═══
+    const MS = `(() => { try { return JSON.parse(D37Hub._st.h.state.app.mode_state() || '{}'); } catch (e) { return { err: String(e) }; } })()`;
+    const sA = await A.ev(MS), sB = await B.ev(MS);
+    ok(sA.game === 'world' && sA.p2p && sA.p2p.role === 'host' && sA.p2p.auth === true, 'A: mode_state — общий мир, хозяин, власть включена', sA);
+    ok(sB.game === 'world' && sB.p2p && sB.p2p.role === 'member' && sB.p2p.host === sA.p2p.me && sB.authority && sB.authority.on === true, 'B: mode_state — участник, хозяин = A, власть включена', sB);
+    const PL = `(() => { const g = D37Hub._st.h.gameStats() || {}; return g.items | 0; })()`;
+    const items0 = await B.ev(PL), fix0 = (sB.authority || {}).pocketFixes | 0;
+    const said = await B.ev(`String(D37Hub._st.h.state.app.admin('game give plank 50'))`).catch(e => 'throw ' + e.message);
+    const t0 = Date.now();
+    const undone = await B.until(`(() => { const s = ${MS}; return ((D37Hub._st.h.gameStats() || {}).items | 0) === ${items0} && ((s.authority || {}).pocketFixes | 0) >= ${fix0}; })()`, 15000);
+    const sB2 = await B.ev(MS);
+    ok(undone, 'B: выдача себе 50 досок откатана хозяином за ' + (Date.now() - t0) + ' мс (предел 15 с)', { items0, said, now: await B.ev(PL), authority: sB2.authority });
+    ok(((sB2.authority || {}).pocketFixes | 0) > fix0 || !/^ок|выдан/i.test(said), 'B: откат виден в состоянии власти (pocketFixes вырос) или выдача не прошла вовсе', { before: fix0, after: sB2.authority, said });
+    const sA2 = await A.ev(MS);
+    ok(sA2.p2p && Number.isFinite(sA2.p2p.pocketSends) && sA2.p2p.pocketSends > 0, 'A: хозяин рассылает карманы (pocketSends)', sA2.p2p);
+    ok(sA2.p2p && (sA2.p2p.lastReject === null || (sA2.p2p.lastReject && typeof sA2.p2p.lastReject.cause === 'string')), 'A: последний отказ — с кодом причины (или отказов не было)', sA2.p2p && sA2.p2p.lastReject);
 
     // ═══ 3. C приходит позже — тот же мир ═══
     const C = await mk(2, false);
