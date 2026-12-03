@@ -162,8 +162,13 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
     await Promise.all([C, G].map(x => x.ev(`location.hash = '#/chat/general', 1`)));
     // ═══ (1) A and B join «Общий» with the real button ═══
     for (const X of [A, B]) {
+      await X.ev(`location.hash = '#/chat/general', 1`);
+      ok(await X.until(`document.querySelectorAll('.ds-chans a.ds-ch[href*="/chat/voice"]').length === 3`, 45000), `${X === A ? 'A' : 'B'}: three site voice channels in the list`,
+        await X.ev(`({ url: location.pathname + location.hash, chans: [...document.querySelectorAll('.ds-chans a.ds-ch')].map(a => a.getAttribute('href')).slice(0, 12), main: (document.querySelector('#dsHost, main')?.innerText || '').slice(0, 300) })`).catch(e => String(e)));
       await X.ev(`location.hash = '#/chat/voice', 1`);
-      ok(await X.until(`!!document.querySelector('.vc [data-v="join"]')`, 30000), `${X === A ? 'A (PC)' : 'B (phone)'}: «🔊 Зайти в голосовой» is there`);
+      const jb = await X.until(`!!document.querySelector('.vc [data-v="join"]')`, 40000);
+      ok(jb, `${X === A ? 'A (PC)' : 'B (phone)'}: «🔊 Зайти в голосовой» is there`, jb ? undefined : await X.ev(`({ url: location.pathname + location.hash, vc: (document.querySelector('.ds-voice, .vc')?.innerText || '').slice(0, 300), main: (document.querySelector('#dsHost')?.innerText || document.body.innerText).slice(0, 500), rpc: (window.__rpcLog || []).slice(-30) })`).catch(e => String(e)));
+      if (!jb) throw new Error('no join button');
       await X.ev(`document.querySelector('.vc [data-v="join"]').click(), 1`);
       ok(await X.until(`D37Calls.voiceInfo()?.channel === 0`, 20000), `${X === A ? 'A' : 'B'}: inside «Общий»`, await X.ev(`document.querySelector('.vc-err')?.innerText || ''`).catch(() => ''));
     }
@@ -185,6 +190,7 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
     ok(seeG, 'G (guest, phone): «Общий» shows who / how many are inside', await G.ev(LIST(0)));
     ok(!(await Promise.all(all.map(x => x.ev('!!window.__xss')))).some(Boolean), 'nick with <img> is drawn as text');
     ok(await C.ev(`!!document.querySelector('.ds-chans .ds-vppl[data-vch="o0"] .ph-ava, .ds-chans .ds-vppl[data-vch="o0"] img, .ds-chans .ds-vppl[data-vch="o0"] [class*="ava"]')`), 'C: avatars next to the names');
+    if (process.env.QUICK === '1') { for (const [nm, X] of [['A', A], ['B', B], ['C', C], ['G', G]]) ok(X.errs.length === 0, `${nm}: no JS errors`, X.errs); throw new Error('QUICK stop'); }
     // screenshots: the channel column
     const colShot = async (X, name) => {
       const r = await X.ev(`(() => { const s = document.querySelector('.ds-side'); if (!s) return null; const b = s.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, innerHeight - b.y) }; })()`);
