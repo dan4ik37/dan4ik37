@@ -764,7 +764,7 @@ async function moveTool(base){
     const gd = await J('JSON.stringify(D37Photo.E._test.guides)');
     await C.touch('touchEnd', []); await sleep(200);
     const sp = await J(`JSON.stringify((() => { const o = D37Photo.E.layerById(${ids.a}).obj; return { x: o.left, y: o.top, g: D37Photo.E._test.guides }; })())`);
-    ok(Math.abs(sp.x - 960) < 0.01 && Math.abs(sp.y - 540) < 0.01 && gd[0] === 960 && gd[1] === 540 && sp.g[0] !== sp.g[0], 'привязка: слой ровно в центре, линии видны при перетаскивании и пропадают после', { sp, gd });
+    ok(Math.abs(sp.x - 960) < 0.01 && Math.abs(sp.y - 540) < 0.01 && gd[0] === 960 && gd[1] === 540 && sp.g[0] == null, 'привязка: слой ровно в центре, линии видны при перетаскивании и пропадают после', { sp, gd });
     // щипок по слою: палец на слое, второй палец — размер ×~1,7 и поворот, вид не меняется, один шаг «Трансформация»
     const z0 = await C.ev('D37Photo.E.cv.getZoom()'), u0 = await C.ev('D37Photo.E.histState().undo');
     V = await view();
@@ -926,8 +926,10 @@ async function selTool(base){
     await tapEl('[data-sel="invert"]');
     const n0 = await C.ev('D37Photo.E.doc.layers.length');
     await C.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j', code: 'KeyJ', modifiers: 2, windowsVirtualKeyCode: 74 }); await C.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j', code: 'KeyJ', modifiers: 2 }); await sleep(500);
-    const cp = await J(`JSON.stringify((() => { const E = D37Photo.E, L = E.activeLayer(); return { n: E.doc.layers.length, name: L.name, w: L.canvas.width, h: L.canvas.height, x: Math.round(L.obj.left), y: Math.round(L.obj.top) }; })())`);
-    ok(cp.n === n0 + 1 && cp.name === 'Из выделения' && cp.w < 400 && Math.abs(cp.x - 900) < 30 && Math.abs(cp.y - 360) < 30, 'инверсия + Ctrl+J: круг — новым слоем на том же месте', cp);
+    // невыделенное палочкой = красный круг + синий мазок кисти (он тоже не жёлтый): оба — в новом слое на своих местах, жёлтого нет
+    const cp = await J(`JSON.stringify((() => { const E = D37Photo.E, L = E.activeLayer(), c = L.canvas, g = c.getContext('2d'), ox = L.obj.left - c.width / 2, oy = L.obj.top - c.height / 2, at = (x, y) => Array.from(g.getImageData(Math.round(x - ox), Math.round(y - oy), 1, 1).data).join(',');
+      return { n: E.doc.layers.length, name: L.name, w: c.width, h: c.height, red: at(900, 360), blue: at(400, 250), gap: at(650, 400) }; })())`);
+    ok(cp.n === n0 + 1 && cp.name === 'Из выделения' && cp.w < 800 && cp.h < 300 && cp.red === '255,0,0,255' && cp.blue === '0,0,255,255' && cp.gap.endsWith(',0'), 'инверсия + Ctrl+J: круг и мазок — новым слоем на своих местах, без жёлтого', cp);
     // растушёвка: овал с краем 20 — на границе полупрозрачно; заливка — внутри
     await J(RUN('layerNew', { name: 'пусто' }));
     await J(RUN('selection', { shape: 'ellipse', x: 200, y: 100, w: 400, h: 400, feather: 20 }));
