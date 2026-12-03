@@ -354,12 +354,13 @@
     s.addEventListener('pointerdown', pl.onDown, true); s.addEventListener('pointerup', pl.onUp, true);
   }
 
+  const mkPl = nick => ({ nick, stats: {}, labels: {}, health: 100, max: 100, me: [0, 0, 0], batch: [], cmds: 0, dirty: true, finished: false, AU: null,
+    hbatch: [], yaw: 0, npcs: [], clicks: new Set(), dead: 0, take: '', respawn: false, face: NaN, sp: null, frozen: false, atk: false, near: null, mod: null, SCF: null });
   async function startPlay(){
     const ed = api.ed, SC = ed.SC;
     S.side = S.side || false;
     const nick = (typeof currentProfile !== 'undefined' && currentProfile?.nick) || 'Игрок';
-    const pl = S.play = { nick, stats: {}, labels: {}, health: 100, max: 100, me: [0, 0, 0], batch: [], cmds: 0, dirty: true, finished: false, AU: null,
-      hbatch: [], yaw: 0, npcs: [], clicks: new Set(), dead: 0, take: '', respawn: false, face: NaN, sp: null, frozen: false, atk: false, near: null, mod: null, SCF: null };
+    const pl = S.play = mkPl(nick);
     try { pl.AU = E.audio ? E.audio() : null; } catch (e) {}
     // то же, что студия делает перед своей игрой: расширения (урок — шаг «Играть», листы и панели закрываются, подсказки),
     // сохранить правки, снять выделение и меню
@@ -487,5 +488,7 @@
     },
   });
   // для проверок (scripts/studio-d37-e2e.cjs): состояние без внутренностей
-  E.studioD37 = { state: () => ({ on: on(), r1: r1(), near: S.play?.near || null, mode: S.play?.mod ? (v => v ? { m: v.m, ph: v.ph, r: v.r, me: (v.ps || []).find(p => p.id === 'me') || null } : null)(E.s3play?._test?.state?.().st?.view) : null, gate: S.gate, side: S.side, playing: !!S.play, engine: !!H, me: S.play?.me || null, hp: S.play ? S.play.health : null, stats: S.play ? { ...S.play.stats } : null, labels: S.play ? { ...S.play.labels } : null }), handle: () => H };
+  // для проверки в node (scripts/studio-d37-host-test.cjs): игра без движка — api, окно и движок подставные
+  const _test = { boot(a, stageEl, h){ api = a; S.stage = stageEl; H = h; const pl = S.play = mkPl('Игрок'); return pl; }, startMode, cmd, studioEv, frame, end(){ try { S.play?.mod?.stop(); } catch (e) {} S.play = null; H = null; api = null; S.stage = null; } };
+  E.studioD37 = { _test, state: () => ({ on: on(), r1: r1(), near: S.play?.near || null, mode: S.play?.mod ? (v => v ? { m: v.m, ph: v.ph, r: v.r, me: (v.ps || []).find(p => p.id === 'me') || null } : null)(E.s3play?._test?.state?.().st?.view) : null, gate: S.gate, side: S.side, playing: !!S.play, engine: !!H, me: S.play?.me || null, hp: S.play ? S.play.health : null, stats: S.play ? { ...S.play.stats } : null, labels: S.play ? { ...S.play.labels } : null }), handle: () => H };
 })();
