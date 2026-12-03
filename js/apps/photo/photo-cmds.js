@@ -232,6 +232,9 @@
 
   // 🧹 «Убрать фон» без ИИ (photo-cut.js: нажатия по фону, кисти «Стереть» / «Вернуть», мягкий край). Откат — false: нет кнопки и команды
   const CUT_BG = true;
+  // ✥ «Двигать» как в Фотошопе (03.12): привязка к центру и краям холста и других слоёв с линиями-подсказками, поворот липнет к 0/45/90°,
+  // на телефоне палец на слое + второй палец — щипком размер и поворот слоя, полоса действий слоя над холстом. Откат — false
+  const PRO_MOVE = true;
   // ═══ Схемы команд «d37 v1» инструмента photo ═══
   const LAYER = { type: ['integer', 'string'], description: 'номер слоя из info или "active" (выбранный)', default: 'active' };
   const COLOR = { type: 'string', pattern: COLOR_RE, description: 'цвет: #rrggbb, rgba(…) или название (red, жёлтый…)' };
@@ -293,7 +296,7 @@
 
   if (!CUT_BG) delete SCHEMAS.cutBg;
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, CUT_BG, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, PRO_MOVE, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

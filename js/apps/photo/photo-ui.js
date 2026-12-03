@@ -39,6 +39,7 @@
     <div class="pe-tools" role="toolbar" aria-label="Инструменты">${TOOLS.map(([id, ic, t, k]) => `<button type="button" class="pe-tool" data-tool="${id}" title="${t}${k ? ' (' + k + ')' : ''}" aria-label="${t}"><i>${ic}</i><span>${t}</span></button>`).join('')}</div>
     <div class="pe-stage">
       <div class="pe-stage-in"></div>
+      <div class="pe-ctx" role="toolbar" aria-label="Действия со слоем" hidden></div>
       <button type="button" class="pe-zoom" data-a="fit" title="Вписать в экран (Ctrl+0)">100%</button>
       <div class="pe-start" hidden></div>
       <div class="pe-busy" hidden><i></i><span></span></div>
@@ -81,6 +82,7 @@
       else if (type === 'zoom') $('.pe-zoom').textContent = Math.round(d * 100) + '%';
       else if (type === 'tool') { pe.dataset.tool = d; paintTools(); if (!PANEL_TOOLS.has(ui.panel)) { ui.panel = d === 'move' && phone ? '' : 'tool'; } later('panel'); }
       else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut') { if (!ui.drag) later('panel'); }
+      else if (type === 'hotkey' && d === 'save') saveProjectTo('assets');
       else if (type === 'textEdit') { ui.panel = 'tool'; later('panel'); setTimeout(() => { const t = $('.pe-pb textarea'); if (t) { t.focus(); t.select(); } }, 60); }
     }
 
@@ -118,14 +120,14 @@
     function paintPanel(){
       const pb = $('.pe-pb'), ph = $('.pe-ph b');
       pe.classList.toggle('pe-sheet-on', !!ui.panel);
-      paintTools();
+      paintTools(); paintCtx();
       if (!ui.panel) { pb.innerHTML = ''; ph.textContent = ''; return; }
       const p = ui.panel === 'tool' ? E.tool : ui.panel, L = A();
       let h = '', title = '';
       if (p === 'move') {
         title = '✥ Двигать';
         h = (L && L.locked ? `<p class="pe-warn">🔒 «${esc(L.name)}» закреплён. <button type="button" class="pe-mini" data-lock="${L.id}">🔓 Двигать его</button></p>` : '') +
-          `<p class="pe-hint">Нажми на слой и тяни. Уголки — размер, кружок сверху — поворот.${phone ? ' Двумя пальцами — приблизить и сдвинуть.' : ' Колесо — масштаб, пробел + мышь — сдвиг.'}</p>` + layerQuick(L);
+          `<p class="pe-hint">Нажми на слой и тяни. Уголки — размер, кружок сверху — поворот.${phone ? (PC.PRO_MOVE ? ' Палец на слое + второй палец — размер и поворот слоя; два пальца мимо слоя — приблизить вид.' : ' Двумя пальцами — приблизить и сдвинуть.') : ' Колесо — масштаб, пробел + мышь — сдвиг, Alt — без привязки, Shift — поворот без шага.'}</p>` + moveTools(L) + layerQuick(L);
       } else if (p === 'brush' || p === 'eraser') {
         const b = E.brush;
         title = p === 'brush' ? '🖌️ Кисть' : '🧽 Ластик';
@@ -216,6 +218,26 @@
       pb.innerHTML = h;
       for (const s of pb.querySelectorAll('[data-thumb]')) { const Lr = E.layerById(+s.dataset.thumb); if (Lr) s.appendChild(E.layerThumb(Lr, 40)); }
     }
+    // ✥ Телефон, «Двигать»: полоса действий выбранного слоя над холстом (у верхнего края — не над серединой фото)
+    const ALIGN = [['hcenter', '⇹', 'По центру'], ['vcenter', '⇳', 'По середине'], ['left', '⇤', 'К левому краю'], ['right', '⇥', 'К правому краю'], ['top', '⤒', 'К верху'], ['bottom', '⤓', 'К низу']];
+    function paintCtx(){
+      const bar = $('.pe-ctx'); if (!bar) return;
+      const L = A(), show = PC.PRO_MOVE && phone && !ui.panel && E.tool === 'move' && !!L && !ui.startShown;
+      if (!show) { if (!bar.hidden) { bar.hidden = true; bar.innerHTML = ''; } return; }
+      bar.innerHTML = (L.locked ? `<button type="button" class="pe-mini" data-lock="${L.id}">🔒 Открепить</button>` :
+        `<button type="button" class="pe-mini${E.snap ? ' on' : ''}" data-a="snap" aria-pressed="${E.snap}" title="Привязка к центру и краям">🧲</button>` +
+        `<button type="button" class="pe-mini" data-align="hcenter" title="По центру">⇹</button><button type="button" class="pe-mini" data-align="vcenter" title="По середине">⇳</button>` +
+        '<button type="button" class="pe-mini" data-a="lFlipH" title="Отразить">⇋</button><button type="button" class="pe-mini" data-a="lDup" title="Копия">⧉</button>' +
+        '<button type="button" class="pe-mini" data-a="lUp" title="Выше">⬆</button><button type="button" class="pe-mini" data-a="lDown" title="Ниже">⬇</button>' +
+        '<button type="button" class="pe-mini pe-danger" data-a="lDel" title="Удалить слой" aria-label="Удалить слой">🗑</button>') +
+        '<button type="button" class="pe-mini" data-tool="layers" title="Слои: прозрачность, наложение">🗂️</button>';
+      bar.hidden = false;
+    }
+    function moveTools(L){
+      if (!PC.PRO_MOVE || !L) return '';
+      return `<div class="pe-row pe-align" role="group" aria-label="Выровнять">${ALIGN.map(([k, ic, t]) => `<button type="button" class="pe-mini" data-align="${k}" title="${t}" aria-label="${t}">${ic}</button>`).join('')}</div>
+        <div class="pe-row"><button type="button" class="pe-mini${E.snap ? ' on' : ''}" data-a="snap" aria-pressed="${E.snap}">🧲 Привязка к краям и центру</button></div>`;
+    }
     function colorRow(k, cur){
       return `<div class="pe-colors" role="group" aria-label="Цвет">${SWATCHES.map(c => `<button type="button" class="pe-sw${String(cur).toLowerCase() === c ? ' on' : ''}" data-c="${k}" data-v="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<input type="color" data-c="${k}" value="${esc(String(cur || '#000000').slice(0, 7))}" aria-label="Свой цвет"></div>`;
     }
@@ -302,6 +324,7 @@
       if (b.dataset.id && !b.dataset.a) { run('select', { layer: +b.dataset.id }); return; }
       if (b.dataset.crop !== undefined) { E.setCropAspect(b.dataset.crop); later('panel'); return; }
       if (b.dataset.cutm) { E.cut.mode(b.dataset.cutm); return; }
+      if (b.dataset.align) { if (L) run('layer', E.alignArgs(L, b.dataset.align)); return; }
       if (b.dataset.under) { await cutUnder(b.dataset.under); return; }
       if (b.dataset.preset) { const R = RT(); if (R) run('filter', { layer: R.id, preset: b.dataset.preset }); return; }
       if (b.dataset.rot) { run('rotate', { deg: +b.dataset.rot }); return; }
@@ -360,6 +383,7 @@
       else if (a === 'flatten') run('flatten', {});
       else if (a === 'lDel') { if (L) run('layerDelete', { layer: L.id }); }
       else if (a === 'lFlipH' || a === 'lFlipV') { if (L) run('flip', { axis: a === 'lFlipH' ? 'h' : 'v', layer: L.id }); }
+      else if (a === 'snap') { E.snap = !E.snap; toast(E.snap ? '🧲 Привязка включена' : 'Привязка выключена', 'info'); paintPanel(); }
       else if (a === 'ratio') { ui.ratio = !ui.ratio; b.classList.toggle('on', ui.ratio); }
       else if (a === 'resize') { const w = +$('[data-s="w"]').value, h = +$('[data-s="h"]').value; if (w >= 16 && h >= 16) run('resize', ui.ratio ? { w } : { w, h }); }
       else if (a === 'open') { ui.fileMode = 'open'; fileIn.click(); }
@@ -441,9 +465,9 @@
         <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="open">📂 Открыть фото</button><button type="button" class="pe-big" data-a="assets">📁 Мои материалы</button></div>
         <div class="pe-chips">${NEW_PRESETS.map(([t, w, h, d]) => `<button type="button" class="pe-chip" data-new="${w}x${h}">${esc(d)} <small>${t}</small></button>`).join('')}</div>
         <button type="button" class="pe-link" data-a="startClose">Рисовать на белом холсте →</button></div>`;
-      s.hidden = false;
+      s.hidden = false; paintCtx();
     }
-    function hideStart(){ const s = $('.pe-start'); if (s && !s.hidden) { s.hidden = true; s.innerHTML = ''; } ui.startShown = false; }
+    function hideStart(){ const s = $('.pe-start'); if (s && !s.hidden) { s.hidden = true; s.innerHTML = ''; } ui.startShown = false; paintCtx(); }
 
     // ═══ Меню ═══
     function openMenu(btn, items){
@@ -468,7 +492,7 @@
         { id: 'assets', icon: '📁', t: 'Мои материалы', sub: 'всё, что сохранено на сайте в этом браузере', run: () => openAssets('open') },
         { id: 'new', icon: '⬜', t: 'Новый холст', run: () => { ui.panel = 'image'; paintPanel(); } },
         { sep: true },
-        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · Ctrl+Z / Ctrl+Y · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг', 'info') },
+        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · 1…0 прозрачность слоя · Ctrl+Z / Ctrl+Y · Ctrl+T рамка · Ctrl+J копия · Ctrl+E объединить · Ctrl+[ ] порядок · Ctrl+Shift+N слой · Ctrl+S проект · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг · Alt — без привязки', 'info') },
         { id: 'about', icon: 'ℹ️', t: 'О редакторе', sub: 'основа — fabric.js 7.4.0 (MIT)', run: () => toast('Фоторедактор сайта Денчика: свой код + fabric.js 7.4.0 (MIT, fabricjs.com). Фото обрабатываются только в твоём браузере.', 'info') },
       ];
     }

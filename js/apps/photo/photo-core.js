@@ -124,8 +124,8 @@
       renderOnAddRemove: false, skipOffscreen: true, uniformScaling: true, targetFindTolerance: phone ? 12 : 6,
       enableRetinaScaling: true, backgroundColor: '',
     });
-    const CTRL = { cornerSize: 12, touchCornerSize: 38, transparentCorners: false, cornerStyle: 'circle', cornerColor: '#ffffff',
-      cornerStrokeColor: ACCENT, borderColor: ACCENT, borderScaleFactor: 1.6, padding: 0 };
+    const CTRL = Object.assign({ cornerSize: 12, touchCornerSize: 38, transparentCorners: false, cornerStyle: 'circle', cornerColor: '#ffffff',
+      cornerStrokeColor: ACCENT, borderColor: ACCENT, borderScaleFactor: 1.6, padding: 0 }, PC.PRO_MOVE ? { snapAngle: 45, snapThreshold: 4, touchCornerSize: 44 } : {});
 
     // ── документ ──
     const doc = { w: 1280, h: 720, bg: '#ffffff', name: 'Без названия', layers: [], active: null, seq: 0 };
@@ -432,6 +432,46 @@
     }
     const docRectScreen = () => { const v = cv.viewportTransform; return { x: v[4], y: v[5], w: doc.w * v[0], h: doc.h * v[3] }; };
     let hover = null, cropObj = null, cropAspect = '';
+    // ═══ ✥ Привязка при перетаскивании (PRO_MOVE): края и центр холста, края и центры других видимых слоёв. Цели считаются один раз
+    //     в начале перетаскивания (типизированные массивы, без мусора в каждом кадре), рамка слоя — сдвигом от начальной ═══
+    const EMPTY_DASH = [], SNAP_MAX = 96, snapXs = new Float64Array(SNAP_MAX), snapYs = new Float64Array(SNAP_MAX);
+    let snapOn = true, snapT = null, snapNX = 0, snapNY = 0, snapB = null, snapL0 = 0, snapT0 = 0, guideX = NaN, guideY = NaN;
+    try { snapOn = localStorage.getItem('d37_pe_snap') !== '0'; } catch (e) {}
+    function snapPrep(o, tr){
+      snapT = tr; snapNX = snapNY = 0;
+      const ax = v => { if (snapNX < SNAP_MAX) snapXs[snapNX++] = v; }, ay = v => { if (snapNY < SNAP_MAX) snapYs[snapNY++] = v; };
+      ax(0); ax(doc.w / 2); ax(doc.w); ay(0); ay(doc.h / 2); ay(doc.h);
+      for (const L of doc.layers) {
+        if (L.obj === o || !L.obj.visible) continue;
+        const b = L.obj.getBoundingRect(); ax(b.left); ax(b.left + b.width / 2); ax(b.left + b.width); ay(b.top); ay(b.top + b.height / 2); ay(b.top + b.height);
+      }
+      snapB = o.getBoundingRect(); snapL0 = o.left; snapT0 = o.top;
+    }
+    function snapBest(list, n, a, w, thr){   // ближайшая цель для левого края / середины / правого → сдвиг (NaN — нет)
+      let best = NaN, bd = thr, at = NaN;
+      for (let i = 0; i < n; i++) {
+        const t = list[i];
+        let d = t - a; if (d < 0 ? -d < bd : d < bd) { bd = d < 0 ? -d : d; best = d; at = t; }
+        d = t - (a + w / 2); if (d < 0 ? -d < bd : d < bd) { bd = d < 0 ? -d : d; best = d; at = t; }
+        d = t - (a + w); if (d < 0 ? -d < bd : d < bd) { bd = d < 0 ? -d : d; best = d; at = t; }
+      }
+      snapAt = at; return best;
+    }
+    let snapAt = NaN;
+    function onSnapMove(e){
+      const o = e.target; if (!o || !o.d37id || !e.transform) return;
+      if (!PC.PRO_MOVE || !snapOn || (e.e && e.e.altKey)) { if (guideX === guideX || guideY === guideY) { guideX = guideY = NaN; } return; }
+      if (snapT !== e.transform) snapPrep(o, e.transform);
+      const thr = (phone ? 10 : 7) / (cv.getZoom() || 1);
+      const bx = snapB.left + (o.left - snapL0), by = snapB.top + (o.top - snapT0);
+      const dx = snapBest(snapXs, snapNX, bx, snapB.width, thr); guideX = snapAt;
+      const dy = snapBest(snapYs, snapNY, by, snapB.height, thr); guideY = snapAt;
+      if (dx === dx) o.left += dx;
+      if (dy === dy) o.top += dy;
+    }
+    function snapEnd(){ snapT = null; snapB = null; if (guideX === guideX || guideY === guideY) { guideX = guideY = NaN; cv.requestRenderAll(); } }
+    cv.on('object:moving', onSnapMove);
+    cv.on('mouse:up', snapEnd);
     cv.on('before:render', ({ ctx }) => {
       ctx.save();
       ctx.fillStyle = '#15151c'; ctx.fillRect(0, 0, cv.getWidth(), cv.getHeight());
@@ -453,6 +493,13 @@
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath();
         for (let i = 1; i < 3; i++) { ctx.moveTo(x + w * i / 3, y); ctx.lineTo(x + w * i / 3, y + h); ctx.moveTo(x, y + h * i / 3); ctx.lineTo(x + w, y + h * i / 3); }
         ctx.stroke();
+      }
+      if (guideX === guideX || guideY === guideY) {   // линии привязки (NaN — нет)
+        const v = cv.viewportTransform;
+        ctx.strokeStyle = '#ff3bd4'; ctx.lineWidth = 1; ctx.setLineDash([6, 4]); ctx.beginPath();
+        if (guideX === guideX) { const x = Math.round(guideX * v[0] + v[4]) + 0.5; ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + r.h); }
+        if (guideY === guideY) { const y = Math.round(guideY * v[3] + v[5]) + 0.5; ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); }
+        ctx.stroke(); ctx.setLineDash(EMPTY_DASH);
       }
       if (hover && (tool === 'brush' || tool === 'eraser' || (tool === 'cut' && cutOpts.mode !== 'pick'))) {
         const z = cv.getZoom(), rr = Math.max(2, (tool === 'cut' ? cutOpts.size : brush.size) * z / 2);
@@ -488,6 +535,14 @@
       if (t === 'cut') { try { cutBegin(cutLayer()); } catch (e) { toast(e.message, 'warn'); } }
       syncTool(); emit('tool', t);
     }
+    // Выровнять слой по холсту (по его рамке на холсте, с учётом поворота): left/hcenter/right/top/vcenter/bottom → аргументы команды layer
+    function alignArgs(L, how){
+      const o = L.obj, b = o.getBoundingRect(), a = { layer: L.id };
+      if (how === 'left') a.x = o.left - b.left; else if (how === 'right') a.x = o.left + (doc.w - b.left - b.width); else if (how === 'hcenter') a.x = o.left + (doc.w / 2 - b.left - b.width / 2);
+      else if (how === 'top') a.y = o.top - b.top; else if (how === 'bottom') a.y = o.top + (doc.h - b.top - b.height); else if (how === 'vcenter') a.y = o.top + (doc.h / 2 - b.top - b.height / 2);
+      if (a.x != null) a.x = Math.round(a.x * 100) / 100; if (a.y != null) a.y = Math.round(a.y * 100) / 100;
+      return a;
+    }
     function select(id){
       const L = layerById(id); if (!L) return false;
       doc.active = L.id; syncTool(); emit('active', L.id); emit('layers'); return true;
@@ -496,6 +551,7 @@
     function onSel(e){ const o = (e.selected || [])[0]; if (o && o.d37id && o.d37id !== doc.active) { doc.active = o.d37id; emit('active', o.d37id); emit('layers'); } }
     // Перетащили / повернули / растянули рукой — один шаг истории
     cv.on('object:modified', e => {
+      snapEnd();
       const o = e.target, L = o && o.d37id && layerById(o.d37id);
       if (!L || !e.transform || !e.transform.original) return;
       const orig = e.transform.original, before = snapL(L);
@@ -643,6 +699,9 @@
 
     // ═══ Ввод: инструменты, щипок двумя пальцами, колесо, рука ═══
     const pts = new Map(); let gest = null, pan = null, spaceDown = false, cutPress = null;
+    // ✥ щипок по слою (PRO_MOVE, телефон): первый палец взял слой, второй — размер и поворот этого слоя, а не вида; lgTail — после
+    // щипка оставшийся палец ничего не делает, пока не отпустят все
+    let lg = null, lgTail = false;
     const local = e => { const r = cv.upperCanvasEl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const scene = p => { const v = cv.viewportTransform; return { x: (p.x - v[4]) / v[0], y: (p.y - v[5]) / v[3] }; };
     let downSnap = null;
@@ -652,9 +711,19 @@
       if (pts.size === 2) {   // второй палец — щипок/сдвиг; начатое одним пальцем отменяем
         if (stroke) { strokeCancel(stroke); stroke = null; }
         cutPress = null; if (cut && cut.stroke) cutStrokeCancel();
+        const [a, b] = [...pts.values()];
+        const T = cv._currentTransform;
+        if (PC.PRO_MOVE && tool === 'move' && downSnap && downSnap.L && !downSnap.L.locked && T && T.target === downSnap.L.obj) {
+          const o = downSnap.L.obj;
+          cv._currentTransform = null; snapEnd();
+          lg = { L: downSnap.L, s: downSnap.s, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2,
+            sx: o.scaleX, sy: o.scaleY, ang: o.angle || 0, left: o.left, top: o.top };
+          downSnap = null; gest = null;
+          e.stopImmediatePropagation(); e.preventDefault();
+          return;
+        }
         if (downSnap && downSnap.L && cv._currentTransform) { applySnap(downSnap.L, downSnap.s); cv._currentTransform = null; }
         downSnap = null;
-        const [a, b] = [...pts.values()];
         gest = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: cv.getZoom(), v: cv.viewportTransform.slice() };
         e.stopImmediatePropagation(); e.preventDefault();
         return;
@@ -693,6 +762,8 @@
     function onMove(e){
       if (disposed || paused) return;
       if (pts.has(e.pointerId)) pts.set(e.pointerId, local(e));
+      if (lg && pts.size >= 2) { lgMove(); e.stopImmediatePropagation(); e.preventDefault(); return; }
+      if (lgTail && pts.has(e.pointerId)) { e.stopImmediatePropagation(); e.preventDefault(); return; }
       if (gest && pts.size >= 2) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -724,9 +795,25 @@
       if ((tool === 'brush' || tool === 'eraser' || (tool === 'cut' && cutOpts.mode !== 'pick')) && e.pointerType === 'mouse') { hover = local(e); cv.requestRenderAll(); }
     }
     // Отпускание всегда доходит до fabric (иначе он «думает», что палец ещё на экране)
+    // слой за двумя пальцами: размер — от расстояния, поворот — от угла (липнет к 0/90/180/270 в пределах 4°), сдвиг — за серединой
+    function lgMove(){
+      const it = pts.values(), a = it.next().value, b = it.next().value, o = lg.L.obj, z = cv.getZoom() || 1;
+      const k = Math.max(0.02, (Math.hypot(a.x - b.x, a.y - b.y) || 1) / lg.d);
+      let ang = lg.ang + (Math.atan2(b.y - a.y, b.x - a.x) - lg.a) * 180 / Math.PI;
+      const n = Math.round(ang / 90) * 90; if (Math.abs(ang - n) < 4) ang = n;
+      o.set({ scaleX: lg.sx * k, scaleY: lg.sy * k, angle: ang, left: lg.left + ((a.x + b.x) / 2 - lg.cx) / z, top: lg.top + ((a.y + b.y) / 2 - lg.cy) / z });
+      o.setCoords(); cv.requestRenderAll();
+    }
+    function lgEnd(){
+      const g = lg; lg = null; lgTail = pts.size > 0;
+      const after = snapL(g.L);
+      if (JSON.stringify(after) !== JSON.stringify(g.s)) { push({ label: 'Трансформация', bytes: 512, undo(){ applySnap(g.L, g.s); }, redo(){ applySnap(g.L, after); } }); g.L.rev++; emit('layers'); }
+    }
     function onUp(e){
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
+      if (lg) { if (pts.size < 2) lgEnd(); return; }   // отпускание — до fabric (перетаскивания у него уже нет)
+      if (lgTail) { if (!pts.size) lgTail = false; return; }
       if (gest) { if (pts.size < 2) gest = null; return; }
       if (pan) { pan = null; return; }
       if (cutPress) { const s = scene(cutPress); cutPress = null; if (cut) cutTap(s.x, s.y); return; }
@@ -1518,7 +1605,16 @@
       else if (mod && k === 'y') exec('redo');
       else if (mod && (k === '0' || k === 'о')) fit();
       else if (mod && k === '1') zoomAt(1);
+      // как в Фотошопе: Ctrl+T — свободная трансформация (рамка с ручками), Ctrl+J — копия слоя, Ctrl+E — объединить с нижним,
+      // Ctrl+[ / ] — слой ниже / выше (с Shift — в самый низ / верх), Ctrl+Shift+N — новый слой, Ctrl+S — проект в «Мои материалы»
+      else if (mod && e.code === 'KeyT') { if (tool !== 'move') setTool('move'); if (A && A.locked) toast('🔒 Слой закреплён — открепи его в «Слоях»', 'info'); else if (A) { syncTool(); toast('Тяни уголки — размер, кружок — поворот, середину — сдвиг', 'info'); } }
+      else if (mod && e.code === 'KeyJ' && A) exec('layerDup', { layer: A.id });
+      else if (mod && e.code === 'KeyE' && A) exec('layerMerge', { layer: A.id });
+      else if (mod && e.shiftKey && e.code === 'KeyN') exec('layerNew', {});
+      else if (mod && (e.code === 'BracketLeft' || e.code === 'BracketRight') && A) exec('layerOrder', { layer: A.id, to: e.code === 'BracketLeft' ? (e.shiftKey ? 'bottom' : 'down') : (e.shiftKey ? 'top' : 'up') });
+      else if (mod && e.code === 'KeyS') emit('hotkey', 'save');
       else if (mod) h = false;
+      else if (/^Digit\d$/.test(e.code) && A && tool === 'move' && !e.shiftKey && !e.altKey) { const d = +e.code.slice(5); exec('layer', { layer: A.id, opacity: d ? d * 10 : 100 }); }
       else if (e.code === 'Space') { spaceDown = true; }
       else if (k === 'v' || k === 'м') setTool('move');
       else if (k === 'b' || k === 'и') setTool('brush');
@@ -1584,16 +1680,17 @@
 
     return {
       cv, doc, brush, B, info, exec, undo, redo, fit, zoomAt, panBy, setTool, get tool(){ return tool; }, select, layerById, activeLayer,
-      layerInfo, layerThumb, thumbDataURL, previewFilters, applyFilters, cropRect, setCropAspect, get cropAspect(){ return cropAspect; },
+      layerInfo, layerThumb, thumbDataURL, alignArgs, previewFilters, applyFilters, cropRect, setCropAspect, get cropAspect(){ return cropAspect; },
       // файл с устройства (кнопки, перетащить, вставить) — в той же очереди, что и команды: не пересекаются с ними
       openBlob: serial(openBlob), placeBlob: serial(placeBlob), exportBlob: serial(exportBlob), toStudio3d, download, histState, get dirty(){ return dirty; }, set dirty(v){ dirty = !!v; },
       // проект и черновик: edited — есть работа после открытия/создания/сохранения; markSaved — сохранили (проектом)
       saveProject: serial(() => saveProject()), openProject: serial(openProject), saveDraft: serial(saveDraft), findDraft, dropDraft,
       get edited(){ return hist.seq > baseSeq || !!cutJob; }, get cutBusy(){ return !!cutJob; }, markSaved(){ baseSeq = hist.seq; dirty = false; emit('dirty', false); },
-      pause(on){ paused = !!on; if (paused) { pts.clear(); gest = pan = null; cutPress = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } if (cut) { if (cut.stroke) cutStrokeEnd(); cutCommit(); } } }, get paused(){ return paused; },
+      get snap(){ return snapOn; }, set snap(v){ snapOn = !!v; try { localStorage.setItem('d37_pe_snap', snapOn ? '1' : '0'); } catch (e) {} },
+      pause(on){ paused = !!on; if (paused) { if (lg) { lgEnd(); } lgTail = false; pts.clear(); gest = pan = null; cutPress = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } if (cut) { if (cut.stroke) cutStrokeEnd(); cutCommit(); } } }, get paused(){ return paused; },
       cut: { state: cutState, begin: () => cutBegin(cutLayer()), mode: cutMode, tol: cutTol, edge: cutEdge, size: cutSize, reset: cutReset, cancel: () => cutEnd(), commit: () => cutCommit(), settle: cutSettle },
       get threaded(){ return W.threaded; }, on(f){ subs.add(f); return () => subs.delete(f); }, emit, toast, dispose, get disposed(){ return disposed; },
-      _test: { hist, rasterPixels, renderLayers, strokeBegin, strokeTo, strokeEnd, get cutMs(){ return cutMs; } },
+      _test: { hist, rasterPixels, renderLayers, strokeBegin, strokeTo, strokeEnd, get cutMs(){ return cutMs; }, get guides(){ return [guideX, guideY]; } },
     };
   }
 
