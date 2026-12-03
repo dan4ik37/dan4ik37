@@ -24,37 +24,46 @@
 // text; this file puts strings into the DOM with textContent only.
 import init, * as wasmApi from './d37_web.js';
 const { D37Web, ground_layer, bridge_version, last_panic } = wasmApi;
-import { finishChunkJob, finishDigJob, planetJobs, terrainHydroPorts, terrainWorkerCount } from './planet-jobs.js';
+import { finishDigJob, planetJobs, terrainWorkerCount } from './planet-jobs.js';
 
 export const BRIDGE = 1;
-
-// c-settings ST-05b (checker round): the frame cap as a due-time accumulator. A frame is drawn when the display's
-// frame reaches the next due time (less half a display frame); each drawn frame moves the due time on by 1000 / cap.
-// The old rule («skip while less than 1000 / cap - 1.5 ms passed since the last drawn frame») never skipped at 144 on
-// a 165 Hz display and halved 90 and 120 to ~82. `g` = {due, prev, dt} kept by the caller; returns true = draw.
-// CAP_ACCUMULATOR = false is the one-line rollback to the old rule.
-export const CAP_ACCUMULATOR = true;
-export function capGate(g, now, cap) {
-  if (g.prev) { const d = now - g.prev; if (d > 0 && d < 100) g.dt = g.dt ? g.dt * 0.9 + d * 0.1 : d; }
-  g.prev = now;
-  if (!(cap > 0 && cap < 1e9)) { g.due = 0; g.last = now; return true; }
-  if (!CAP_ACCUMULATOR) {
-    if (g.last && now - g.last < 1000 / cap - 1.5) return false;
-    g.last = now; return true;
-  }
-  const step = 1000 / cap;
-  if (!g.due || now - g.due > step * 2) g.due = now; // the first frame, or after a stall: count again from now
-  if (now < g.due - (g.dt || step) * 0.5) return false;
-  g.due += step;
-  return true;
-}
 const HERE = (f) => new URL('./' + f, import.meta.url).href;
 // ep38 A2 switches (one-line rollbacks): the CC0 object images loaded by this page; the build check below.
 const OBJ_TEXTURES = true;
 const BUILD_CHECK = true;
+// c-studio R2 (the page froze after 2–3 «Играть» in a row at 1920 / 3440): a disposed start gives its GPU memory back
+// at once. wgpu's WebGPU backend never destroys a device, a buffer or a texture on drop (they wait for the JS garbage
+// collector, which does not see GPU memory), and a WebGL2 context lives until its canvas is collected — so every start
+// of a page (each studio world opens a new one) left a device full of screen-sized targets behind. Rollback: false.
+// (`?gpufree=0` / `=1` in the page address overrides it for the A/B check in studio-d37-e2e.cjs)
+const GPU_FREE = true;
+// R2 round 3 (the checker: the freeze was not reproduced and its cause is unknown, so GPU_FREE is unproven): only a
+// «Студия 3D» start (scene 'studio') collects and frees its devices; every other page of the site starts as before and
+// never patches GPUAdapter.requestDevice. Rollback: false (every start frees its device, round 2).
+const GPU_FREE_STUDIO_ONLY = true;
+const gpuFree = (o) => { try { const q = new URLSearchParams(location.search).get('gpufree'); if (q !== null) return q === '1'; } catch (e) { /* no address */ } return GPU_FREE && (!GPU_FREE_STUDIO_ONLY || (o && o.scene) === 'studio'); };
+// R2 round 3: «Играть» on a studio world starts with the old engine's camera (studio3d.js: E.cameraRig pitch 0.42 rad
+// down, 10 units = 8.57 m behind the head): the look 24° down, the zoom that makes the engine's chibi boom (4.9 m ×
+// 0.87) 8.57 m. Rollback: false (the look and zoom the player had).
+const STUDIO_OLD_CAM = true;
+const OLD_CAM_PITCH = -24, OLD_CAM_ZOOM = 2.0;
+// the WebGPU devices made while one start creates its renderer (one start at a time: an overlapping start keeps the
+// old behaviour rather than ever destroying a device it did not make)
+let devCollect = null, devPatched = false;
+function collectDevices(list) {
+  if (typeof GPUAdapter === 'undefined' || !GPUAdapter.prototype || typeof GPUAdapter.prototype.requestDevice !== 'function') return false;
+  if (!devPatched) {
+    devPatched = true;
+    const rd = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = function (...a) { const p = rd.apply(this, a); const c = devCollect; if (c) p.then((d) => { c.push(d); }, () => { /* refused: nothing to free */ }); return p; };
+  }
+  if (devCollect) return false;
+  devCollect = list;
+  return true;
+}
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = '03e816b4a7';
+export const PAGE_BUILD = '40bbeabb2f';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -69,7 +78,7 @@ export async function reloadForBuild(here, files, why) {
   location.reload();
   await new Promise(() => {}); // the reload takes the page away
 }
-export const ENGINE_FILES = ['engine-host.js', 'd37-page.js', 'd37_web.js', 'd37_web_bg.wasm', 'd37-world-worker.js', 'd37-terrain-worker.js', 'planet-jobs.js', 'planet-cache.js', 'index.html'];
+export const ENGINE_FILES = ['engine-host.js', 'd37-page.js', 'd37_web.js', 'd37_web_bg.wasm', 'd37-world-worker.js', 'd37-terrain-worker.js', 'planet-jobs.js', 'index.html'];
 // Match the standalone page for solo play. Keep the existing default for shared worlds and the wardrobe.
 // o.world or ?world=worker|main override the default. Failure to start the Worker falls back to the page's thread.
 function worldWanted(o, studio) {
@@ -122,12 +131,6 @@ export const layersJson = (got) => JSON.stringify(got.filter((l) => l.text != nu
 
 const TOUCH = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
 const HEX = /^[0-9a-f]{6}$/i;
-// proto-ui (COMBAT_UI_V1 §5.1 / UI-10, 27.11): ONE touch layer. true = in the game the engine's own HUD draws the phone
-// controls (Jump, Pose, Action, the tray handle, the menu; «Защита» only in a fight; the wardrobe in the Pose ring) and
-// this page draws none of its jump / crouch / guard / 👕 discs there. Rollback (one line): false = the page's discs as
-// before — together with HUD_CLEAN = false in crates/d37-app/src/game/hud.rs. The viewer scenes without the game layer
-// (planet, the wardrobe studio) keep the page's discs either way; the creative world keeps its fly / orbit discs.
-const ENGINE_TOUCH = true;
 
 // the buttons and the wardrobe panel over the canvas (one <style>, whatever page hosts the engine)
 const CSS = `.d37h-btn{position:absolute;z-index:3;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;
@@ -141,13 +144,8 @@ user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparen
 .d37h-game.d37h-crouch{bottom:calc(212px + env(safe-area-inset-bottom))}.d37h-game.d37h-fly{bottom:calc(280px + env(safe-area-inset-bottom))}
 .d37h-game.d37h-orbit{bottom:calc(348px + env(safe-area-inset-bottom))}
 @media (pointer:fine){.d37h-orbit,.d37h-game.d37h-orbit{bottom:24px}.d37h-ward{bottom:92px}}
-.d37h-game.d37h-guard{right:16px;bottom:calc(280px + env(safe-area-inset-bottom))}
 .d37h-game.d37h-jump{bottom:calc(76px + env(safe-area-inset-bottom))}.d37h-game.d37h-ward{bottom:calc(144px + env(safe-area-inset-bottom))}
 .d37h-cell .d37h-jump,.d37h-cell .d37h-ward,.d37h-cell .d37h-orbit,.d37h-cell .d37h-hint{display:none!important}
-/* c-settings: the touch buttons' size (touch.button_size) and the lefty mirror (touch.lefty) */
-.d37h-btn{transform:scale(var(--d37h-bs,1));transform-origin:100% 100%}
-.d37h-lefty .d37h-btn{right:auto!important;left:16px;transform-origin:0 100%}
-.d37h-menuopen .d37h-btn{display:none!important}
 .d37h-safe{position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .d37h-hint{position:absolute;z-index:2;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(92%,640px);
 padding:6px 12px;border-radius:10px;background:rgba(0,0,0,.5);color:#fff;font:13px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;transition:opacity .8s}
@@ -217,6 +215,8 @@ async function compileWasm(url, rawSize, onBytes) {
 const SCENE_ID = /^[a-z0-9_]{1,32}$/;
 // ep36: a mode file as one command word (hex of its UTF-8 bytes: no spaces, no `;`), solo, (re)started at once
 const MODE_CMD = (text) => { let h = ''; for (const b of new TextEncoder().encode(String(text))) h += (b < 16 ? '0' : '') + b.toString(16); return 'game umode file ' + h + '; game umode play mine'; };
+// c-studio: a text as one command word (base64 of its UTF-8 bytes: no spaces, no `;`)
+const B64 = (text) => { const b = new TextEncoder().encode(String(text)); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const CHECK = (text) => { try { return JSON.parse(wasmApi.blocks_check(String(text))); } catch (e) { return { ok: false, error: 'проверка не прошла: ' + e }; } };
 export async function start(o) {
   const root = o.root;
@@ -290,184 +290,26 @@ export async function start(o) {
     const mine = st.config && st.config.rules_hash, theirs = m.report && m.report.rules_hash;
     if (mine && theirs && mine !== theirs) { log('config: Worker rules ' + theirs + ' != page ' + mine); emit({ t: 'error', code: 'config-mismatch', msg: 'rules page ' + mine + ' worker ' + theirs }); }
   }
-  // Prepare the initial keyframe while the renderer compiles its pipelines.
-  let worldStart = null;
-  if (worldWanted(o, studio) && typeof Worker !== 'undefined' && typeof D37Web.prototype.load_scene_remote === 'function') {
-    let worker = null;
-    try {
-      worker = new Worker(HERE('d37-world-worker.js'), { type: 'module' });
-      const first = { bytes: null, error: null, hydro: null };
-      let hydroSettled;
-      const hydroReady = new Promise((resolve) => { hydroSettled = resolve; });
-      const ready = new Promise((resolve) => {
-        const failed = (error) => { first.error = error; hydroSettled(); resolve(); };
-        worker.onmessage = ({ data: m }) => {
-          if (m.type === 'frame') { first.bytes ??= m.bytes; hydroSettled(); resolve(); }
-          else if (m.type === 'spawn-basins') first.preparedBasins = m.bytes;
-          else if (m.type === 'hydro') {
-            first.hydro = m.bytes;
-            first.basins = m.basins;
-            st.hydroBuildMs = m.ms;
-            hydroSettled();
-          }
-          else if (m.type === 'config') checkWorkerConfig(m);
-          else if (m.type === 'error') failed(m.error);
-        };
-        worker.onerror = (e) => { e.preventDefault(); failed(e.message || 'the world Worker did not load'); };
-        worker.onmessageerror = () => failed('world Worker message error');
-      });
-      worldStart = { worker, ready, first, hydroReady };
-    } catch (e) {
-      worker?.terminate();
-      log('world worker init: ' + String(e).slice(0, 120));
-    }
-  }
-  // Workers: each builds planet chunks / ground layers from the module compiled above
-  let dispatchPlanetJobs;
-  let terrainAttached = false;
-  const dropTerrainWorker = (slot) => {
-    slot.dead = true;
-    if (terrainAttached && slot.boot) st.app.release_spawn_chunks(slot.boot.keys.subarray(slot.boot.next));
-    if (st.app) {
-      finishChunkJob(st.app, slot);
-      finishDigJob(st.app, slot);
-    }
-  };
-  const streamBeforeFirstFrame = () => {
-    if (!terrainAttached || st.frames || st.dead || !st.app.is_planet()) return;
-    dispatchPlanetJobs ??= planetJobs(st.app, st.pool);
-    dispatchPlanetJobs(st.pool.filter(s => s.initialized && !s.busy && !s.dead), false);
-  };
-  const nW = terrainWorkerCount(navigator.hardwareConcurrency || 2, touch, !!worldStart, o.workers ?? 4);
-  for (let i = 0; i < nW && typeof Worker !== 'undefined'; i++) {
-    try {
-      const w = new Worker(HERE('d37-terrain-worker.js'), { type: 'module' });
-      const slot = { w, ready: false, busy: false, dead: false, ground: false };
-      w.onmessage = (ev) => {
-        const m = ev.data;
-        try {
-          if (m.type === 'ready') slot.ready = true;
-          else if (m.type === 'chunk' && m.bootstrap) {
-            slot.boot.next += 2;
-            if (terrainAttached) st.app.push_chunk(new Uint8Array(m.bytes), m.ms);
-            else slot.boot.results.push(m);
-          } else if (m.type === 'bootstrap-done') {
-            slot.busy = false;
-          } else if (m.type === 'error') {
-            const preparing = slot.boot && slot.boot.next < slot.boot.keys.length;
-            dropTerrainWorker(slot);
-            if (!preparing) emit({ t: 'error', code: 'worker', msg: String(m.error).slice(0, 200) });
-          } else if (!terrainAttached) return;
-          else if (m.type === 'done') { slot.busy = false; st.app.push_result(m.cx, m.cz, m.lo, m.hi, new Uint8Array(m.bytes), m.ms); }
-          else if (m.type === 'chunk' || m.type === 'chunk-cancelled') finishChunkJob(st.app, slot, m);
-          else if (m.type === 'dig') { finishDigJob(st.app, slot, m); if (m.error) console.warn('d37 cave worker', m.error); }
-          else if (m.type === 'ground') { slot.busy = false; slot.ground = false; st.app.push_ground(new Uint8Array(m.bytes)); }
-          // fly-hitch: a scatter LOD tile built off the page's thread (an error is looks only: logged, not fatal)
-          else if (m.type === 'scatter') { slot.busy = false; slot.scatter = false; if (m.error) console.warn('d37 scatter worker', m.error); else st.app.push_scatter(new Uint8Array(m.bytes)); }
-          if (m.type === 'ready' || m.type === 'chunk' || m.type === 'bootstrap-done') streamBeforeFirstFrame();
-        } catch (e) { fail('worker-result', e); }
-      };
-      w.onerror = () => dropTerrainWorker(slot);
-      st.pool.push(slot);
-    } catch (e) { /* no Worker: built on this thread */ }
-  }
-  const hydroPorts = worldStart && typeof wasmApi.build_spawn_hydro === 'function' ? terrainHydroPorts(st.pool) : undefined;
-  if (worldStart) {
-    try {
-      worldStart.worker.postMessage({
-        type: 'init', scene: sceneText, save: o.save && o.save.length ? o.save : null, module,
-        config: st.cfgJson, pauseAfterFirstFrame: true, hydroPorts,
-      }, hydroPorts || []);
-    } catch (e) {
-      worldStart.worker.terminate();
-      worldStart = null;
-      for (const slot of st.pool) { slot.hydroPort?.close(); slot.hydroPort = undefined; }
-      log('world worker init: ' + String(e).slice(0, 120));
-    }
-  }
-  const initTerrainWorker = (slot, planet, bootstrap) => {
-    const hydroPort = slot.hydroPort;
-    slot.w.postMessage({ type: 'init', scene: sceneText, planet, module, bootstrap, hydroPort }, hydroPort ? [hydroPort] : []);
-    slot.hydroPort = undefined;
-    slot.initialized = true;
-  };
-  if (worldStart && !o.save?.length && st.pool.length && typeof wasmApi.plan_spawn_chunks === 'function') {
-    try {
-      // Each worker can keep building while the main thread is in GPU setup.
-      const jobs = wasmApi.plan_spawn_chunks(sceneText, Math.min(96, st.pool.length * 24));
-      const partitions = st.pool.map(() => []);
-      for (let at = 0; at < jobs.length; at += 2) {
-        partitions[(at / 2) % partitions.length].push(jobs[at], jobs[at + 1]);
-      }
-      for (let i = 0; i < st.pool.length; i++) {
-        const keys = Uint32Array.from(partitions[i]);
-        if (!keys.length) break;
-        const slot = st.pool[i];
-        initTerrainWorker(slot, true, keys);
-        slot.boot = { keys, next: 0, results: [] };
-        slot.busy = true;
-      }
-    } catch (e) { log('terrain bootstrap: ' + String(e).slice(0, 120)); }
-  }
-  const initTerrain = () => {
-    const planet = st.app.is_planet();
-    for (const s of st.pool) {
-      if (!s.initialized && !s.dead) initTerrainWorker(s, planet);
-      if (!s.boot) continue;
-      const { keys, next, results } = s.boot;
-      st.app.reserve_spawn_chunks(keys.subarray(next - 2 * results.length, s.dead ? next : keys.length));
-      for (const m of results) st.app.push_chunk(new Uint8Array(m.bytes), m.ms);
-      results.length = 0;
-    }
-    terrainAttached = true;
-    streamBeforeFirstFrame();
-  };
   progress('gpu', 0, 1);
-  // c-settings ST-05b: the render scale (gfx.render_scale, battery mode, the dynamic resolution) shrinks the canvas'
-  // backing size; the page's CSS size stays (the browser scales the picture up)
-  const hs = { gen: -1, v: {}, dyn: 1, fpsT: 0, fpsN: 0, gate: { due: 0, prev: 0, dt: 0, last: 0 }, measure: null };
-  const renderScale = () => {
-    let k = (hs.v['gfx.render_scale'] || 100) / 100;
-    if (hs.v['gfx.battery']) k = Math.min(k, 0.75);
-    if (hs.v['gfx.dynamic_res']) k *= hs.dyn;
-    return Math.max(0.25, Math.min(1, k));
-  };
   const fit = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2) * renderScale();
+    const dpr = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
     return false;
   };
   fit();
-  const app = await D37Web.create(canvas, !!o.gl).catch((e) => {
-    worldStart?.worker.terminate();
-    for (const slot of st.pool) slot.w.terminate();
-    throw e;
-  });
+  const gpuDevices = [];
+  const collecting = gpuFree(o) && collectDevices(gpuDevices);
+  let app;
+  try { app = await D37Web.create(canvas, !!o.gl); } finally { if (collecting) devCollect = null; }
+  st.gpuDevices = gpuDevices;
   st.app = app;
   st.backend = app.backend();
   if (typeof app.set_gpu_culling === 'function'
     && (o.gpuCulling ?? (new URLSearchParams(location.search).get('gpu_cull') === '1'))) {
     st.gpuCullingEnabled = await app.set_gpu_culling(true);
   }
-  // c-settings ST-04: the player's settings of this device (localStorage «d37.settings»), the device class and the
-  // tier the site chose today («Авто» keeps it); ?q= stays a developer's override over everything
-  const SKEY = 'd37.settings';
-  const hasSettings = typeof wasmApi.settings_load === 'function' && typeof app.settings_device === 'function';
-  if (hasSettings) {
-    let saved = '';
-    try { saved = localStorage.getItem(SKEY) || ''; } catch (e) { /* storage off: the defaults */ }
-    try { const w = JSON.parse(wasmApi.settings_load(saved)); if (w.length) log('settings: ' + w.slice(0, 3).join('; ')); } catch (e) { log('settings: ' + String(e).slice(0, 120)); }
-    try { app.settings_device(touch, o.quality || 'mid'); } catch (e) { /* an older engine */ }
-    try {
-      const dt = document.documentElement.dataset.theme;
-      wasmApi.settings_theme_hint(dt ? dt === 'light' : typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches);
-    } catch (e) { /* no theme hint */ }
-  }
-  let qUrl = '';
-  try { qUrl = new URLSearchParams(location.search).get('q') || ''; } catch (e) { /* no address */ }
-  if (qUrl) { try { app.set_quality(qUrl); } catch (e) { /* keeps the settings' tier */ } }
-  else if (o.quality && !hasSettings) { try { app.set_quality(o.quality); } catch (e) { /* keeps mid */ } }
+  if (o.quality) { try { app.set_quality(o.quality); } catch (e) { /* keeps mid */ } }
   // ep38 A2 (R-LATE-1122-05, the site's game drew leaf cards and tufts as flat pale squares): the things' CC0 material
   // images, as the standalone page loads them — this page never did, so every card kept the 1 x 1 stand-in (no
   // cut-out). Rollback: OBJ_TEXTURES = false.
@@ -483,36 +325,64 @@ export async function start(o) {
   }
   progress('gpu', 1, 1);
 
+  // Workers: each builds planet chunks / ground layers from the module compiled above
+  const useWorldWorker = worldWanted(o, studio) && typeof Worker !== 'undefined' && typeof app.load_scene_remote === 'function';
+  const nW = terrainWorkerCount(navigator.hardwareConcurrency || 2, touch, useWorldWorker, o.workers ?? 4);
+  for (let i = 0; i < nW && typeof Worker !== 'undefined'; i++) {
+    try {
+      const w = new Worker(HERE('d37-terrain-worker.js'), { type: 'module' });
+      const slot = { w, ready: false, busy: false, dead: false, ground: false };
+      w.onmessage = (ev) => {
+        const m = ev.data;
+        if (!st.app) return;
+        try {
+          if (m.type === 'ready') slot.ready = true;
+          else if (m.type === 'done') { slot.busy = false; st.app.push_result(m.cx, m.cz, m.lo, m.hi, new Uint8Array(m.bytes), m.ms); }
+          else if (m.type === 'chunk') { slot.busy = false; st.app.push_chunk(new Uint8Array(m.bytes), m.ms); }
+          else if (m.type === 'dig') { finishDigJob(st.app, slot, m); if (m.error) console.warn('d37 cave worker', m.error); }
+          else if (m.type === 'ground') { slot.busy = false; slot.ground = false; st.app.push_ground(new Uint8Array(m.bytes)); }
+          // fly-hitch: a scatter LOD tile built off the page's thread (an error is looks only: logged, not fatal)
+          else if (m.type === 'scatter') { slot.busy = false; slot.scatter = false; if (m.error) console.warn('d37 scatter worker', m.error); else st.app.push_scatter(new Uint8Array(m.bytes)); }
+          else if (m.type === 'error') { slot.dead = true; emit({ t: 'error', code: 'worker', msg: String(m.error).slice(0, 200) }); }
+        } catch (e) { fail('worker-result', e); }
+      };
+      w.onerror = () => { slot.dead = true; if (st.app) finishDigJob(st.app, slot); };
+      st.pool.push(slot);
+    } catch (e) { /* no Worker: built on this thread */ }
+  }
+  const initTerrain = () => {
+    const planet = app.is_planet();
+    for (const s of st.pool) {
+      if (s.initialized) continue;
+      s.w.postMessage({ type: 'init', scene: sceneText, planet, module });
+      s.initialized = true;
+    }
+  };
   // a save made earlier: the world starts where it was made (refused saves are reported, the world starts fresh)
   if (o.save && o.save.length) {
     try { emit({ t: 'resumed', summary: JSON.parse(app.load_save(o.save)) }); } catch (e) { emit({ t: 'error', code: 'save', msg: String(e).slice(0, 200) }); }
   }
-  // The renderer and the world use the same scene, save and rule layers.
+  // ep13-worker: the world in its own thread; the Worker builds its world while this thread makes the renderer's
   let ww = null;
-  if (worldStart) {
-    const { worker: w, ready, first, hydroReady } = worldStart;
-    let timeout = 0;
+  if (useWorldWorker) {
+    let w = null;
     try {
-      const deadline = new Promise((resolve) => {
-        timeout = setTimeout(() => { first.error = 'no first world frame in 20 s'; resolve(); }, 20000);
+      w = new Worker(HERE('d37-world-worker.js'), { type: 'module' });
+      const ready = new Promise((res, rej) => {
+        const to = setTimeout(() => rej(new Error('no first world frame in 20 s')), 20000);
+        w.onmessage = (ev) => {
+          const m = ev.data;
+          if (m.type === 'frame') { clearTimeout(to); st.worldAt = performance.now(); if (st.app) st.app.world_in(new Uint8Array(m.bytes)); res(); }
+          else if (m.type === 'config') checkWorkerConfig(m);
+          else if (m.type === 'error') { clearTimeout(to); rej(new Error(m.error)); }
+        };
+        w.onerror = (e) => { clearTimeout(to); try { e.preventDefault(); } catch (er) { /* old event */ } rej(new Error(e.message || 'the world Worker did not load')); };
       });
-      await Promise.race([hydroReady, deadline]);
-      if (first.error) throw new Error(first.error);
-      app.load_scene_remote(sceneText, st.pool.some(s => !s.dead),
-        first.hydro ? new Uint8Array(first.hydro) : undefined,
-        first.basins ? new Uint8Array(first.basins) : undefined);
-      first.hydro = first.basins = null;
+      // EP14-config: the Worker applies the same layers before its world starts (the same RULE values as this page)
+      w.postMessage({ type: 'init', scene: sceneText, save: o.save && o.save.length ? o.save : null, module, config: st.cfgJson });
+      app.load_scene_remote(sceneText, st.pool.length > 0);
       initTerrain();
-      await Promise.race([ready, deadline]);
-      if (first.error) throw new Error(first.error);
-      if (first.preparedBasins) {
-        try { app.install_boot_basins(new Uint8Array(first.preparedBasins)); }
-        catch (e) { log('spawn basins: ' + String(e).slice(0, 120)); }
-        first.preparedBasins = null;
-      }
-      app.warm_spawn_water?.();
-      st.worldAt = performance.now();
-      app.world_in(new Uint8Array(first.bytes));
+      await ready;
       w.onmessage = (ev) => {
         const m = ev.data;
         if (!st.app || st.dead) return;
@@ -537,18 +407,15 @@ export async function start(o) {
     } catch (e) {
       // the page's thread runs the world (the save is handed in again: load_scene_remote took it)
       console.warn('d37 host: world Worker off —', String(e && e.message || e).slice(0, 200));
-      w.terminate();
-      for (const slot of st.pool) slot.w.postMessage({ type: 'hydro-cancel' });
+      try { w && w.terminate(); } catch (er) { /* gone */ }
       if (o.save && o.save.length) { try { app.load_save(o.save); } catch (er) { /* refused before: reported then */ } }
-    } finally {
-      clearTimeout(timeout);
     }
   }
   st.worldWorker = ww;
   st.world = ww ? 'worker' : 'main';
   log('world: ' + st.world + ' · backend ' + st.backend);
   if (!ww) {
-    app.load_scene(sceneText, st.pool.some(s => !s.dead));
+    app.load_scene(sceneText, st.pool.length > 0);
     initTerrain();
   }
   const planet = app.is_planet();
@@ -556,14 +423,11 @@ export async function start(o) {
   // forwards keys / pointers (the same rules as the engine's page d37-page.js). Its save rides in save() (GAME section).
   const game = app.game_on();
   const creative = o.scene === 'creative';   // ep11 publish: the orbit button in the creative world (see the touch buttons)
+  // c-studio: a «Студия 3D» world (scene 'studio'): the studio page owns the HUD and the hints — no wardrobe (button,
+  // B key), no crouch disc, no start hint over its world; the stick and the jump stay (the old studio has them too)
+  const s3d = o.scene === 'studio';
   st.game = game;
   if (game) app.game_set_touch(touch);
-  // proto-ui: the engine's HUD in the page's theme and language (o.theme: 'light' | 'dark', o.lang: 'ru' | 'en';
-  // the site passes its settings.theme / language; none given = dark, Russian, as before)
-  const hudSet = (k, v) => { try { if (game && v && app.game_hud_set) app.game_hud_set(k, String(v)); } catch (e) { /* an older engine */ } };
-  hudSet('theme', o.theme); hudSet('lang', o.lang);
-  // the engine's own phone controls replace this page's discs (an older engine without them keeps the page's)
-  const engineTouch = ENGINE_TOUCH && game && typeof app.game_hud_ask === 'function';
   const mouse = { act: false, use: false };
   const toCanvas = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * canvas.width / Math.max(1, r.width), (e.clientY - r.top) * canvas.height / Math.max(1, r.height)]; };
   const menuOpen = () => { try { return game && st.app.game_menu_open(); } catch (e) { return false; } };
@@ -603,10 +467,8 @@ export async function start(o) {
   if (o.wardrobe || studio) send({ t: 'wardrobe', on: true });
 
   // ── input: the held keys -> one action state (the same as the engine's test page d37-page.js) ──
-  const BTN = { run: 1, jump: 2, crouch: 4, fly: 8, orbit: 16, act: 32, use: 64, guard: 128 };
-  let fly = false, third = true, body = (o.look && o.look.body) || 'girl', touchJump = false, touchCrouch = false, orbitHeld = false, touchGuard = false, guardOn = false;
-  // c-settings IN-02c: the gamepad (the Gamepad API, polled each frame): the left stick, the buttons as actions
-  const pad = { sx: 0, sy: 0, held: new Map(), present: false };
+  const BTN = { run: 1, jump: 2, crouch: 4, fly: 8, orbit: 16, act: 32, use: 64 };
+  let fly = false, third = true, body = (o.look && o.look.body) || 'girl', touchJump = false, touchCrouch = false, orbitHeld = false;
   const stick = { id: -1, x0: 0, y0: 0, sx: 0, sy: 0 }, look = { id: -1, x: 0, y: 0 };
   const NEXT_BODY = { girl: 'boy', boy: 'mannequin', mannequin: 'girl' };
   const keys = st.keys;
@@ -618,8 +480,6 @@ export async function start(o) {
     let sx = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
     let b = 0;
     if (stick.id !== -1) { sx += stick.sx; fw += stick.sy; if (Math.hypot(stick.sx, stick.sy) > 0.9) b |= BTN.run; }
-    // c-settings IN-02c: the pad's left stick walks like the touch stick
-    if (pad.sx || pad.sy) { sx += pad.sx; fw += pad.sy; if (Math.hypot(pad.sx, pad.sy) > 0.9) b |= BTN.run; }
     sx = Math.max(-1, Math.min(1, sx)); fw = Math.max(-1, Math.min(1, fw));
     if (touchJump || k('Space')) b |= BTN.jump;
     if (k('ShiftLeft') || k('ShiftRight')) b |= BTN.run;
@@ -628,9 +488,6 @@ export async function start(o) {
     if (planet && (!game || creative) && (orbitHeld || k('KeyO'))) b |= BTN.orbit;
     if (game && (mouse.act || k('KeyE'))) b |= BTN.act;
     if (game && mouse.use) b |= BTN.use;
-    // combat v1: the one guard button (Q / the phone's shield): hold = block, tap = dodge
-    // c-settings: «Защита: нажать, не держать» (ctl.guard_toggle) — Q / the shield toggle the same guard bit
-    if (game && (hs.v['ctl.guard_toggle'] ? guardOn : (touchGuard || k('KeyQ')))) b |= BTN.guard;
     st.app.set_move(sx, fw, b);
   }
   const run = (cmd) => { try { const r = st.app.admin(cmd); const m = /^character (\w+)$/.exec(cmd); if (m) body = m[1]; return r; } catch (e) { return 'отказ: ' + e; } };
@@ -700,23 +557,13 @@ export async function start(o) {
   });
   // look-fix: a turn the page means exactly (keys, the lift after a landing) skips the engine's spike filter
   const turn = (dx, dy) => { if (st.app.turn_look) st.app.turn_look(dx, dy); else st.app.add_look(dx, dy); };
-  // c-settings IN-02a: every key / mouse button / pad button goes through the engine's action map (the identity with
-  // the default map; '' = a key the player took away from its action: nothing; the raw code while a field of the
-  // controls page waits for a key). `down` remembers what a held key was translated to (the release matches it).
-  const tr = (c) => { try { return st.app && typeof st.app.input_code === 'function' ? st.app.input_code(c) : c; } catch (er) { return c; } };
-  const down = new Map();
-  on(window, 'keydown', (ev) => {
-    if (!live() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(ev.code)) ev.preventDefault();
+  on(window, 'keydown', (e) => {
+    if (!live() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     // F5 never reloads the site, F1 never opens the browser's help, F3 never its search, F11 is ours
-    if (GAME_FKEY.test(ev.code)) ev.preventDefault();
+    if (GAME_FKEY.test(e.code)) e.preventDefault();
     // the same Esc that released the pointer lock (and opened the pause through pointerlockchange) does not close it
-    if (ev.code === 'Escape' && performance.now() - pauseAt < 400) { ev.stopPropagation(); return; }
-    const mapped = ev.repeat && down.has(ev.code) ? down.get(ev.code) : tr(ev.code);
-    if (!mapped) { ev.stopPropagation(); return; }
-    down.set(ev.code, mapped);
-    const e = { code: mapped, repeat: ev.repeat, preventDefault: () => ev.preventDefault() };
-    if (!e.repeat && e.code === 'KeyQ' && game && hs.v['ctl.guard_toggle'] && !paused()) guardOn = !guardOn;
+    if (e.code === 'Escape' && performance.now() - pauseAt < 400) { e.stopPropagation(); return; }
     if (!e.repeat && !game) {
       // scenes without the game layer: F5 = the view, F11 = our fullscreen
       if (e.code === 'F5') { third = !third; st.app.set_third_person(third); }
@@ -727,7 +574,7 @@ export async function start(o) {
       if (!paused()) {
         if (e.code === 'KeyF') fly = !fly;
         if (e.code === 'KeyG' && !game) run('character ' + (NEXT_BODY[body] || 'girl')); // in a game G drops (inv-fix)
-        if (e.code === 'KeyB') send({ t: 'wardrobe', on: !wardrobeShown });
+        if (e.code === 'KeyB' && !s3d) send({ t: 'wardrobe', on: !wardrobeShown });
       }
       // the game takes digits, R, Q / I, T, Esc in a menu (a menu frees the mouse)
       if (game) {
@@ -744,14 +591,10 @@ export async function start(o) {
     if (studio && !e.repeat) { const t = { KeyA: [-180, 0], ArrowLeft: [-180, 0], KeyD: [180, 0], ArrowRight: [180, 0], KeyW: [0, -60], ArrowUp: [0, -60], KeyS: [0, 60], ArrowDown: [0, 60] }[e.code]; if (t) turn(t[0], t[1]); }
     keys.add(e.code); publish();
     // the key is the game's: the page under it (site hotkeys, Esc of its panels, a focused site button) never sees it
-    ev.stopPropagation();
+    e.stopPropagation();
   }, true);
-  on(window, 'keyup', (e) => { const m = down.has(e.code) ? down.get(e.code) : e.code; down.delete(e.code); if (keys.delete(m)) publish(); if (live() && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation(); }, true);
-  on(window, 'blur', () => { keys.clear(); down.clear(); drag = false; publish(); focus(false); });
-  on(window, 'focus', () => focus(true));
-  on(document, 'visibilitychange', () => focus(document.visibilityState !== 'hidden'));
-  // c-settings ST-02: «Тихо в другой вкладке» needs to know where the focus is
-  function focus(onPage) { try { st.app && st.app.audio_focus && st.app.audio_focus(onPage); } catch (e) { /* no sound */ } }
+  on(window, 'keyup', (e) => { if (keys.delete(e.code)) publish(); if (live() && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation(); }, true);
+  on(window, 'blur', () => { keys.clear(); drag = false; publish(); });
   // look-fix (owner 13.11 «резко в разные стороны тащит»): the engine drops pointer-lock spikes (camera::LookFilter);
   // a new lock drops its first event (the cursor's jump to the centre), a drag or a finger starts a fresh gesture
   const lookReset = (skip) => { try { if (st.app && st.app.look_reset) st.app.look_reset(skip); } catch (e) { /* an older engine: no filter */ } };
@@ -768,23 +611,12 @@ export async function start(o) {
       // a menu or the tray takes the click; with the pointer locked: left = the action, right = place / eat
       // (the HUD's release comes on mouseup: the inventory window drags items; the other menus act the same on it)
       if (document.pointerLockElement !== canvas && st.app.game_pointer(x, y, 0, 1)) { hudMouse = true; return; }
-      if (document.pointerLockElement === canvas) { mouseBtn(e.button, true); publish(); return; }
+      if (document.pointerLockElement === canvas) { if (e.button === 0) mouse.act = true; if (e.button === 2) mouse.use = true; publish(); return; }
     }
     drag = true;
     lookReset(false);
   });
-  on(window, 'mouseup', (e) => { drag = false; if (hudMouse) { hudMouse = false; if (game) { const [x, y] = toCanvas(e); st.app.game_pointer(x, y, 2, 1); acts(); publish(); } return; } if (game) { mouseBtn(e.button, false); publish(); } });
-  // c-settings IN-02a: a mouse button as its action (Mouse0 = act, Mouse2 = use by default; a key bound to act / use
-  // reaches them as KeyE / ... through the key path, a mouse button moved to another action presses that action's key)
-  const mouseHeld = new Map();
-  function mouseBtn(b, isDown) {
-    const raw = 'Mouse' + b;
-    const c = isDown ? tr(raw) : (mouseHeld.get(raw) || '');
-    if (isDown) mouseHeld.set(raw, c); else mouseHeld.delete(raw);
-    if (c === 'Mouse0') mouse.act = isDown;
-    else if (c === 'Mouse2') mouse.use = isDown;
-    else if (c) { if (isDown) keys.add(c); else keys.delete(c); }
-  }
+  on(window, 'mouseup', (e) => { drag = false; if (hudMouse) { hudMouse = false; if (game) { const [x, y] = toCanvas(e); st.app.game_pointer(x, y, 2, 1); acts(); publish(); } return; } if (game) { if (e.button === 0) mouse.act = false; if (e.button === 2) mouse.use = false; publish(); } });
   on(canvas, 'wheel', (e) => { e.preventDefault(); st.app.zoom_by(-e.deltaY / (e.deltaMode === 1 ? 3 : 100)); }, { passive: false });
   on(window, 'mousemove', (e) => {
     if (!live()) return;
@@ -799,22 +631,17 @@ export async function start(o) {
     b.addEventListener('pointerdown', h(true));
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, h(false));
   };
-  // the touch button only (desktop uses B). bWard lives here, outside the if: syncPanel toggles it and must not throw
-  // when there is none (a1e2c85 scoped it inside the if and every B press on desktop died in syncPanel)
-  let bWard = null;
-  if (touch && !studio && !engineTouch) {
-    bWard = button('d37h-ward', '👕', 'Гардероб');
+  if (touch && !studio && !s3d) {
+    const bWard = button('d37h-ward', '👕', 'Гардероб');
     bWard.addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'wardrobe', on: !wardrobeShown }); });
   }
   // ep11 publish: the creative world has the game layer (creative rules) and still flies back up with one button
   if (planet && (!game || creative)) hold(button('d37h-orbit', '🌍', 'Орбита ↔ земля (O)'), (v) => { orbitHeld = v; });
   if (touch) {
-    if (!studio && !engineTouch) hold(button('d37h-jump', '⤒', 'Прыжок'), (v) => { touchJump = v; });
-    // combat v1: the guard button of the phone (hold = block, tap = dodge); the attack is the existing action button
-    if (!studio && game && !creative && !engineTouch) hold(button('d37h-guard', '🛡', 'Защита: держать — блок, тап — уворот (Q)'), (v) => { if (hs.v['ctl.guard_toggle']) { if (v) guardOn = !guardOn; } else touchGuard = v; });
+    if (!studio) hold(button('d37h-jump', '⤒', 'Прыжок'), (v) => { touchJump = v; });
     // ep11-fix-body (CHECK-BODY 2): the touch prompts say «ПРИСЕСТЬ: СЛЕЗТЬ / СПРЫГНУТЬ», the roll needs crouch at the
     // landing, and the creative world flies (F on a PC): a held crouch disc and a fly toggle
-    if (!studio && !engineTouch) hold(button('d37h-crouch', '⤓', 'Присесть / слезть (C)'), (v) => { touchCrouch = v; });
+    if (!studio && !s3d) hold(button('d37h-crouch', '⤓', 'Присесть / слезть (C)'), (v) => { touchCrouch = v; });
     if (o.scene === 'creative') {
       const bFly = button('d37h-fly', '🕊', 'Полёт (F)');
       bFly.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fly = !fly; bFly.classList.toggle('on', fly); publish(); });
@@ -826,14 +653,13 @@ export async function start(o) {
       e.preventDefault();
       if (game) { const [x, y] = toCanvas(e); if (st.app.game_pointer(x, y, 0, e.pointerId)) { hudTouch.add(e.pointerId); acts(); publish(); return; } }
       const r = canvas.getBoundingClientRect();
-      const stickSide = hs.v['touch.lefty'] ? e.clientX - r.left >= r.width / 2 : e.clientX - r.left < r.width / 2;
-      if (!studio && stickSide && stick.id === -1) { stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY; stick.sx = 0; stick.sy = 0; }
+      if (!studio && e.clientX - r.left < r.width / 2 && stick.id === -1) { stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY; stick.sx = 0; stick.sy = 0; }
       else if (look.id === -1) { look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; lookReset(false); }
     });
     on(canvas, 'pointermove', (e) => {
       if (hudTouch.has(e.pointerId)) { const [x, y] = toCanvas(e); st.app.game_pointer(x, y, 1, e.pointerId); return; }
       if (e.pointerId === stick.id) { stick.sx = Math.max(-1, Math.min(1, (e.clientX - stick.x0) / R)); stick.sy = Math.max(-1, Math.min(1, (stick.y0 - e.clientY) / R)); publish(); }
-      else if (e.pointerId === look.id) { const k = hs.v['ctl.touch_sens'] || 2.5; st.app.add_look((e.clientX - look.x) * k, (e.clientY - look.y) * k); look.x = e.clientX; look.y = e.clientY; }
+      else if (e.pointerId === look.id) { st.app.add_look((e.clientX - look.x) * 2.5, (e.clientY - look.y) * 2.5); look.x = e.clientX; look.y = e.clientY; }
     });
     const end = (e) => { if (hudTouch.has(e.pointerId)) { hudTouch.delete(e.pointerId); const [x, y] = toCanvas(e); st.app.game_pointer(x, y, 2, e.pointerId); publish(); return; } if (e.pointerId === stick.id) { stick.id = -1; stick.sx = 0; stick.sy = 0; publish(); } if (e.pointerId === look.id) look.id = -1; };
     on(canvas, 'pointerup', end); on(canvas, 'pointercancel', end);
@@ -844,6 +670,7 @@ export async function start(o) {
     ? (planet ? 'Слева — идти / лететь · справа — смотреть · 🌍 — на землю и обратно · 👕 — гардероб' : 'Слева — идти · справа — смотреть')
     : 'Нажми на картинку — мышь смотрит · W A S D — идти · Пробел — прыжок · O — на землю и обратно · B — гардероб · V — вид'));
   if (game) hint.style.bottom = 'calc(105px + env(safe-area-inset-bottom))';
+  if (s3d) hint.style.display = 'none';
   setTimeout(() => { hint.style.opacity = '0'; }, 9000);
   let sayT = 0;
   say = (t) => { hint.textContent = t; hint.style.opacity = '1'; clearTimeout(sayT); sayT = setTimeout(() => { hint.style.opacity = '0'; }, 5000); };
@@ -855,7 +682,7 @@ export async function start(o) {
   const hex2 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
   const hsv = (h, s, v) => { const c = v * s, hp = (((h % 360) + 360) % 360) / 60, x = c * (1 - Math.abs((hp % 2) - 1)), m = v - c; const [r, g, b] = hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x]; return hex2(r + m) + hex2(g + m) + hex2(b + m); };
   const wbtn = (text, isOn, click) => { const b = el('button', isOn ? 'on' : '', text); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); click(); }); return b; };
-  function wrun(cmd) { run(cmd); setTimeout(buildPanel, /^(character|game combat body)/.test(cmd) ? 120 : 0); }
+  function wrun(cmd) { run(cmd); setTimeout(buildPanel, /^character/.test(cmd) ? 120 : 0); }
   function buildPanel() {
     if (!wardrobeShown || !st.app) return;
     let w; try { w = JSON.parse(st.app.wardrobe_json()); } catch (e) { return; }
@@ -864,10 +691,9 @@ export async function start(o) {
     panel.appendChild(el('div', 'd37h-wt', 'Гардероб'));
     const row = (label) => { panel.appendChild(el('div', 'd37h-wg', label)); const r = el('div', 'd37h-wr'); panel.appendChild(r); return r; };
     const rb = row('Персонаж');
-    // (combat prototype: a creature body brings its own command — `b.cmd` — and its own note; the human bodies keep `character`)
-    for (const b of w.bodies || []) rb.appendChild(wbtn(String(b.label), b.name === w.body, () => wrun(typeof b.cmd === 'string' && /^game combat body [a-z0-9_]+$/.test(b.cmd) ? b.cmd : 'character ' + b.name)));
+    for (const b of w.bodies || []) rb.appendChild(wbtn(String(b.label), b.name === w.body, () => wrun('character ' + b.name)));
     const slots = Array.isArray(w.slots) ? w.slots : [];
-    if (!slots.length) panel.appendChild(el('div', 'd37h-ws', typeof w.note === 'string' ? w.note : 'У манекена нет одежды и цветов — выбери девочку или мальчика'));
+    if (!slots.length) panel.appendChild(el('div', 'd37h-ws', 'У манекена нет одежды и цветов — выбери девочку или мальчика'));
     if (!slots.find((x) => x.slot === wSlot)) wSlot = slots.length ? slots[0].slot : null;
     for (const sl of slots) {
       const r = row(String(sl.label) + (sl.slot === wSlot ? ' ◂' : ''));
@@ -890,7 +716,7 @@ export async function start(o) {
   function syncPanel(show) {
     wardrobeShown = !!show;
     panel.style.display = wardrobeShown ? 'block' : 'none';
-    if (bWard) bWard.classList.toggle('on', wardrobeShown);
+    bWard.classList.toggle('on', wardrobeShown);
     if (wardrobeShown) {
       if (document.pointerLockElement === canvas) unlock(); else if (document.pointerLockElement) document.exitPointerLock();
       hint.style.opacity = '0';
@@ -942,6 +768,7 @@ export async function start(o) {
     box.appendChild(b);
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (er) { /* not locked */ }
   }
+  let dispatchPlanetJobs;
   // NET_JOIN §6 P2P: {ev:'send', link, b: base64 of [u32 len][frame]…} → handle.net.onSend(link, frame) per frame;
   // other events (role, connect, drop, closed) → handle.net.onEvent(ev)
   function p2pLine(d) {
@@ -966,10 +793,6 @@ export async function start(o) {
     st.raf = 0;
     if (st.dead || st.paused || !st.app) return;
     const a = st.app;
-    // c-settings ST-05b: the frame cap (gfx.fps_cap, battery mode = 30 at most): a frame comes early is skipped
-    const cap = Math.min(+hs.v['gfx.fps_cap'] || 1e9, hs.v['gfx.battery'] ? 30 : 1e9);
-    if (!capGate(hs.gate, now, cap)) { st.raf = requestAnimationFrame(frame); return; }
-    pollPad();
     // a world Worker that died without a word (killed for memory): no frame for o.worldTimeoutMs while the game runs
     if (ww && st.worldAt && now - st.worldAt > (o.worldTimeoutMs || 20000) && document.visibilityState !== 'hidden') { fail('world-worker', 'no world frame for ' + Math.round((now - st.worldAt) / 1000) + ' s'); return; }
     if (fit()) a.resize(canvas.width, canvas.height);
@@ -993,16 +816,7 @@ export async function start(o) {
       a.frame(now);
       st.frames++;
       // ep13-worker: this frame's action state and commands to the world's thread
-      if (ww) {
-        const b = a.world_out();
-        if (b.length) ww.postMessage({ type: 'in', bytes: b.buffer }, [b.buffer]);
-        // The first frame can build the local water cache. Let it consume the
-        // initial keyframe before the simulation starts producing more frames.
-        if (st.frames === 1) {
-          st.worldAt = performance.now();
-          ww.postMessage({ type: 'resume' });
-        }
-      }
+      if (ww) { const b = a.world_out(); if (b.length) ww.postMessage({ type: 'in', bytes: b.buffer }, [b.buffer]); }
       if (shotWanted) { shotWanted = false; takeShot(); }
       const out = a.host_out();
       if (out) {
@@ -1026,11 +840,6 @@ export async function start(o) {
     if (now - lastT > 250) {
       st.fps = n * 1000 / Math.max(acc, 1); acc = 0; n = 0; lastT = now;
       if (game) { try { a.game_set_fps(st.fps); } catch (e) { /* numbers only */ } cellSync(); }
-      settingsTick(now);
-      // c-settings: the page's touch buttons never sit over the game's menu
-      root.classList.toggle('d37h-menuopen', menuOpen());
-      // proto-ui: the engine HUD's pose ring asked for the wardrobe (the page owns its panel)
-      if (engineTouch) { try { if (a.game_hud_ask() === 'wardrobe') send({ t: 'wardrobe', on: !wardrobeShown }); } catch (e) { /* numbers only */ } }
       if (!st.loaded && planet) { try { const p = JSON.parse(a.planet_stats()); progress('world', p.shown || 0, (p.shown || 0) + (p.queued || 0) + (p.ready || 0)); } catch (e) { /* numbers only */ } }
     }
     st.raf = requestAnimationFrame(frame);
@@ -1075,89 +884,6 @@ export async function start(o) {
       } catch (e) { emit({ t: 'error', code: 'join', msg: String(e && e.message || e).slice(0, 200) }); }
     }
   }
-  // c-settings: the settings moved (the game menu, a load): keep the text in localStorage, re-read what the page
-  // applies itself, resize for a new render scale, show / hide the hint pill, the touch buttons' size and side
-  function settingsTick(now) {
-    if (!hasSettings || !st.app) return;
-    let g = -1;
-    try { g = wasmApi.settings_gen(); } catch (e) { return; }
-    if (g !== hs.gen) {
-      const first = hs.gen === -1;
-      hs.gen = g;
-      try { hs.v = JSON.parse(wasmApi.settings_host_json()); } catch (e) { hs.v = {}; }
-      if (!first) { try { localStorage.setItem(SKEY, wasmApi.settings_text()); } catch (e) { /* storage off: this session only */ } }
-      root.classList.toggle('d37h-lefty', !!hs.v['touch.lefty']);
-      root.style.setProperty('--d37h-bs', String((hs.v['touch.button_size'] || 100) / 100));
-      if (hs.v['ui.hints'] === 0) hint.style.display = 'none'; else hint.style.display = '';
-      if (fit()) st.app.resize(canvas.width, canvas.height);
-    }
-    // the dynamic resolution: below the target the picture gets coarser by steps, above it finer again
-    if (hs.v['gfx.dynamic_res'] && now - hs.fpsT > 1000) {
-      hs.fpsT = now;
-      const target = Math.min(+hs.v['gfx.fps_cap'] || 60, hs.v['gfx.battery'] ? 30 : 1e9);
-      const was = hs.dyn;
-      if (st.fps < target * 0.85) hs.dyn = Math.max(0.5, hs.dyn - 0.1);
-      else if (st.fps > target * 0.97 && hs.dyn < 1) hs.dyn = Math.min(1, hs.dyn + 0.05);
-      if (was !== hs.dyn && fit()) st.app.resize(canvas.width, canvas.height);
-    }
-    // «Авто» on its first run: 5 s of play are measured once; a slow device steps down to «Низкая» (stored), a fast
-    // one keeps the site's tier; the result is kept and never measured again
-    if (st.loaded && hs.v && typeof wasmApi.settings_set === 'function') {
-      let done = true;
-      try { done = !!localStorage.getItem(SKEY + '.measured'); } catch (e) { done = true; }
-      if (!done) {
-        if (!hs.measure) hs.measure = { t0: now, n: 0, sum: 0 };
-        hs.measure.n++; hs.measure.sum += st.fps;
-        if (now - hs.measure.t0 > 5000) {
-          const fps = hs.measure.sum / Math.max(1, hs.measure.n);
-          let picked = 'auto';
-          try { if (fps < 28 && wasmApi.settings_preset() === 'auto') { wasmApi.settings_set('gfx.preset', 1); picked = 'low'; } } catch (e) { /* older engine */ }
-          try { localStorage.setItem(SKEY + '.measured', JSON.stringify({ fps: Math.round(fps), picked })); } catch (e) { /* storage off */ }
-          log('settings: first-run measure ' + Math.round(fps) + ' fps -> ' + picked);
-        }
-      }
-    }
-  }
-  // c-settings IN-02c: the first connected gamepad — buttons as actions (through the map), the left stick walks, the
-  // right stick looks; unplugging releases whatever it held
-  function pollPad() {
-    let p = null;
-    try { const list = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of list) if (g && g.connected) { p = g; break; } } catch (e) { p = null; }
-    // the phone's controls tab lists the pad rows only while a gamepad is there (said to the engine on a change)
-    if (!!p !== pad.present) { pad.present = !!p; try { if (typeof wasmApi.input_pad_present === 'function') wasmApi.input_pad_present(pad.present); } catch (e) { /* older engine */ } }
-    if (!p) { if (pad.held.size || pad.sx || pad.sy) padRelease(); return; }
-    const dz = hs.v['ctl.pad_deadzone'] || 0.15;
-    const ax = (v) => (Math.abs(v) < dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz));
-    const nsx = ax(p.axes[0] || 0), nsy = -ax(p.axes[1] || 0);
-    if (nsx !== pad.sx || nsy !== pad.sy) { pad.sx = nsx; pad.sy = nsy; publish(); }
-    const lx = ax(p.axes[2] || 0), ly = ax(p.axes[3] || 0);
-    if ((lx || ly) && !paused()) { try { st.app.add_look(lx * 14, ly * 14); } catch (e) { /* gone */ } }
-    p.buttons.forEach((b, i) => {
-      const raw = 'Pad' + i, was = pad.held.has(raw), is = !!(b && b.pressed);
-      if (is === was) return;
-      if (is) {
-        const c = tr(raw);
-        pad.held.set(raw, c);
-        if (!c) return;
-        if (c === 'KeyQ' && game && hs.v['ctl.guard_toggle']) guardOn = !guardOn;
-        if (c === 'Mouse0') mouse.act = true; else if (c === 'Mouse2') mouse.use = true;
-        else if (game) { try { if (st.app.game_key(c)) { if (menuOpen()) unlock(); } acts(); } catch (e) { /* not a game key */ } }
-        if (!paused()) { if (c === 'KeyV') { third = !third; st.app.set_third_person(third); } if (c === 'KeyF') fly = !fly; if (c === 'KeyB') send({ t: 'wardrobe', on: !wardrobeShown }); }
-        keys.add(c);
-      } else {
-        const c = pad.held.get(raw) || '';
-        pad.held.delete(raw);
-        if (c === 'Mouse0') mouse.act = false; else if (c === 'Mouse2') mouse.use = false; else if (c) keys.delete(c);
-      }
-      publish();
-    });
-  }
-  function padRelease() {
-    for (const c of pad.held.values()) { if (c === 'Mouse0') mouse.act = false; else if (c === 'Mouse2') mouse.use = false; else if (c) keys.delete(c); }
-    pad.held.clear(); pad.sx = 0; pad.sy = 0; publish();
-  }
-  on(window, 'gamepaddisconnected', () => padRelease());
-  settingsTick(performance.now());
   publish();
   on(document, 'visibilitychange', () => st.app?.reset_frame_clock?.());
   st.raf = requestAnimationFrame(frame);
@@ -1188,13 +914,6 @@ export async function start(o) {
   const handle = {
     state: st,
     send,
-    // c-settings ST-04: the site's account values (bridge message `settings`): the text is loaded and kept here
-    settings(text) {
-      if (!hasSettings || typeof text !== 'string') return false;
-      try { wasmApi.settings_load(text); localStorage.setItem(SKEY, wasmApi.settings_text()); } catch (e) { return false; }
-      return true;
-    },
-    settingsText() { try { return hasSettings ? wasmApi.settings_text() : ''; } catch (e) { return ''; } },
     // the player's game as bytes (bridge::SaveV1); empty when the engine is gone
     save() { try { return st.app && !st.dead ? st.app.save() : new Uint8Array(0); } catch (e) { return new Uint8Array(0); } },
     stats() { try { return st.app ? JSON.parse(st.app.stats()) : null; } catch (e) { return null; } },
@@ -1216,6 +935,31 @@ export async function start(o) {
     // goes to the engine and the round restarts with it (solo; no page reload). A refused file is not sent.
     checkMode(text) { return CHECK(text); },
     runMode(text) { const r = CHECK(text); if (r.ok && st.app && !st.dead) { const a = run(MODE_CMD(text)); if (typeof a === 'string' && /^отказ/.test(a)) return { ok: false, error: a.slice(0, 300) }; } return r; },
+    // c-studio (EDITOR_ONE S7 / S8): a «Студия 3D» world on the engine (scene 'studio', game/sys/studio). check(text) — the
+    // engine's gate report {ok, fits, needs, missing, …} (fits = every need is on this engine); load(text) — the world (the
+    // site's own snapshot JSON) into the edit view; cam(eye, at) — the editor's camera (studio units); play() / stop();
+    // cmd(list) — the scripts' commands of this frame (the engine re-checks each with the site's rules, ≤ 4000 a tick);
+    // quit(). Its page lines come as onMessage {t:'mode', data:{kind:'studio', ev, …}}.
+    studio: {
+      ok() { return typeof wasmApi.studio_check === 'function'; },
+      check(text) { try { return JSON.parse(wasmApi.studio_check(String(text))); } catch (e) { return { ok: false, fits: false, error: 'движок не ответил: ' + String(e).slice(0, 120) }; } },
+      load(text) { return st.app && !st.dead ? run('game studio file ' + B64(text)) : 'отказ: нет движка'; },
+      cam(e, a) { if (!st.app || st.dead) return; const n = (v) => (Number.isFinite(+v) ? Math.max(-4999, Math.min(4999, +v)) : 0).toFixed(3); run('game studio cam ' + [e[0], e[1], e[2], a[0], a[1], a[2]].map(n).join(' ')); },
+      play() {
+        if (!st.app || st.dead) return 'отказ: нет движка';
+        const r = run('game studio play');
+        if (STUDIO_OLD_CAM) {
+          // the zoom: to the far end, then back to OLD_CAM_ZOOM (each wheel step × 0.88; the far end is 2.2); the look
+          try { st.app.zoom_by(-100); st.app.zoom_by(Math.log(OLD_CAM_ZOOM / 2.2) / Math.log(0.88)); } catch (e) { /* older build */ }
+          try { const [, pitch] = Array.from(st.app.look_deg()); turn(0, (pitch - OLD_CAM_PITCH) / 0.08); } catch (e) { /* the look stays */ }
+        }
+        return r;
+      },
+      stop() { return st.app && !st.dead ? run('game studio stop') : 'отказ: нет движка'; },
+      cmd(list) { if (!st.app || st.dead || !list || !list.length) return; for (let i = 0; i < list.length; i += 4000) run('game studio cmd ' + B64(JSON.stringify(list.slice(i, i + 4000)))); },
+      quit() { if (st.app && !st.dead) run('game studio quit'); },
+      hud(on) { try { st.app && !st.dead && st.app.set_game_hud(!!on); } catch (e) { /* older build */ } },
+    },
     // NET_JOIN (d37-core/spec/NET_JOIN.md): sessions of the game modes on our d37-server. server = 'ws://host:7377'
     // (or wss:// behind the TLS proxy); the HTTP list is the same host. The engine emits {t:'mode', data:{kind:
     // 'presence'|'meta', …}} messages: presence = where the player is / can friends join; meta = records,
@@ -1254,7 +998,7 @@ export async function start(o) {
       state() { const s = handle.lobby.state(); return s && s.p2p ? s.p2p : null; },
       leave(game) { handle.lobby.leave(game); },
     },
-    resume() { if (!st.paused || st.dead) return; st.paused = false; st.app?.reset_frame_clock?.(); st.worldAt = performance.now(); if (ww && st.frames > 0) ww.postMessage({ type: 'resume' }); try { st.app && st.app.audio_park(false); } catch (e) { /* no sound */ } last = performance.now(); if (!st.raf) st.raf = requestAnimationFrame(frame); },
+    resume() { if (!st.paused || st.dead) return; st.paused = false; st.app?.reset_frame_clock?.(); st.worldAt = performance.now(); if (ww) ww.postMessage({ type: 'resume' }); try { st.app && st.app.audio_park(false); } catch (e) { /* no sound */ } last = performance.now(); if (!st.raf) st.raf = requestAnimationFrame(frame); },
     // everything this start made goes away: the frame loop, listeners, Workers, the GPU device (free), the DOM
     dispose() {
       if (st.disposed) return;
@@ -1273,6 +1017,13 @@ export async function start(o) {
       // the game's sound stops with the game (it lives outside the app object and would keep playing on the site)
       try { a && a.audio_close(); } catch (e) { /* no sound */ }
       try { a && a.free(); } catch (e) { /* already freed */ }
+      // c-studio R2 GPU_FREE: the device's memory now, not whenever the garbage collector runs
+      if (gpuFree(o)) {
+        for (const d of st.gpuDevices || []) { try { d.destroy(); } catch (e) { /* gone */ } }
+        st.gpuDevices = [];
+        try { const gl = canvas.getContext('webgl2'); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) { /* no GL context */ }
+        canvas.width = 1; canvas.height = 1;
+      }
       for (const e of made) e.remove();
       made.length = 0;
     },

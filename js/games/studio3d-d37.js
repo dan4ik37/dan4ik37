@@ -76,7 +76,7 @@
       <p class="s3d-why"></p><ul class="s3d-miss"></ul>
       <label class="s3d-chk"><input type="checkbox" class="s3d-opt"${optedOut() ? '' : ' checked'}${g.fits ? '' : ' disabled'}> Играть на нашем движке, когда можно</label>
       <p class="s3d-note">Редактор тот же. Старые миры не меняются: этот выбор хранится только в этом браузере.</p>
-      ${g.fits ? '<p class="s3d-note">Пока отличается от старого: трава не меняет цвет по сезону (осень, снег), за краем земли мира — та же трава до горизонта.</p>' : ''}
+      ${g.fits ? '<p class="s3d-note">Пока отличается от старого: трава не меняет цвет по сезону (осень, снег) и нарисована иначе, фонарь и персонаж — свои.</p>' : ''}
       <div class="s3d-row"><button type="button" class="s3d-side2">🪟 Рядом: старый | наш</button><button type="button" class="s3d-x">Закрыть</button></div>`;
     const why = d.querySelector('.s3d-why'), ul = d.querySelector('.s3d-miss');
     why.textContent = g.error ? 'Движок не ответил: ' + g.error : g.fits ? `Движку хватает всего, что есть в мире (объектов: ${g.objects ?? 0}).` : 'Движок пока не умеет:';

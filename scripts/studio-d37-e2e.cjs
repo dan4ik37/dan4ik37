@@ -108,6 +108,13 @@ async function open(B, hash, tag){
   ok(g, `${tag}: движок проверил мир (ворота)`, await B.ev(ST));
   return B.ev(ST);
 }
+// R2 круг 3: студия как в первый раз — уйти со страницы студии (она сохраняет мир, уходя), стереть её записи (миры, отметки
+// урока), вернуться: «#/games/studio3d» снова открывает урок
+async function fresh(B){
+  await B.ev(`D37Route.go('#/'); 1`);
+  await sleep(1500);
+  await B.ev(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('d37_s3')) localStorage.removeItem(k); return 1; })()`);
+}
 // «▶ Играть» → на нашем движке, кадры в движении, «■ Стоп»
 async function play(B, tag, frames = true){
   await B.ev(`document.querySelector('.s3-play').click(); 1`);
@@ -330,16 +337,48 @@ async function run(port){
       const blanks = await B.ev(`Object.keys(window.D37E?.studioTemplates || {}).slice(0, 2)`);
       const list = [['lesson', '#/games/studio3d'], ['tpl-obby', '#/games/studio3d/new/obby'], ['tpl-grass', '#/games/studio3d/new/grass'], ...(blanks || []).map(b => ['blank-' + b, '#/games/studio3d/new/' + b])];
       for (const [name, hash] of list) {
+        // R2 круг 3: урок — как в первый раз (без сохранённых миров и отметок урока: иначе открывается «Старый мир»)
+        if (name === 'lesson') await fresh(B);
         await open(B, hash, 'пара ' + name);
+        if (name === 'lesson') ok(await B.until(`!!document.querySelector('.s3x-tut')`, 8000), 'пара lesson: открылся урок (не «Старый мир»)');
         await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); document.querySelector('.s3d-side')?.click(); 1`);
         const up = await B.until(`${ST}?.engine === true && ${ST}?.side === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000);
         await sleep(4000);
-        // листы редактора (заготовка обби сама открывает «Режим игры») не закрывают половину «нашего»
-        await B.ev(`(window.D37E?.s3ui?.closeSheet?.(), document.querySelector('.s3x-sheet')?.remove(), 1)`);
-        await sleep(1000);
+        // листы редактора (заготовка обби сама открывает «Режим игры») закрыты их же ✕ — несколько раз (лист может открыться
+        // снова, пока мир догружается), и перед кадром проверено: листа нет
+        const shut = await B.ev(`(async () => { let quiet = 0; for (let k = 0; k < 40 && quiet < 8; k++) { const x = document.querySelector('.s3x-sheet [data-x="close"]'); if (x) { x.click(); quiet = 0; } else quiet++; await new Promise(r => setTimeout(r, 150)); } return !document.querySelector('.s3x-sheet'); })()`);
+        await sleep(600);
+        const clear = shut && await B.ev(`!document.querySelector('.s3x-sheet')`);
+        ok(clear, `пара ${name}: листы редактора закрыты (✕), половина «нашего» открыта`);
         const f = await B.shot('pair-' + name);
         ok(up && !!f, `пара ${name}: «Рядом» — старый | наш, кадр снят`);
         await B.ev(`document.querySelector('.s3d-side')?.click(); 1`);
+      }
+    }
+    if (want('starts')) {
+      // R2 круг 3: «старый | наш» — первый кадр после «▶ Играть» (листы закрыты): урок и два шаблона — на нашем движке (R1),
+      // затем тот же мир на старом (R0: галочка «наш движок» в окне ярлыка снята), затем галочка возвращена
+      // окно ярлыка открывается не сразу: ждём галочку, щёлкаем, закрываем (как в проверке проверяющего)
+      const engOpt = (on) => `(async () => { const w = (ms) => new Promise(r => setTimeout(r, ms)); if (!document.querySelector('.s3d-sheet .s3d-opt')) document.querySelector('.s3d-eng').click(); let c = null; for (let k = 0; k < 30 && !(c = document.querySelector('.s3d-sheet .s3d-opt')); k++) await w(100); if (c && c.checked !== ${on}) c.click(); await w(300); const v = c ? c.checked : null; document.querySelector('.s3d-sheet .s3d-x')?.click(); await w(300); return v; })()`;
+      for (const [name, hash] of [['lesson', '#/games/studio3d'], ['obby', '#/games/studio3d/new/obby'], ['grass', '#/games/studio3d/new/grass']]) {
+        if (name === 'lesson') await fresh(B);
+        await open(B, hash, 'старт ' + name);
+        await B.ev(`document.querySelector('.s3x-tut [data-l="close"]')?.click(); 1`);
+        await B.ev(`(async () => { for (let k = 0; k < 20; k++) { document.querySelector('.s3x-sheet [data-x="close"]')?.click(); await new Promise(r => setTimeout(r, 100)); } return 1; })()`);
+        for (const eng of ['r1', 'r0']) {
+          if (eng === 'r0') { await B.ev(engOpt(false)); await sleep(800); }
+          await B.ev(`document.querySelector('.s3-play').click(); 1`);
+          const on = eng === 'r1' ? await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000)
+            : await B.until(`!!window.__s3.ed.playing && !${ST}?.playing`, 30000);
+          await sleep(3000);
+          const f = await B.shot(`start-${name}-${eng}`);
+          ok(on && !!f && await B.ev(`!document.querySelector('.s3x-sheet')`), `старт ${name}: первый кадр на ${eng === 'r1' ? 'нашем' : 'старом'} движке снят, листов нет`);
+          await B.ev(`document.querySelector('.s3-play').click(); 1`);
+          await B.until(`!window.__s3.ed.playing && !${ST}?.playing && document.querySelector('.s3-play').textContent.includes('Играть')`, 15000);
+          await sleep(600);
+        }
+        ok(await B.ev(engOpt(true)) !== false, `старт ${name}: галочка «наш движок» снова включена`);
+        await sleep(600);
       }
     }
     if (want('bar')) {
