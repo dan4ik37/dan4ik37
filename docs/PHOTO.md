@@ -105,6 +105,34 @@ to put the release into our repo (needs owner permission). Exact files (`photocr
 - Next candidates (same rules): MODNet (Apache-2.0, 6.6 MB, people), SlimSAM (Apache-2.0, click-to-select), BiRefNet-lite (MIT,
   115 MB — PC only). Do NOT use: briaai RMBG-1.4/2.0 (CC BY-NC), ISNet-ONNX (AGPL-3.0), `@imgly/background-removal` (AGPL).
 
+## 4a. Photoshop basics (03.12.2026, branch photo-pro)
+
+Owner 03.12: «Фотошоп доработать и вывести отдельно… удобные настройки, перемещение. До обычного фотошопа адобе не дотягивает».
+Findable: menu item «🖼 Фоторедактор» (index.html nav), full-width card on the home «Сегодня» grid (games.js renderToday), hero marquee,
+footer site links; SEO page /tools/photo (already existed, api/_lib/routes/photo.js; feature list updated), sitemap, share image.
+
+Gap list (what exists vs Photoshop essentials, ordered by value for a streamer making thumbnails and memes):
+| Photoshop essential | Before 03.12 | Now |
+|---|---|---|
+| Move / free transform | fabric handles only | snapping to canvas centre/edges and other layers' edges/centres with magenta guides (Alt — off, 🧲 toggle), rotation sticks to 45°, phone: finger on the layer + second finger = scale + rotate that layer (one undo step «Трансформация»), pinch elsewhere = view; align buttons; phone action bar over the canvas top edge; Ctrl+T |
+| Layers panel | ⬆ ⬇, opacity, blend, eye, lock, dup, merge | + drag to reorder by «⠿» (finger/mouse), command `layerOrder {index}`, Ctrl+J/E/[ ]/Shift+N, 1…0 = opacity |
+| Selections | none | rect, ellipse, lasso, magic wand (edge-aware D37PhotoCut.fill on a ≤1024 copy), feather, new/add/subtract, invert, all/none; brush, eraser, fill clipped to it; «В новый слой» (Ctrl+J), «Стереть» (Delete), «Обрезать»; commands `selection*` |
+| Text for thumbnails | font, colour, stroke ≤40, shadow | 7 one-tap styles (Ютуб, Жёлтый, Огонь gradient, Неон glow, Мем, Плашка, Чисто), gradient, glow, plate, arc (text on path); stored in history and .d37photo (`fx`) |
+| Crop presets | aspect only | + exact sizes in one step: YouTube 1280×720, 1920×1080, 1080×1920, 1080×1080 (`crop {outW,outH}`) |
+| Shortcuts | V C B E T H [ ] Ctrl+Z/Y | + M (again = ellipse) L W, Ctrl+T/J/E/A/D/Shift+I/S, Ctrl+[ ], Delete with selection, Esc |
+| Known issues | «🧹 Фон» «Готово» froze ~0.5 s; 🎄 pill over ☰ | apply runs in the worker (spinner; commands/undo/save wait — `cutSettle`); pill hidden in the editor |
+| Not done (next) | | adjustment layers (levels/curves, non-destructive over all layers), layer masks, layer styles for pictures (outline/drop shadow around a cut-out), shapes/arrows, eyedropper, gradient tool, clone/heal, history panel, adjustments limited by a selection (now: Ctrl+J then adjust the copy) |
+
+Flags (photo-cmds.js, one-line rollback each): `PRO_MOVE`, `PRO_TEXT`, `PRO_LAYERS`, `PRO_SEL` (`CUT_BG` as before).
+
+Numbers 03.12 (headless Chrome, phone profile 412×915, CPU ×4, PC busy with other lanes): drag of a layer in a 1920×1080 project with
+5 layers — 116–142 frames/s, canvas render p50 2–4 ms / p95 3.5–10.7 ms, JS heap +0.9 MB over 90 drag steps; «🧹 Фон» «Готово» —
+longest main-thread task 50 ms (before: one 420–525 ms freeze), apply 330 ms in the worker; leak 20 open/close (desktop) — page
+−7.1 MB per cycle, JS heap +0.8 MB total, DOM +29 nodes, canvases 2 → 2, GPU process after the low-memory signal 516 MB (start 562).
+Tests: photo-test 205; photo-e2e smoke 43, ui 7, proj 10, cut 19, move 11, text 8, layers 6, sel 9, leak 6, shot 1, nav.
+Site header: at 1181–1599 px the item is «🖼 Фото». The header already overflowed there before this branch (by 254 px at 1200, 14 px at
+1440); the item adds ~73 px (330 / 90 px). Fits from 1600 px. Fix belongs to the nav owner (move more items into «Ещё», fx.js initNav).
+
 ## 5. Numbers (22.10.2026) and tests
 
 Headless Chrome 155 on the owner's PC (RTX 5060 Ti), phone profile 412×915 DPR 2.6, CPU ×4 unless noted; memory = private bytes of
@@ -122,7 +150,7 @@ all processes of that Chrome **over the home page** (min of 3 after GC), page (r
 | «🪄 Убрать фон» (`ai`, PC) | first use ≈ 9 s including ≈ 8 MB download (U²-Netp + ORT wasm), undo restores pixels |
 | Project and draft (`proj`, phone profile) | save → open gives identical layers, pixels, text, adjustments, blend; undo returns the previous work; leave with edits → draft → «↩ Продолжить» restores all layers; leave and return at once → same editor; broken file → clear error, work intact |
 
-Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
+Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|move|text|layers|sel|nav|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
 `E:\claude-tmp\photo`), `node scripts/photo-test.cjs` (182, no browser: D37Tools, D37Assets with a fake IndexedDB, D37AI,
 D37PhotoCmds incl. the project format and hostile files, D37PhotoCut on a drawn webcam frame, wiring of routes/sitemap/sw/index/games/age). Not done on real devices
 (iPhone/Android) — only emulation.

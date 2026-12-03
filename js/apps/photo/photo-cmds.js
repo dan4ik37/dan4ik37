@@ -185,7 +185,7 @@
   function cleanLayer(l, size){
     if (!l || typeof l !== 'object') throw perr('слой — не объект');
     const name = cleanStr(l.name, 60) || 'Слой';
-    if (l.t === 'text') return { t: 'text', name, locked: !!l.locked, p: cleanProps(l.p, true) };
+    if (l.t === 'text') return { t: 'text', name, locked: !!l.locked, p: cleanProps(l.p, true), fx: cleanFx(l.fx) };
     if (l.t !== 'raster') throw perr('неизвестный вид слоя');
     const cw = +l.cw, ch = +l.ch;
     if (!(Number.isInteger(cw) && Number.isInteger(ch) && cw >= 1 && ch >= 1 && cw <= PROJ_MAX_SIDE && ch <= PROJ_MAX_SIDE)) throw perr('размер слоя');
@@ -232,6 +232,49 @@
 
   // 🧹 «Убрать фон» без ИИ (photo-cut.js: нажатия по фону, кисти «Стереть» / «Вернуть», мягкий край). Откат — false: нет кнопки и команды
   const CUT_BG = true;
+  // ✥ «Двигать» как в Фотошопе (03.12): привязка к центру и краям холста и других слоёв с линиями-подсказками, поворот липнет к 0/45/90°,
+  // на телефоне палец на слое + второй палец — щипком размер и поворот слоя, полоса действий слоя над холстом. Откат — false
+  const PRO_MOVE = true;
+  // 🔤 Надписи для превью и мемов (03.12): готовые стили (толстая обводка, тень, градиент, свечение, плашка), дуга. Откат — false
+  const PRO_TEXT = true;
+  // 🗂️ Слои: перетаскивание в списке за «⠿» (палец и мышь). Откат — false (остаются кнопки ⬆ ⬇)
+  const PRO_LAYERS = true;
+  // ⬚ Выделение (03.12): прямоугольник, овал, лассо, волшебная палочка; растушёвка; добавить / вычесть; выделение ограничивает кисть,
+  // ластик и заливку; «В новый слой», «Стереть», «Обрезать по выделению». Откат — false: нет инструмента и команд selection*
+  const PRO_SEL = true;
+  // ✂️ обрезка с готовым размером: пропорция + сразу размер (превью YouTube 1280×720) одним шагом
+  const CROP_SIZES = [['yt', '16:9', 1280, 720, 'Превью YouTube 1280×720'], ['fhd', '16:9', 1920, 1080, '16:9 Full HD 1920×1080'], ['short', '9:16', 1080, 1920, 'Шортс 1080×1920'], ['sq', '1:1', 1080, 1080, 'Квадрат 1080×1080']];
+  // Стили надписи: обводка — доля размера шрифта (толще на крупном тексте); 'none' — выключить градиент / свечение / плашку
+  const TEXT_PRESETS = {
+    yt:     { ru: 'Ютуб', font: 'Russo One', color: '#ffffff', stroke: '#000000', sw: 0.12, shadow: true, fill2: 'none', glow: 'none', box: 'none' },
+    yellow: { ru: 'Жёлтый', font: 'Montserrat', bold: true, color: '#ffe000', stroke: '#000000', sw: 0.14, shadow: true, fill2: 'none', glow: 'none', box: 'none' },
+    fire:   { ru: '🔥 Огонь', font: 'Russo One', color: '#ffe14a', fill2: '#ff3b00', stroke: '#2a0600', sw: 0.1, shadow: true, glow: 'none', box: 'none' },
+    neon:   { ru: 'Неон', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#ff7be6', sw: 0.03, shadow: false, fill2: 'none', glow: '#ff2bd6', box: 'none' },
+    meme:   { ru: 'Мем', font: 'Oswald', bold: true, color: '#ffffff', stroke: '#000000', sw: 0.08, shadow: false, fill2: 'none', glow: 'none', box: 'none' },
+    plate:  { ru: 'Плашка', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#000000', sw: 0, shadow: false, fill2: 'none', glow: 'none', box: '#ff1e3c' },
+    clean:  { ru: 'Чисто', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#000000', sw: 0, shadow: false, fill2: 'none', glow: 'none', box: 'none', arc: 0 },
+  };
+  // стиль → аргументы команды text / textEdit для шрифта размера size (явные аргументы сильнее стиля)
+  function presetArgs(name, size, a){
+    const P = TEXT_PRESETS[name]; if (!P) return a;
+    const o = { font: P.font, color: P.color, stroke: P.stroke, strokeWidth: Math.min(60, Math.round((size || 64) * P.sw)), shadow: P.shadow, fill2: P.fill2, glow: P.glow, box: P.box };
+    if (P.bold != null) o.bold = P.bold; if (P.arc != null) o.arc = P.arc;
+    const out = Object.assign(o, a); delete out.preset; return out;
+  }
+  // путь дуги для надписи шириной w (градусы: + — аркой ∩, − — чашей ∪) → строка SVG-пути или '' (без дуги)
+  function arcPath(w, deg){
+    const d = clamp(+deg || 0, -340, 340); if (Math.abs(d) < 1 || !(w > 0)) return '';
+    const th = Math.abs(d) * Math.PI / 180, R = w / th, s = R * Math.sin(th / 2), y = R * (1 - Math.cos(th / 2)) * (d > 0 ? 1 : -1);
+    const f = n => Math.round(n * 100) / 100;
+    return `M ${f(-s)} ${f(y)} A ${f(R)} ${f(R)} 0 ${th > Math.PI ? 1 : 0} ${d > 0 ? 1 : 0} ${f(s)} ${f(y)}`;
+  }
+  // чужой проект: эффекты надписи (только известные поля)
+  function cleanFx(fx){
+    const o = { c: '', fill2: '', arc: 0, glow: '', box: '' }; if (!fx || typeof fx !== 'object') return o;
+    for (const k of ['c', 'fill2', 'glow', 'box']) { const c = color(fx[k]); if (c) o[k] = c; }
+    const a = +fx.arc; if (Number.isFinite(a)) o.arc = clamp(Math.round(a), -340, 340);
+    return o;
+  }
   // ═══ Схемы команд «d37 v1» инструмента photo ═══
   const LAYER = { type: ['integer', 'string'], description: 'номер слоя из info или "active" (выбранный)', default: 'active' };
   const COLOR = { type: 'string', pattern: COLOR_RE, description: 'цвет: #rrggbb, rgba(…) или название (red, жёлтый…)' };
@@ -247,13 +290,21 @@
     align: { type: 'string', enum: ['left', 'center', 'right'] }, shadow: { type: 'boolean', description: 'тень под буквами' },
     angle: NUM(-360, 360), name: { type: 'string', maxLength: 60 },
   };
+  if (PRO_TEXT) Object.assign(TEXT_PROPS, {
+    preset: { type: 'string', enum: Object.keys(TEXT_PRESETS), description: 'готовый стиль для превью: yt (белый, толстая чёрная обводка), yellow, fire (градиент), neon (свечение), meme, plate (плашка), clean' },
+    fill2: { type: 'string', pattern: COLOR_RE, description: 'второй цвет — градиент сверху (color) вниз (fill2); none — без градиента' },
+    glow: { type: 'string', pattern: COLOR_RE, description: 'свечение этим цветом; none — без' },
+    box: { type: 'string', pattern: COLOR_RE, description: 'плашка (прямоугольник) этим цветом под надписью; none — без' },
+    arc: NUM(-340, 340, 'дуга в градусах: + аркой ∩, − чашей ∪, 0 — прямо'),
+  });
   const SCHEMAS = {
     info:       { title: 'Что открыто: размер, слои, выбранный слой', args: obj({}) },
     new:        { title: 'Новый пустой документ', undoable: true, args: obj({ w: INT(16, 8192), h: INT(16, 8192), bg: { type: 'string', pattern: COLOR_RE, default: '#ffffff', description: 'фон; transparent — прозрачный' }, name: { type: 'string', maxLength: 60 } }, ['w', 'h']) },
     open:       { title: 'Открыть картинку или проект со слоями из «Моих материалов» вместо текущей работы', undoable: true, args: obj({ asset: { type: 'string', pattern: '^a[a-z0-9]{6,30}$' } }, ['asset']) },
     place:      { title: 'Добавить картинку из «Моих материалов» новым слоем', undoable: true, args: obj({ asset: { type: 'string', pattern: '^a[a-z0-9]{6,30}$' }, x: NUM(-20000, 20000), y: NUM(-20000, 20000), scale: NUM(0.01, 20), name: { type: 'string', maxLength: 60 } }, ['asset']) },
-    crop:       { title: 'Обрезать: рамка x, y, w, h ИЛИ пропорция aspect по центру', undoable: true, args: obj({ x: INT(-20000, 20000), y: INT(-20000, 20000), w: INT(1, 20000), h: INT(1, 20000), aspect: { type: 'string', enum: ASPECTS } }),
-      check: a => (a.aspect ? (a.x != null || a.w != null ? 'или aspect, или x/y/w/h' : '') : (a.w == null || a.h == null ? 'нужна рамка w и h (и x, y) или aspect' : '')) },
+    crop:       { title: 'Обрезать: рамка x, y, w, h ИЛИ пропорция aspect по центру; outW+outH — сразу этот размер (превью YouTube: aspect 16:9, outW 1280, outH 720)', undoable: true, args: obj({ x: INT(-20000, 20000), y: INT(-20000, 20000), w: INT(1, 20000), h: INT(1, 20000), aspect: { type: 'string', enum: ASPECTS },
+        outW: INT(16, 8192, 'итоговая ширина'), outH: INT(16, 8192, 'итоговая высота') }),
+      check: a => (a.aspect ? (a.x != null || a.w != null ? 'или aspect, или x/y/w/h' : '') : (a.w == null || a.h == null ? 'нужна рамка w и h (и x, y) или aspect' : '')) || ((a.outW == null) !== (a.outH == null) ? 'outW и outH — вместе' : '') },
     resize:     { title: 'Размер изображения (пересчитать пиксели); одно из w / h — пропорционально', undoable: true, args: obj({ w: INT(16, 16384), h: INT(16, 16384), scale: NUM(0.02, 8, 'во сколько раз') }),
       check: a => (a.w == null && a.h == null && a.scale == null ? 'нужно w, h или scale' : '') },
     rotate:     { title: 'Повернуть всё изображение на 90/180°', undoable: true, args: obj({ deg: { type: 'integer', enum: [90, -90, 180, 270] } }, ['deg']) },
@@ -271,7 +322,8 @@
     layer:      { title: 'Свойства слоя: имя, видимость, прозрачность, наложение, место, масштаб, поворот', undoable: true,
       args: obj({ layer: LAYER, name: { type: 'string', minLength: 1, maxLength: 60 }, visible: { type: 'boolean' }, locked: { type: 'boolean', description: 'закреплён: рукой не сдвинуть' }, opacity: INT(0, 100, 'непрозрачность, %'),
         blend: { type: 'string', enum: Object.keys(BLENDS) }, x: NUM(-20000, 20000, 'центр по X'), y: NUM(-20000, 20000, 'центр по Y'), scale: NUM(0.01, 20), angle: NUM(-360, 360) }) },
-    layerOrder: { title: 'Переставить слой', undoable: true, args: obj({ layer: LAYER, to: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] } }, ['to']) },
+    layerOrder: { title: 'Переставить слой: to — на шаг или к краю, ИЛИ index — место снизу (0 — самый нижний)', undoable: true, args: obj({ layer: LAYER, to: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, index: INT(0, 199) }),
+      check: a => ((a.to == null) === (a.index == null) ? 'нужно to или index' : '') },
     layerDup:   { title: 'Копия слоя', undoable: true, args: obj({ layer: LAYER }) },
     layerDelete:{ title: 'Удалить слой', undoable: true, args: obj({ layer: LAYER }) },
     layerMerge: { title: 'Объединить слой с нижним', undoable: true, args: obj({ layer: LAYER }) },
@@ -284,6 +336,14 @@
     export:     { title: 'Сохранить картинку: скачать, в «Мои материалы» или в «Студию 3D»', args: obj({
         format: { type: 'string', enum: ['png', 'jpeg', 'webp'], default: 'png' }, quality: INT(1, 100), scale: NUM(0.02, 1, 'размер от исходного'),
         maxSide: INT(16, 16384, 'длинная сторона не больше'), to: { type: 'string', enum: ['assets', 'download', 'studio3d'], default: 'assets' }, name: { type: 'string', maxLength: 60 } }) },
+    selection:  { title: 'Выделить область (кисть, ластик и заливка работают только внутри): rect/ellipse — x, y, w, h; lasso — points; wand — точка x, y и соседние пиксели того же цвета; all / none / invert', args: obj({
+        shape: { type: 'string', enum: ['rect', 'ellipse', 'lasso', 'wand', 'all', 'none', 'invert'] }, x: NUM(-20000, 20000), y: NUM(-20000, 20000), w: NUM(0, 40000), h: NUM(0, 40000),
+        points: { type: 'array', minItems: 3, maxItems: 2000, items: { type: 'array', minItems: 2, maxItems: 2, items: NUM(-20000, 20000) }, description: '[[x, y], …] контур лассо, пиксели документа' },
+        mode: { type: 'string', enum: ['new', 'add', 'subtract'], default: 'new' }, feather: NUM(0, 200, 'растушёвка края, пиксели'), tolerance: INT(1, 100, 'допуск палочки') }, ['shape']),
+      check: a => ((a.shape === 'rect' || a.shape === 'ellipse') && (a.x == null || a.y == null || a.w == null || a.h == null) ? 'нужны x, y, w, h' : a.shape === 'lasso' && !a.points ? 'нужны points' : a.shape === 'wand' && (a.x == null || a.y == null) ? 'нужна точка x, y' : '') },
+    selectionClear: { title: 'Стереть выделенное на слое-картинке (станет прозрачным)', undoable: true, args: obj({ layer: LAYER }) },
+    selectionCopy:  { title: 'Выделенное — копией в новый слой (как Ctrl+J)', undoable: true, args: obj({ layer: LAYER }) },
+    selectionCrop:  { title: 'Обрезать документ по рамке выделения', undoable: true, args: obj({}) },
     undo:       { title: 'Отменить последний шаг', args: obj({}) },
     redo:       { title: 'Вернуть отменённый шаг', args: obj({}) },
   };
@@ -292,8 +352,9 @@
     'Номера слоёв — из команды info (поле layers[].id); "active" — выбранный слой. Картинки для open/place — номера из «Моих материалов» (export … to: "assets" возвращает asset).';
 
   if (!CUT_BG) delete SCHEMAS.cutBg;
+  if (!PRO_SEL) for (const k of ['selection', 'selectionClear', 'selectionCopy', 'selectionCrop']) delete SCHEMAS[k];
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, CUT_BG, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, PRO_LAYERS, PRO_SEL, CROP_SIZES, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

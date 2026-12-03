@@ -8347,6 +8347,56 @@
    "xs": [
     "t.workerUrl"
    ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintPanel",
+   "k": "markup:text",
+   "c": "const",
+   "n": "готовый размер обрезки — числа из PC.CROP_SIZES",
+   "xs": [
+    "out ? ` → станет ${out[2]} × ${out[3]}` : ''"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintCtx",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "номер слоя (число редактора)",
+   "xs": [
+    "L.id"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintCtx",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "привязка вкл/выкл (true/false)",
+   "xs": [
+    "E.snap"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "moveTools",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "привязка вкл/выкл (true/false)",
+   "xs": [
+    "E.snap"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-worker.js",
+   "fn": "cutApply",
+   "k": "sink:importScripts [importScripts]",
+   "c": "const",
+   "n": "адрес photo-cut.js — из адреса потока (константа apps.js), поток получает его только от своей страницы",
+   "xs": [
+    "d.cutUrl"
+   ]
   }
  ]
 }

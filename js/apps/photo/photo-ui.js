@@ -11,9 +11,10 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MB = b => (b / 1048576 < 10 ? (b / 1048576).toFixed(1) : Math.round(b / 1048576)) + ' МБ';
   const TOOLS = [
-    ['move', '✥', 'Двигать', 'V'], ['crop', '✂️', 'Обрезать', 'C'], ['cut', '🧹', 'Фон'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
+    ['move', '✥', 'Двигать', 'V'], ['select', '⬚', 'Выделить', 'M'], ['crop', '✂️', 'Обрезать', 'C'], ['cut', '🧹', 'Фон'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
     ['text', '🔤', 'Текст', 'T'], ['adjust', '🎛️', 'Коррекция'], ['filters', '✨', 'Фильтры'], ['layers', '🗂️', 'Слои'], ['image', '🖼️', 'Размер'],
-  ].filter(t => t[0] !== 'cut' || PC.CUT_BG);   // 🧹 «Убрать фон» без ИИ — флаг CUT_BG (photo-cmds.js)
+  ].filter(t => (t[0] !== 'cut' || PC.CUT_BG) && (t[0] !== 'select' || PC.PRO_SEL));   // 🧹 «Убрать фон» без ИИ — флаг CUT_BG (photo-cmds.js)
+  const SEL_SHAPES = [['rect', '▭', 'Рамка'], ['ellipse', '◯', 'Овал'], ['lasso', '➰', 'Лассо'], ['wand', '🪄', 'Палочка']];
   const CUT_MODES = [['pick', '👆', 'Фон'], ['erase', '🧽', 'Стереть'], ['restore', '🖌️', 'Вернуть']];
   const UNDER = ['#ffffff', '#000000', '#ffe000', '#ff3b5c', '#22b8ff', '#22c55e', '#8a3cf0'];
   const PANEL_TOOLS = new Set(['adjust', 'filters', 'layers', 'image']);
@@ -39,6 +40,7 @@
     <div class="pe-tools" role="toolbar" aria-label="Инструменты">${TOOLS.map(([id, ic, t, k]) => `<button type="button" class="pe-tool" data-tool="${id}" title="${t}${k ? ' (' + k + ')' : ''}" aria-label="${t}"><i>${ic}</i><span>${t}</span></button>`).join('')}</div>
     <div class="pe-stage">
       <div class="pe-stage-in"></div>
+      <div class="pe-ctx" role="toolbar" aria-label="Действия со слоем" hidden></div>
       <button type="button" class="pe-zoom" data-a="fit" title="Вписать в экран (Ctrl+0)">100%</button>
       <div class="pe-start" hidden></div>
       <div class="pe-busy" hidden><i></i><span></span></div>
@@ -80,7 +82,8 @@
       else if (type === 'doc' || type === 'dirty') later('title');
       else if (type === 'zoom') $('.pe-zoom').textContent = Math.round(d * 100) + '%';
       else if (type === 'tool') { pe.dataset.tool = d; paintTools(); if (!PANEL_TOOLS.has(ui.panel)) { ui.panel = d === 'move' && phone ? '' : 'tool'; } later('panel'); }
-      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut') { if (!ui.drag) later('panel'); }
+      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut' || type === 'sel') { if (!ui.drag) later('panel'); }
+      else if (type === 'hotkey' && d === 'save') saveProjectTo('assets');
       else if (type === 'textEdit') { ui.panel = 'tool'; later('panel'); setTimeout(() => { const t = $('.pe-pb textarea'); if (t) { t.focus(); t.select(); } }, 60); }
     }
 
@@ -118,14 +121,14 @@
     function paintPanel(){
       const pb = $('.pe-pb'), ph = $('.pe-ph b');
       pe.classList.toggle('pe-sheet-on', !!ui.panel);
-      paintTools();
+      paintTools(); paintCtx();
       if (!ui.panel) { pb.innerHTML = ''; ph.textContent = ''; return; }
       const p = ui.panel === 'tool' ? E.tool : ui.panel, L = A();
       let h = '', title = '';
       if (p === 'move') {
         title = '✥ Двигать';
         h = (L && L.locked ? `<p class="pe-warn">🔒 «${esc(L.name)}» закреплён. <button type="button" class="pe-mini" data-lock="${L.id}">🔓 Двигать его</button></p>` : '') +
-          `<p class="pe-hint">Нажми на слой и тяни. Уголки — размер, кружок сверху — поворот.${phone ? ' Двумя пальцами — приблизить и сдвинуть.' : ' Колесо — масштаб, пробел + мышь — сдвиг.'}</p>` + layerQuick(L);
+          `<p class="pe-hint">Нажми на слой и тяни. Уголки — размер, кружок сверху — поворот.${phone ? (PC.PRO_MOVE ? ' Палец на слое + второй палец — размер и поворот слоя; два пальца мимо слоя — приблизить вид.' : ' Двумя пальцами — приблизить и сдвинуть.') : ' Колесо — масштаб, пробел + мышь — сдвиг, Alt — без привязки, Shift — поворот без шага.'}</p>` + moveTools(L) + layerQuick(L);
       } else if (p === 'brush' || p === 'eraser') {
         const b = E.brush;
         title = p === 'brush' ? '🖌️ Кисть' : '🧽 Ластик';
@@ -145,29 +148,45 @@
           `<p class="pe-hint">${hint}</p>` +
           `<p class="pe-hint">Подложить под фото:</p><div class="pe-colors" role="group" aria-label="Подложка">${UNDER.map(c => `<button type="button" class="pe-sw" data-under="${c}" style="background:${c}" aria-label="Подложка ${c}"></button>`).join('')}<button type="button" class="pe-mini" data-a="cutUnderPhoto">🖼 Фото…</button></div>` +
           '<p class="pe-hint">Сохранить с прозрачным фоном: «📤 Сохранить» → «Скачать PNG».</p>';
+      } else if (p === 'select') {
+        const ss = E.sel.state(), off = ss.on ? '' : ' disabled';
+        title = '⬚ Выделение';
+        const hint = ss.shape === 'wand' ? 'Нажми на цвет — выделятся соседние пиксели того же цвета (до края предмета).' : ss.shape === 'lasso' ? 'Обведи пальцем, что выделить.' : 'Веди пальцем по фото — рамка выделения.';
+        h = `<div class="pe-cutm" role="group" aria-label="Чем выделять">${SEL_SHAPES.map(([m, ic, t]) => `<button type="button" class="pe-big${ss.shape === m ? ' on' : ''}" data-selshape="${m}" aria-pressed="${ss.shape === m}"><i>${ic}</i><span>${t}</span></button>`).join('')}</div>
+          <div class="pe-chips" role="group" aria-label="Как сложить">${[['new', 'Новое'], ['add', '➕ Добавить'], ['subtract', '➖ Вычесть']].map(([m, t]) => `<button type="button" class="pe-chip${ss.mode === m ? ' on' : ''}" data-selmode="${m}">${t}</button>`).join('')}</div>
+          ${ss.shape === 'wand' ? slider('stol', 'Допуск палочки', 1, 100, ss.tol) : ''}${slider('sfeather', 'Растушёвка края', 0, 100, ss.feather)}
+          <div class="pe-row"><button type="button" class="pe-mini" data-sel="all">Всё</button><button type="button" class="pe-mini" data-sel="invert">Инверсия</button><button type="button" class="pe-mini" data-sel="none"${off}>Снять</button></div>
+          <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="selCopy"${off}>⧉ В новый слой</button><button type="button" class="pe-big" data-a="selClear"${off}>🗑 Стереть</button></div>
+          <div class="pe-row"><button type="button" class="pe-big" data-a="selFill"${off}>🪣 Залить цветом кисти</button><button type="button" class="pe-big" data-a="selCrop"${off}>✂️ Обрезать</button></div>
+          <p class="pe-hint">${hint} ${phone ? 'Два пальца — приблизить.' : 'Shift — добавить, Alt — вычесть, Ctrl+A / Ctrl+D / Ctrl+Shift+I.'}</p>
+          <p class="pe-hint">Пока есть выделение, кисть, ластик и заливка работают только внутри него.</p>`;
       } else if (p === 'crop') {
         const r = E.cropRect();
         title = '✂️ Обрезать';
-        h = `<div class="pe-chips">${[['', 'Свободно'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16 шортс'], ['16:9', '16:9'], ['4:3', '4:3'], ['3:4', '3:4']].map(([a, t]) => `<button type="button" class="pe-chip${E.cropAspect === a ? ' on' : ''}" data-crop="${a}">${t}</button>`).join('')}</div>
-          <p class="pe-hint">${r ? `${r.w} × ${r.h} пикселей` : ''}. Тяни рамку за уголки и середину.</p>
+        const out = ui.cropOut && E.cropAspect === ui.cropOut[1] ? ui.cropOut : null;
+        h = `<div class="pe-chips">${PC.CROP_SIZES.map(([k, a, w, hh, t]) => `<button type="button" class="pe-chip${out && out[0] === k ? ' on' : ''}" data-cropsize="${k}" title="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <div class="pe-chips">${[['', 'Свободно'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16 шортс'], ['16:9', '16:9'], ['4:3', '4:3'], ['3:4', '3:4']].map(([a, t]) => `<button type="button" class="pe-chip${!out && E.cropAspect === a ? ' on' : ''}" data-crop="${a}">${t}</button>`).join('')}</div>
+          <p class="pe-hint">${r ? `${r.w} × ${r.h} пикселей` : ''}${out ? ` → станет ${out[2]} × ${out[3]}` : ''}. Тяни рамку за уголки и середину.</p>
           <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="cropOk">✓ Обрезать</button><button type="button" class="pe-big" data-a="cropNo">✕ Отмена</button></div>`;
       } else if (p === 'text') {
         title = '🔤 Текст';
         if (!L || L.type !== 'text') h = `<p class="pe-hint">Нажми на фото — там появится надпись. Или:</p><div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="textNew">➕ Надпись по центру</button></div>`;
         else {
-          const ob = L.obj;
-          h = `<textarea class="pe-text" maxlength="500" rows="2" aria-label="Текст надписи">${esc(ob.text)}</textarea>
+          const ob = L.obj, fx = L.fx || {}, col = typeof ob.fill === 'string' ? ob.fill : (fx.c || '#ffffff');
+          h = (PC.PRO_TEXT ? `<div class="pe-tps" role="group" aria-label="Готовые стили">${Object.entries(PC.TEXT_PRESETS).map(([k, P]) => `<button type="button" class="pe-tp pe-tp-${k}" data-tp="${k}">${esc(P.ru)}</button>`).join('')}</div>` : '') +
+            `<textarea class="pe-text" maxlength="500" rows="2" aria-label="Текст надписи">${esc(ob.text)}</textarea>
             <label class="pe-sel"><span>Шрифт</span><select data-t="font">${PC.FONT_NAMES.map(f => `<option${f === ob.fontFamily ? ' selected' : ''} style="font-family:'${esc(f)}'">${esc(f)}</option>`).join('')}</select></label>
             ${slider('tsize', 'Размер', 8, Math.max(400, Math.round(E.doc.h / 2)), Math.round(ob.fontSize))}
-            ${colorRow('tcolor', ob.fill)}
+            ${colorRow('tcolor', col)}
             <div class="pe-row pe-toggles">
               <button type="button" class="pe-mini${ob.fontWeight === 'bold' ? ' on' : ''}" data-t="bold"><b>Ж</b></button>
               <button type="button" class="pe-mini${ob.fontStyle === 'italic' ? ' on' : ''}" data-t="italic"><i>К</i></button>
               <button type="button" class="pe-mini${ob.shadow ? ' on' : ''}" data-t="shadow">Тень</button>
               ${['left', 'center', 'right'].map(al => `<button type="button" class="pe-mini${ob.textAlign === al ? ' on' : ''}" data-t="align" data-v="${al}">${al === 'left' ? '⇤' : al === 'center' ? '↔' : '⇥'}</button>`).join('')}
             </div>
-            ${slider('tstroke', 'Обводка', 0, 40, Math.round(ob.strokeWidth || 0))}
+            ${slider('tstroke', 'Обводка', 0, PC.PRO_TEXT ? Math.min(60, Math.max(40, Math.round(ob.fontSize / 3))) : 40, Math.round(ob.strokeWidth || 0))}
             <label class="pe-sel"><span>Цвет обводки</span><input type="color" data-t="stroke" value="${esc(String(ob.stroke || '#000000').slice(0, 7))}"></label>
+            ${PC.PRO_TEXT ? fxRows(fx) : ''}
             <div class="pe-row"><button type="button" class="pe-mini" data-a="textNew">➕ Ещё надпись</button></div>`;
         }
       } else if (p === 'adjust') {
@@ -192,7 +211,7 @@
             <button type="button" class="pe-mini" data-a="textNew" title="Добавить надпись">🔤 Текст</button>
           </div>
           <ul class="pe-layers">${list.map(Lr => `<li class="pe-layer${Lr.id === E.doc.active ? ' on' : ''}" data-id="${Lr.id}">
-            <span class="pe-lthumb" data-thumb="${Lr.id}"></span><span class="pe-lname">${esc(Lr.name)}</span>
+            ${PC.PRO_LAYERS && list.length > 1 ? `<span class="pe-lgrip" data-grip="${Lr.id}" role="button" aria-label="Перетащить слой" title="Тяни — поменять порядок">⠿</span>` : ''}<span class="pe-lthumb" data-thumb="${Lr.id}"></span><span class="pe-lname">${esc(Lr.name)}</span>
             <button type="button" class="pe-eye${Lr.locked ? '' : ' off'}" data-lock="${Lr.id}" aria-label="${Lr.locked ? 'Открепить' : 'Закрепить'} слой" title="${Lr.locked ? 'Закреплён — рукой не сдвинуть' : 'Можно двигать рукой'}">${Lr.locked ? '🔒' : '🔓'}</button>
             <button type="button" class="pe-eye${Lr.obj.visible ? '' : ' off'}" data-eye="${Lr.id}" aria-label="${Lr.obj.visible ? 'Скрыть' : 'Показать'} слой">${Lr.obj.visible ? '👁' : '◌'}</button></li>`).join('')}</ul>` +
           (L ? layerQuick(L) + `<div class="pe-lrow">
@@ -216,6 +235,32 @@
       pb.innerHTML = h;
       for (const s of pb.querySelectorAll('[data-thumb]')) { const Lr = E.layerById(+s.dataset.thumb); if (Lr) s.appendChild(E.layerThumb(Lr, 40)); }
     }
+    // ✥ Телефон, «Двигать»: полоса действий выбранного слоя над холстом (у верхнего края — не над серединой фото)
+    const ALIGN = [['hcenter', '⇹', 'По центру'], ['vcenter', '⇳', 'По середине'], ['left', '⇤', 'К левому краю'], ['right', '⇥', 'К правому краю'], ['top', '⤒', 'К верху'], ['bottom', '⤓', 'К низу']];
+    function paintCtx(){
+      const bar = $('.pe-ctx'); if (!bar) return;
+      const L = A(), show = PC.PRO_MOVE && phone && !ui.panel && E.tool === 'move' && !!L && !ui.startShown;
+      if (!show) { if (!bar.hidden) { bar.hidden = true; bar.innerHTML = ''; } return; }
+      bar.innerHTML = (L.locked ? `<button type="button" class="pe-mini" data-lock="${L.id}">🔒 Открепить</button>` :
+        `<button type="button" class="pe-mini${E.snap ? ' on' : ''}" data-a="snap" aria-pressed="${E.snap}" title="Привязка к центру и краям">🧲</button>` +
+        `<button type="button" class="pe-mini" data-align="hcenter" title="По центру">⇹</button><button type="button" class="pe-mini" data-align="vcenter" title="По середине">⇳</button>` +
+        '<button type="button" class="pe-mini" data-a="lFlipH" title="Отразить">⇋</button><button type="button" class="pe-mini" data-a="lDup" title="Копия">⧉</button>' +
+        '<button type="button" class="pe-mini" data-a="lUp" title="Выше">⬆</button><button type="button" class="pe-mini" data-a="lDown" title="Ниже">⬇</button>' +
+        '<button type="button" class="pe-mini pe-danger" data-a="lDel" title="Удалить слой" aria-label="Удалить слой">🗑</button>') +
+        '<button type="button" class="pe-mini" data-tool="layers" title="Слои: прозрачность, наложение">🗂️</button>';
+      bar.hidden = false;
+    }
+    function moveTools(L){
+      if (!PC.PRO_MOVE || !L) return '';
+      return `<div class="pe-row pe-align" role="group" aria-label="Выровнять">${ALIGN.map(([k, ic, t]) => `<button type="button" class="pe-mini" data-align="${k}" title="${t}" aria-label="${t}">${ic}</button>`).join('')}</div>
+        <div class="pe-row"><button type="button" class="pe-mini${E.snap ? ' on' : ''}" data-a="snap" aria-pressed="${E.snap}">🧲 Привязка к краям и центру</button></div>`;
+    }
+    // 🔤 эффекты надписи: градиент, свечение, плашка (вкл/выкл + свой цвет), дуга
+    const FX = [['fill2', '🌈 Градиент', '#ff3b00'], ['glow', '✨ Свечение', '#ff2bd6'], ['box', '▭ Плашка', '#ff1e3c']];
+    function fxRows(fx){
+      return `<p class="pe-hint">Эффекты:</p>${FX.map(([k, t, d]) => `<div class="pe-fx"><button type="button" class="pe-mini${fx[k] ? ' on' : ''}" data-fx="${k}" data-def="${d}" aria-pressed="${!!fx[k]}">${t}</button><input type="color" data-fxc="${k}" value="${esc(String(fx[k] || d).slice(0, 7))}" aria-label="${t}: цвет"></div>`).join('')}` +
+        slider('tarc', 'Дуга (− чашей, + аркой)', -180, 180, Math.round(fx.arc || 0), 5);
+    }
     function colorRow(k, cur){
       return `<div class="pe-colors" role="group" aria-label="Цвет">${SWATCHES.map(c => `<button type="button" class="pe-sw${String(cur).toLowerCase() === c ? ' on' : ''}" data-c="${k}" data-v="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<input type="color" data-c="${k}" value="${esc(String(cur || '#000000').slice(0, 7))}" aria-label="Свой цвет"></div>`;
     }
@@ -232,7 +277,7 @@
       const t = e.target, k = t.dataset.k, L = A();
       if (!k) {
         if (t.dataset.c && t.type === 'color') previewColor(t.dataset.c, t.value);
-        if (t.classList.contains('pe-text') && L && L.type === 'text') { if (!ui.drag) ui.drag = { k: 'text', L, v0: L.obj.text }; L.obj.set('text', t.value || ' '); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); E.cv.requestRenderAll(); }
+        if (t.classList.contains('pe-text') && L && L.type === 'text') { if (!ui.drag) ui.drag = { k: 'text', L, v0: L.obj.text }; L.obj.set('text', t.value || ' '); L.obj.initDimensions && L.obj.initDimensions(); E.applyFx(L); L.obj.setCoords(); E.cv.requestRenderAll(); }
         return;
       }
       const v = +t.value;
@@ -243,10 +288,13 @@
       if (k === 'ctol') { E.cut.tol(v); return; }   // «Фон»: допуск последнего нажатия — сразу на экране (шаг тот же)
       if (k === 'cedge') { E.cut.edge(v); return; }
       if (k === 'csize') { E.cut.size(v); return; }
+      if (k === 'stol') { E.sel.opts({ tol: v }); return; }
+      if (k === 'sfeather') { E.sel.opts({ feather: v }); return; }
       if (!L) return;
       if (k.startsWith('adj:')) { const R = (ui.drag && ui.drag.L) || RT(); if (!R) return; if (!ui.drag) ui.drag = { k, L: R, v0: Object.assign({}, R.adj) }; R.adj[k.slice(4)] = v; E.previewFilters(R); }
       else if (k === 'lop') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.opacity }; L.obj.set('opacity', v / 100); L.obj.dirty = true; E.cv.requestRenderAll(); }
-      else if (k === 'tsize' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.fontSize }; L.obj.set('fontSize', v); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); E.cv.requestRenderAll(); }
+      else if (k === 'tsize' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.fontSize }; L.obj.set('fontSize', v); L.obj.initDimensions && L.obj.initDimensions(); E.applyFx(L); L.obj.setCoords(); E.cv.requestRenderAll(); }
+      else if (k === 'tarc' && L.type === 'text' && L.fx) { if (!ui.drag) ui.drag = { k, L, v0: L.fx.arc || 0 }; L.fx.arc = v; E.applyFx(L); E.cv.requestRenderAll(); }
       else if (k === 'tstroke' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.strokeWidth }; L.obj.set('strokeWidth', v); E.cv.requestRenderAll(); }
     }
     function onChange(e){
@@ -255,6 +303,7 @@
       if (t.dataset.c && t.type === 'color') { commitColor(t.dataset.c, t.value); return; }
       if (t.dataset.t === 'font') { const L = A(); if (L) run('textEdit', { layer: L.id, font: t.value }); return; }
       if (t.dataset.t === 'stroke') { const L = A(); if (L) run('textEdit', { layer: L.id, stroke: t.value }); return; }
+      if (t.dataset.fxc) { const L = A(); if (L && L.type === 'text') run('textEdit', { layer: L.id, [t.dataset.fxc]: t.value }); return; }
       if (t.dataset.l === 'blend') { const L = A(); if (L) run('layer', { layer: L.id, blend: t.value }); return; }
       if (t.dataset.s) { sizeLinked(t); return; }
       if (!k || !d || d.k !== k) { ui.drag = null; return; }
@@ -264,6 +313,7 @@
       else if (k === 'lop') { L.obj.set('opacity', d.v0); run('layer', { layer: L.id, opacity: v }); }
       else if (k === 'tsize') { L.obj.set('fontSize', d.v0); run('textEdit', { layer: L.id, size: v }); }
       else if (k === 'tstroke') { L.obj.set('strokeWidth', d.v0); run('textEdit', { layer: L.id, strokeWidth: v }); }
+      else if (k === 'tarc') { L.fx.arc = d.v0; E.applyFx(L); run('textEdit', { layer: L.id, arc: v }); }
     }
     function commitText(v){
       const d = ui.drag, L = A(); ui.drag = null;
@@ -300,8 +350,13 @@
       if (b.dataset.eye) { const Lr = E.layerById(+b.dataset.eye); if (Lr) run('layer', { layer: Lr.id, visible: !Lr.obj.visible }); return; }
       if (b.dataset.lock) { const Lr = E.layerById(+b.dataset.lock); if (Lr) run('layer', { layer: Lr.id, locked: !Lr.locked }); return; }
       if (b.dataset.id && !b.dataset.a) { run('select', { layer: +b.dataset.id }); return; }
-      if (b.dataset.crop !== undefined) { E.setCropAspect(b.dataset.crop); later('panel'); return; }
+      if (b.dataset.crop !== undefined) { ui.cropOut = null; E.setCropAspect(b.dataset.crop); later('panel'); return; }
+      if (b.dataset.cropsize) { const c = PC.CROP_SIZES.find(x => x[0] === b.dataset.cropsize); if (c) { ui.cropOut = c; if (E.tool !== 'crop') E.setTool('crop'); E.setCropAspect(c[1]); later('panel'); } return; }
       if (b.dataset.cutm) { E.cut.mode(b.dataset.cutm); return; }
+      if (b.dataset.selshape) { E.sel.opts({ shape: b.dataset.selshape }); return; }
+      if (b.dataset.selmode) { E.sel.opts({ mode: b.dataset.selmode }); return; }
+      if (b.dataset.sel) { run('selection', { shape: b.dataset.sel }); return; }
+      if (b.dataset.align) { if (L) run('layer', E.alignArgs(L, b.dataset.align)); return; }
       if (b.dataset.under) { await cutUnder(b.dataset.under); return; }
       if (b.dataset.preset) { const R = RT(); if (R) run('filter', { layer: R.id, preset: b.dataset.preset }); return; }
       if (b.dataset.rot) { run('rotate', { deg: +b.dataset.rot }); return; }
@@ -310,6 +365,8 @@
       if (b.dataset.scale) { const i = E.info(); $('[data-s="w"]').value = Math.round(i.w * +b.dataset.scale); $('[data-s="h"]').value = Math.round(i.h * +b.dataset.scale); return; }
       if (b.dataset.long) { const i = E.info(), k = +b.dataset.long / Math.max(i.w, i.h); $('[data-s="w"]').value = Math.round(i.w * k); $('[data-s="h"]').value = Math.round(i.h * k); return; }
       if (b.dataset.c && b.dataset.v) { previewColor(b.dataset.c, b.dataset.v); commitColor(b.dataset.c, b.dataset.v); if (b.dataset.c === 'bcolor') later('panel'); return; }
+      if (b.dataset.tp) { if (L && L.type === 'text') run('textEdit', { layer: L.id, preset: b.dataset.tp }); return; }
+      if (b.dataset.fx) { if (L && L.type === 'text' && L.fx) { const k = b.dataset.fx, inp = $(`[data-fxc="${k}"]`); run('textEdit', { layer: L.id, [k]: L.fx[k] ? 'none' : ((inp && inp.value) || b.dataset.def) }); } return; }
       if (b.dataset.t) {
         if (!L || L.type !== 'text') return;
         const t = b.dataset.t, ob = L.obj;
@@ -329,7 +386,7 @@
       else if (a === 'send') openMenu(b, sendMenu());
       else if (a === 'ai') openAI();
       else if (a === 'pclose') { ui.panel = ''; paintPanel(); }
-      else if (a === 'cropOk') { const r = E.cropRect(); if (r) run('crop', r); }
+      else if (a === 'cropOk') { const r = E.cropRect(), out = ui.cropOut && E.cropAspect === ui.cropOut[1] ? ui.cropOut : null; if (r) { run('crop', out ? Object.assign(r, { outW: out[2], outH: out[3] }) : r).then(x => { if (x.ok && out) toast(`✂️ Готово: ${out[2]}×${out[3]}`, 'ok'); }); } ui.cropOut = null; }
       else if (a === 'cropNo') E.setTool('move');
       else if (a === 'textNew') { const r = await run('text', { text: 'Текст' }); if (r.ok) { ui.panel = 'tool'; E.setTool('text'); E.emit('textEdit', r.result.layer); } }
       else if (a === 'layerNew') run('layerNew', {});
@@ -360,6 +417,11 @@
       else if (a === 'flatten') run('flatten', {});
       else if (a === 'lDel') { if (L) run('layerDelete', { layer: L.id }); }
       else if (a === 'lFlipH' || a === 'lFlipV') { if (L) run('flip', { axis: a === 'lFlipH' ? 'h' : 'v', layer: L.id }); }
+      else if (a === 'selCopy') { const R = RT(); const T = L && L.type === 'raster' ? L : R; if (T) run('selectionCopy', { layer: T.id }, '⧉ Выделенное — новым слоем'); }
+      else if (a === 'selClear') { const T = L && L.type === 'raster' ? L : RT(); if (T) run('selectionClear', { layer: T.id }); }
+      else if (a === 'selFill') { const T = L && L.type === 'raster' ? L : RT(); if (T) run('fill', { layer: T.id, color: E.brush.color }); }
+      else if (a === 'selCrop') run('selectionCrop', {});
+      else if (a === 'snap') { E.snap = !E.snap; toast(E.snap ? '🧲 Привязка включена' : 'Привязка выключена', 'info'); paintPanel(); }
       else if (a === 'ratio') { ui.ratio = !ui.ratio; b.classList.toggle('on', ui.ratio); }
       else if (a === 'resize') { const w = +$('[data-s="w"]').value, h = +$('[data-s="h"]').value; if (w >= 16 && h >= 16) run('resize', ui.ratio ? { w } : { w, h }); }
       else if (a === 'open') { ui.fileMode = 'open'; fileIn.click(); }
@@ -441,9 +503,9 @@
         <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="open">📂 Открыть фото</button><button type="button" class="pe-big" data-a="assets">📁 Мои материалы</button></div>
         <div class="pe-chips">${NEW_PRESETS.map(([t, w, h, d]) => `<button type="button" class="pe-chip" data-new="${w}x${h}">${esc(d)} <small>${t}</small></button>`).join('')}</div>
         <button type="button" class="pe-link" data-a="startClose">Рисовать на белом холсте →</button></div>`;
-      s.hidden = false;
+      s.hidden = false; paintCtx();
     }
-    function hideStart(){ const s = $('.pe-start'); if (s && !s.hidden) { s.hidden = true; s.innerHTML = ''; } ui.startShown = false; }
+    function hideStart(){ const s = $('.pe-start'); if (s && !s.hidden) { s.hidden = true; s.innerHTML = ''; } ui.startShown = false; paintCtx(); }
 
     // ═══ Меню ═══
     function openMenu(btn, items){
@@ -468,7 +530,7 @@
         { id: 'assets', icon: '📁', t: 'Мои материалы', sub: 'всё, что сохранено на сайте в этом браузере', run: () => openAssets('open') },
         { id: 'new', icon: '⬜', t: 'Новый холст', run: () => { ui.panel = 'image'; paintPanel(); } },
         { sep: true },
-        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · Ctrl+Z / Ctrl+Y · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг', 'info') },
+        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · 1…0 прозрачность слоя · M выделить (ещё раз — овал) · L лассо · W палочка · Ctrl+A / Ctrl+D / Ctrl+Shift+I · Delete — стереть выделенное · Ctrl+Z / Ctrl+Y · Ctrl+T рамка · Ctrl+J копия · Ctrl+E объединить · Ctrl+[ ] порядок · Ctrl+Shift+N слой · Ctrl+S проект · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг · Alt — без привязки', 'info') },
         { id: 'about', icon: 'ℹ️', t: 'О редакторе', sub: 'основа — fabric.js 7.4.0 (MIT)', run: () => toast('Фоторедактор сайта Денчика: свой код + fabric.js 7.4.0 (MIT, fabricjs.com). Фото обрабатываются только в твоём браузере.', 'info') },
       ];
     }
@@ -562,6 +624,38 @@
     }
     setTimeout(adCheck, 1200);
 
+    // ═══ 🗂️ Слои: тянуть за «⠿» вверх/вниз — порядок (палец и мышь; список сверху вниз = слои сверху вниз) ═══
+    let ld = null;
+    function onGripDown(e){
+      const g = e.target.closest && e.target.closest('.pe-lgrip'); if (!g || !host.contains(g) || ld) return;
+      const li = g.closest('.pe-layer'), ul = li && li.parentNode; if (!ul) return;
+      e.preventDefault(); e.stopPropagation();
+      const items = [...ul.children], rects = items.map(x => x.getBoundingClientRect());
+      ld = { id: +g.dataset.grip, li, items, mids: rects.map(r => r.top + r.height / 2), from: items.indexOf(li), to: items.indexOf(li), y0: e.clientY, h: rects[0].height + 4, pid: e.pointerId };
+      try { g.setPointerCapture(e.pointerId); } catch (er) {}
+      li.classList.add('pe-ldrag'); ui.drag = { k: 'layerDrag' };
+    }
+    function onGripMove(e){
+      if (!ld || e.pointerId !== ld.pid) return;
+      e.preventDefault();
+      const dy = e.clientY - ld.y0, y = ld.mids[ld.from] + dy;
+      let to = 0; for (let i = 0; i < ld.mids.length; i++) if (y > ld.mids[i]) to = i; if (y < ld.mids[0]) to = 0;
+      ld.to = to;
+      ld.li.style.transform = `translateY(${dy}px)`;
+      for (let i = 0; i < ld.items.length; i++) { if (i === ld.from) continue; const s = ld.from < to && i > ld.from && i <= to ? -ld.h : ld.from > to && i < ld.from && i >= to ? ld.h : 0; ld.items[i].style.transform = s ? `translateY(${s}px)` : ''; }
+    }
+    function onGripUp(e){
+      if (!ld || e.pointerId !== ld.pid) return;
+      const d = ld; ld = null; ui.drag = null;
+      for (const x of d.items) x.style.transform = '';
+      d.li.classList.remove('pe-ldrag');
+      if (d.to !== d.from) run('layerOrder', { layer: d.id, index: d.items.length - 1 - d.to });
+      else later('panel');
+    }
+    host.addEventListener('pointerdown', onGripDown, true);
+    host.addEventListener('pointermove', onGripMove);
+    host.addEventListener('pointerup', onGripUp); host.addEventListener('pointercancel', onGripUp);
+
     // ── события ──
     host.addEventListener('click', onClick);
     host.addEventListener('input', onInput);
@@ -587,6 +681,7 @@
       root.removeEventListener('paste', onPaste);
       root.removeEventListener('beforeunload', onBeforeUnload);
       host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.removeEventListener('change', onChange);
+      host.removeEventListener('pointerdown', onGripDown, true); host.removeEventListener('pointermove', onGripMove); host.removeEventListener('pointerup', onGripUp); host.removeEventListener('pointercancel', onGripUp);
       if (paintT) cancelAnimationFrame(paintT);
       try { E.dispose(); } catch (e) { console.warn(e); }
       document.body.classList.remove('pe-on');

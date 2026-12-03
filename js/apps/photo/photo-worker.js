@@ -95,6 +95,20 @@ const jobs = {
     const bm = c.transferToImageBitmap();
     return { out: { bitmap: bm, names: [S.inputNames[0], S.outputNames[0]] }, transfer: [bm] };
   },
+  // «🧹 Фон» → полный размер: { bitmap (исходник слоя), sw, sh, lab, seeds (сеанс на копии), ops, edge, cutUrl } → { bitmap, removed }.
+  // Тот же D37PhotoCut.applyFull, что и в странице (photo-cut.js грузится сюда один раз) — страница не замирает на полсекунды
+  async cutApply(d){
+    if (!self.D37PhotoCut) importScripts(d.cutUrl);
+    const P = self.D37PhotoCut, W = d.bitmap.width, H = d.bitmap.height;
+    const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(d.bitmap, 0, 0); d.bitmap.close();
+    const img = g.getImageData(0, 0, W, H), n = d.sw * d.sh;
+    const removed = P.applyFull({ w: d.sw, h: d.sh, n, lab: d.lab, seeds: d.seeds, fg: new Uint8Array(n), tmp: new Uint8Array(n) }, img.data, W, H, d.ops, d.edge);
+    g.putImageData(img, 0, 0);
+    const out = c.transferToImageBitmap();
+    c.width = c.height = 1;
+    return { out: { bitmap: out, removed }, transfer: [out] };
+  },
   // { bitmap (уже маленький, ≤ 512) } → гистограмма яркости и средние цвета середины — для автоулучшения
   async stats(d){
     const w = d.bitmap.width, h = d.bitmap.height;

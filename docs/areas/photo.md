@@ -19,6 +19,11 @@
 - 03.12: «🧹 Фон» — remove background without AI/downloads (tool `cut`; js/apps/photo/photo-cut.js + session `cut*` in photo-core.js;
   command `cutBg`; rollback `CUT_BG = false` in photo-cmds.js). Tap = edge-aware fill on a ≤1024 px copy, brushes «Стереть»/«Вернуть»,
   soft-edge slider, «Готово» = full-res apply as one undo step; reopening resumes the taps. Design and numbers: docs/PHOTO.md §4–5.
+- 03.12 (branch photo-pro): Photoshop basics — move with snapping/guides and two-finger layer transform, selections (rect/ellipse/
+  lasso/wand, feather; clip brush/fill), text styles for thumbnails (gradient, glow, plate, arc), layer drag-reorder, crop to exact
+  sizes (YouTube 1280×720), PS shortcuts; «🧹 Фон» apply in the worker. Flags PRO_MOVE / PRO_TEXT / PRO_LAYERS / PRO_SEL in
+  photo-cmds.js. Findable: nav item, home card, marquee, footer. Gap list and numbers: docs/PHOTO.md §4a. Tests: e2e modes move,
+  text, layers, sel.
 - Реклама: только loading при загрузке редактора и столбик rail справа на ПК ≥ 1400 px, не поверх холста. 0+.
 - Тесты: node scripts/photo-test.cjs (182), node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|load|big|idle|leak|soak|shot (Chrome, профиль
   телефона; ui — настоящими касаниями: кисть, щипок, надпись, обрезка 9:16, слои, «↶»; proj — проект и черновик).

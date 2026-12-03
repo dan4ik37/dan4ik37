@@ -297,6 +297,7 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9000;b
 body.low .chat-badge.show{animation:none}
 .nav-links a:hover{color:var(--text)}
 .nav-links a.active-route{color:var(--accent)}
+@media(min-width:1181px) and (max-width:1599px){.nav-links .nav-long{display:none}}   /* узкий ПК: короче — «🖼 Фото» */
 .nav-donate{padding:.42rem 1.1rem;border-radius:50px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff!important;font-size:.7rem!important;transition:transform .2s,opacity .2s}
 .nav-donate:hover{transform:scale(1.06);opacity:.9}
 .hamburger{display:none;flex-direction:column;gap:5px;background:none;border:none;cursor:pointer;padding:4px}
@@ -1238,6 +1239,7 @@ body.low .donation-alert-icon{animation:none}
     <a href="/play/world" data-route="world">🌍 Мир</a>
     <a href="/forum" data-route="forum">Форум</a>
     <a href="/ideas" data-route="ideas">💡 Идеи</a>
+    <a href="/photo" data-route="photo" title="Бесплатный фоторедактор в браузере: превью, мемы, надписи, слои">🖼 Фото<span class="nav-long">редактор</span></a>
     <a href="/profile" data-route="profile">Профиль<span class="chat-badge dm-unread-badge" style="display:none"></span></a>
     <!-- Ниже — уезжают в «Ещё ▾» (fx.js → initNav) -->
     <a href="/lfg" data-route="lfg">🤝 Тиммейты</a>
@@ -1455,6 +1457,7 @@ body.low .donation-alert-icon{animation:none}
         <a class="mq-item" href="/lfg">Тиммейты</a><i class="mq-sep"></i>
         <a class="mq-item" href="/soundboard">Саундборд</a><i class="mq-sep"></i>
         <a class="mq-item" href="/play">Мини-игры</a><i class="mq-sep"></i>
+        <a class="mq-item" href="/photo">Фоторедактор</a><i class="mq-sep"></i>
         <a class="mq-item" href="/poll">Опросы</a><i class="mq-sep"></i>
         <a class="mq-item" href="/donate">Зал славы</a><i class="mq-sep"></i>
       </div>
@@ -2529,7 +2532,7 @@ body.low .donation-alert-icon{animation:none}
   <!-- Ссылки на разделы сайта: удобно внизу страницы и помогают поисковикам обходить сайт -->
   <nav class="footer-links footer-site" aria-label="Разделы сайта">
     <a href="/">Видео</a><a href="/shorts">Shorts</a><a href="/chat">Чат</a><a href="/forum">Форум</a>
-    <a href="/ideas" data-route="ideas">Идеи</a><a href="/lfg">Тиммейты</a><a href="/donate">Топ донатеров</a><a href="/about">Обо мне</a>
+    <a href="/ideas" data-route="ideas">Идеи</a><a href="/photo">Фоторедактор</a><a href="/lfg">Тиммейты</a><a href="/donate">Топ донатеров</a><a href="/about">Обо мне</a>
   </nav>
   <!-- Возрастная метка сайта (js/core/age.js SITE_AGE, api/_lib/page.js AGE_MARK): игры, ролики и разделы — своими метками -->
   <div class="footer-age"><span class="age-mark" title="Сайт для 12+: игры, видео и разделы помечены своей меткой (0+…18+)">12+</span> Игры, видео и разделы помечены своей меткой — от 0+ до 18+</div>
