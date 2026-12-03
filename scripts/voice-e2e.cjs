@@ -125,7 +125,8 @@ const READY = `typeof sbClient !== 'undefined' && !!window.D37Route && !!window.
 const XSS = '<img src=x onerror="window.__xss=1">';
 // fake login (uid null — guest) + voice RPCs to the local fake server; reads of other data — real (read only); any other write — refused here
 const STUB = (fake, uid, nick) => `(async () => {
-  await D37Phone.need('ds'); await D37Phone.need('calls');
+  // modules one after another, with a retry (four Chrome pages on one local server under a busy PC: a script load can drop once)
+  for (const m of ['ds', 'calls']) for (let i = 0; ; i++) { try { await D37Phone.need(m); break; } catch (e) { if (i >= 4) throw e; await new Promise(r => setTimeout(r, 700)); } }
   const real = window.__realRpc = window.__realRpc || D37Phone.rpc, F = ${JSON.stringify(fake + '/rpc/')};
   const FAKE = /^(cv_pass|cv_check|cv_ping|cv_ping2|cv_leave|cv_who|site_voice_list|cam_me)$/;
   const READ = /^(cm_list_public|cm_server_get|cm_layout|cm_events|cm_catalog|ds2_info|ds3_info|dsm_info|cf_server_get|ds_people_meta|cm_notif_get|chat_info|nick17_info)$/;
@@ -156,9 +157,14 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
   const A = await chrome({ phone: false, theme: 'dark' }), B = await chrome({ phone: true, theme: 'light' }), C = await chrome({ phone: false, theme: 'light' }), G = await chrome({ phone: true, theme: 'dark' });
   const all = [A, B, C, G];
   try {
-    await Promise.all(all.map(x => x.send('Page.navigate', { url: site.base + '/' })));
-    ok((await Promise.all(all.map(x => x.until(READY, 90000)))).every(Boolean), 'four Chrome pages loaded the site');
-    await A.ev(STUB(fake.url, UA, NA)); await B.ev(STUB(fake.url, UB, NB)); await C.ev(STUB(fake.url, UC, NC)); await G.ev(STUB(fake.url, null, ''));
+    // pages one after another (not all at once): each loads ~80 files from the one local server
+    let loaded = 0;
+    for (const [X, uid, nick] of [[A, UA, NA], [B, UB, NB], [C, UC, NC], [G, null, '']]) {
+      await X.send('Page.navigate', { url: site.base + '/' });
+      if (await X.until(READY, 90000)) loaded++;
+      await X.ev(STUB(fake.url, uid, nick));
+    }
+    ok(loaded === 4, 'four Chrome pages loaded the site');
     await Promise.all([C, G].map(x => x.ev(`location.hash = '#/chat/general', 1`)));
     // ═══ (1) A and B join «Общий» with the real button ═══
     for (const X of [A, B]) {
@@ -219,7 +225,7 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
         await A.drag(p1.x + 14, p1.y + p1.h / 2, A.W + 300, -200, false); await sleep(300);
         const p2 = await pillBox(A);
         ok(p2 && p2.x >= 0 && p2.y >= 0 && p2.x + p2.w <= A.W && p2.y + p2.h <= A.H, 'A: the bar stays on screen', p2);
-        await A.ev(`location.reload(), 1`); await A.until(READY, 90000); await A.ev(STUB(fake.url, UA, NA));
+        await A.ev(`location.reload(), 1`); await sleep(1500); await A.until(READY, 90000); await A.ev(STUB(fake.url, UA, NA));
         // after a reload the voice is gone (new page) — rejoin and check the bar comes back where it was
         await A.ev(`location.hash = '#/chat/voice', 1`); await A.until(`!!document.querySelector('.vc [data-v="join"]')`, 30000);
         await A.ev(`document.querySelector('.vc [data-v="join"]').click(), 1`); await A.until(`D37Calls.voiceInfo()?.channel === 0`, 20000);
