@@ -62,6 +62,17 @@
         const bitmap = await createImageBitmap(c); c.width = c.height = 0;
         return { bitmap };
       },
+      // «🧹 Фон» → полный размер в странице (нет потока): кадр со значком «Убираю фон…» успевает показаться
+      async cutApply(d){
+        await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+        const P = root.D37PhotoCut, W = d.bitmap.width, H = d.bitmap.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(d.bitmap, 0, 0); d.bitmap.close();
+        const img = g.getImageData(0, 0, W, H), n = d.sw * d.sh;
+        const removed = P.applyFull({ w: d.sw, h: d.sh, n, lab: d.lab, seeds: d.seeds, fg: new Uint8Array(n), tmp: new Uint8Array(n) }, img.data, W, H, d.ops, d.edge);
+        g.putImageData(img, 0, 0);
+        const bitmap = await createImageBitmap(c); c.width = c.height = 0;
+        return { bitmap, removed };
+      },
       async stats(d){
         const c = document.createElement('canvas'); c.width = d.bitmap.width; c.height = d.bitmap.height;
         const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(d.bitmap, 0, 0); d.bitmap.close();
@@ -74,6 +85,7 @@
       get threaded(){ return can && !broken; },
       run(job, data, transfer){
         if (job === 'filter') data.fabricUrl = fabricUrl;
+        if (job === 'cutApply' && !data.cutUrl) return local[job](data);
         if (!spawnW() || (job === 'filter' && !fabricUrl)) return local[job](data);
         return new Promise((res, rej) => {
           const id = ++seq; wait.set(id, { res, rej });
@@ -97,6 +109,8 @@
     const PREV = Math.min(maxTexture(), phone ? 1536 : 4096);
     try { F.config.configure({ textureSize: PREV }); } catch (e) {}
     const W = makeWorker(opts.workerUrl, opts.fabricUrl);
+    // photo-cut.js для потока («🧹 Фон» → полный размер не в странице): адрес — полный (importScripts считает от адреса потока)
+    const CUT_URL = (() => { try { return opts.workerUrl ? new URL(String(opts.workerUrl).replace('photo-worker.js', 'photo-cut.js'), location.href).href : ''; } catch (e) { return ''; } })();
     const subs = new Set(opts.onEvent ? [opts.onEvent] : []);
     const emit = (type, d) => subs.forEach(f => { try { f(type, d); } catch (e) { console.error(e); } });
     const toast = (msg, kind) => emit('toast', { msg, kind: kind || 'info' });
@@ -1030,6 +1044,7 @@
       if (!L || L.type !== 'raster') throw userErr('Фон убирается у слоя-картинки — выбери фото');
       if (!L.obj.visible) throw userErr('Слой скрыт — включи его, чтобы убрать фон');
       if (cut && cut.L === L) return cut;
+      if (cutJob) throw userErr('Секунду — применяю прошлый «Фон»');
       if (cut) cutCommit();
       const t0 = performance.now();
       const again = !!(L.cut && L.cut.out === L.canvas && L.cut.rev === L.pxRev && L.cut.src && L.cut.src.width);
@@ -1134,11 +1149,13 @@
     function cutSize(v){ cutOpts.size = clamp(Math.round(v), 2, 2000); cv.requestRenderAll(); }
     function cutState(){ return { on: !!cut, layer: cut ? cut.L.id : null, mode: cutOpts.mode, tol: cutOpts.tol, edge: cutOpts.edge, size: cutOpts.size, steps: cut ? cut.ops.length : 0, ms: Object.assign({}, cutMs) }; }
     // закрыть сеанс без изменений: на экране снова сам слой
-    function cutEnd(){
+    // keep — копия сеанса остаётся на экране (пока полный размер считается в потоке), её холст отпустит cutCommit
+    function cutEnd(keep){
       const c = cut; if (!c) return;
       cut = null; cutPress = null;
       if (cutT) { cancelAnimationFrame(cutT); cutT = 0; }
       const L = c.L, o = L.obj;
+      if (keep) { c.S = null; c.img = null; emit('history', histState()); emit('cut', null); return; }
       if (!L.dead && L.canvas) {
         if (hasAdj(L)) applyFilters(L, true); else { o._element = L.canvas; o._filterScalingX = o._filterScalingY = 1; }
         o.dirty = true;
@@ -1155,50 +1172,65 @@
       o.dirty = true; cv.requestRenderAll();
     }
     const zeroC = c => { if (c) c.width = c.height = 0; };
-    // «Готово»: полный размер (края — по настоящим пикселям), один шаг истории; исходник — для правки и «↶»
+    // «Готово»: полный размер (края — по настоящим пикселям) — в потоке, страница не замирает (нет потока — в странице, но сначала
+    // кадр со значком «Убираю фон…»); один шаг истории; исходник — для правки и «↶». Пока считается, на экране — копия сеанса,
+    // холст закрыт значком (рисовать по старым пикселям нельзя), команды и «↶» ждут (cutSettle). → Promise
+    let cutJob = null;
     function cutCommit(){
-      const c = cut; if (!c) return null;
+      const c = cut; if (!c) return cutJob || Promise.resolve(null);
       if (c.stroke) cutStrokeEnd();
-      if (!c.ops.length) { cutEnd(); return null; }
-      const t0 = performance.now(), L = c.L, W = c.W, H = c.H;
-      const out = canvasOf(W, H), g = out.getContext('2d');
-      g.drawImage(c.src, 0, 0);
-      const img = g.getImageData(0, 0, W, H);
-      const removed = PCut.applyFull(c.S, img.data, W, H, c.ops, cutOpts.edge);
-      g.putImageData(img, 0, 0);
-      const before = L.canvas, ops = c.ops.slice(), edge = cutOpts.edge, srcC = c.src, seq = c.seq;
-      cutEnd();
-      swapCanvas(L, out);
-      L.cut = { src: srcC, out, ops, edge, seq, rev: L.pxRev };
-      push({ label: 'Убрать фон', bytes: W * H * 8,
-        undo(){ swapCanvas(L, before); },
-        redo(){ swapCanvas(L, out); if (L.cut && L.cut.out === out) L.cut.rev = L.pxRev; },
-        // шаг ушёл из истории: исходник больше не нужен (и правка «Фона» начнётся с нынешней картинки); отменённый шаг затёрт новым
-        free(kind){
-          if (kind === 'drop') { if (L.cut && L.cut.src === before) L.cut = null; if (before !== L.canvas) zeroC(before); }
-          else { if (L.cut && L.cut.out === out) L.cut = null; if (out !== L.canvas) zeroC(out); }
-        } });
-      afterChange();
-      cutMs.full = Math.round(performance.now() - t0);
-      return { layer: L.id, removed: Math.round(removed * 1000) / 1000, w: W, h: H };
+      if (!c.ops.length) { cutEnd(); return Promise.resolve(null); }
+      const t0 = performance.now(), L = c.L, W = c.W, H = c.H, before = L.canvas, ops = c.ops.slice(), edge = cutOpts.edge, srcC = c.src, seq = c.seq, prev = c.prev;
+      const job = { sw: c.S.w, sh: c.S.h, lab: c.S.lab.slice(), seeds: c.S.seeds.slice(), ops, edge };
+      cutEnd(true);
+      busy(true, 'Убираю фон…');
+      const p = (async () => {
+        let r = null;
+        try {
+          try { const bmp = await createImageBitmap(srcC); r = await W.run('cutApply', Object.assign({ bitmap: bmp, cutUrl: CUT_URL }, job, { lab: job.lab.slice() }), [bmp]); }
+          catch (e) { console.warn('photo: cut worker', e); r = await W.local('cutApply', Object.assign({ bitmap: await createImageBitmap(srcC) }, job)); }
+        } finally { busy(false); if (phone) W.recycle(); }
+        if (disposed || L.dead) { r && r.bitmap && r.bitmap.close && r.bitmap.close(); zeroC(prev); return null; }
+        const out = canvasOf(W, H); out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close && r.bitmap.close();
+        swapCanvas(L, out); zeroC(prev);
+        L.cut = { src: srcC, out, ops, edge, seq, rev: L.pxRev };
+        push({ label: 'Убрать фон', bytes: W * H * 8,
+          undo(){ swapCanvas(L, before); },
+          redo(){ swapCanvas(L, out); if (L.cut && L.cut.out === out) L.cut.rev = L.pxRev; },
+          // шаг ушёл из истории: исходник больше не нужен (и правка «Фона» начнётся с нынешней картинки); отменённый шаг затёрт новым
+          free(kind){
+            if (kind === 'drop') { if (L.cut && L.cut.src === before) L.cut = null; if (before !== L.canvas) zeroC(before); }
+            else { if (L.cut && L.cut.out === out) L.cut = null; if (out !== L.canvas) zeroC(out); }
+          } });
+        afterChange();
+        cutMs.full = Math.round(performance.now() - t0);
+        return { layer: L.id, removed: Math.round((r.removed || 0) * 1000) / 1000, w: W, h: H };
+      })();
+      cutJob = p;
+      const done = () => { if (cutJob === p) cutJob = null; };
+      p.then(done, e => { done(); console.error(e); zeroC(prev); if (!disposed && !L.dead) { const o = L.obj; o._element = L.canvas; o._filterScalingX = o._filterScalingY = 1; o.dirty = true; cv.requestRenderAll(); } toast('Не получилось убрать фон: ' + (e.message || e), 'err'); });
+      return p;
     }
+    // всё, что идёт после «Фона» (команды, «↶», сохранение), сначала дожидается его применения
+    async function cutSettle(){ if (cut) cutCommit(); while (cutJob) { try { await cutJob; } catch (e) {} } }
     // команда cutBg (ИИ, кнопки): нажатия по точкам документа → сразу «Готово»
-    function cutBgCmd(a){
+    async function cutBgCmd(a){
       const L = resolveLayer(a.layer, 'raster');
       if (a.tolerance != null) cutOpts.tol = a.tolerance;
       if (a.edge != null) cutOpts.edge = a.edge;
+      await cutSettle();
       cutBegin(L);
       let n = 0;
       for (const [x, y] of a.points) n += cutTap(x, y, true) ? 1 : 0;
       if (!n) { cutEnd(); throw userErr('В этих точках фон не нашёлся (точки вне фото или уже убрано)'); }
-      const r = cutCommit();
+      const r = await cutCommit();
       if (tool === 'cut') { tool = 'move'; syncTool(); emit('tool', tool); }
       return r;
     }
 
     // ── экспорт ──
     async function exportBlob(a = {}){
-      if (cut) cutCommit();
+      await cutSettle();
       const type = a.format === 'jpeg' ? 'image/jpeg' : a.format === 'webp' ? 'image/webp' : 'image/png';
       let scale = a.scale || 1;
       if (a.maxSide) scale = Math.min(scale, a.maxSide / Math.max(doc.w, doc.h));
@@ -1244,7 +1276,7 @@
       catch (e) { const bmp = await createImageBitmap(c); return (await W.local('encode', { bitmap: bmp, type: 'image/png' })).blob; }
     }
     async function saveProject(label){
-      if (cut) cutCommit();
+      await cutSettle();
       busy(true, label || 'Сохраняю проект…');
       try {
         const layers = [], parts = [];
@@ -1309,6 +1341,7 @@
     const DRAFT_KEY = 'd37_pe_draft';
     const draftId = () => { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; } };
     async function saveDraft(){
+      await cutSettle();
       if (hist.seq <= baseSeq || !doc.layers.length) return null;
       const A = assets(), seq = hist.seq;
       const blob = await saveProject('Сохраняю черновик…');
@@ -1463,6 +1496,7 @@
     for (const [name, sch] of Object.entries(PC.SCHEMAS)) commands[name] = Object.assign({}, sch, { run: serial(async (a, ctx) => {
       if (disposed) throw userErr('Редактор закрыт');
       if (cut && !CUT_FREE.has(name)) cutCommit();   // «Фон» открыт, а пришла другая команда — сначала применить
+      while (cutJob) { try { await cutJob; } catch (e) {} }   // и дождаться, пока применится (в потоке)
       const n0 = hist.seq;
       try { return await RUN[name](a); } finally { if (ctx) ctx.steps = hist.seq - n0; }   // ничего не поменялось — 0 шагов
     }) });
@@ -1555,9 +1589,9 @@
       openBlob: serial(openBlob), placeBlob: serial(placeBlob), exportBlob: serial(exportBlob), toStudio3d, download, histState, get dirty(){ return dirty; }, set dirty(v){ dirty = !!v; },
       // проект и черновик: edited — есть работа после открытия/создания/сохранения; markSaved — сохранили (проектом)
       saveProject: serial(() => saveProject()), openProject: serial(openProject), saveDraft: serial(saveDraft), findDraft, dropDraft,
-      get edited(){ return hist.seq > baseSeq; }, markSaved(){ baseSeq = hist.seq; dirty = false; emit('dirty', false); },
+      get edited(){ return hist.seq > baseSeq || !!cutJob; }, get cutBusy(){ return !!cutJob; }, markSaved(){ baseSeq = hist.seq; dirty = false; emit('dirty', false); },
       pause(on){ paused = !!on; if (paused) { pts.clear(); gest = pan = null; cutPress = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } if (cut) { if (cut.stroke) cutStrokeEnd(); cutCommit(); } } }, get paused(){ return paused; },
-      cut: { state: cutState, begin: () => cutBegin(cutLayer()), mode: cutMode, tol: cutTol, edge: cutEdge, size: cutSize, reset: cutReset, cancel: () => cutEnd(), commit: () => cutCommit() },
+      cut: { state: cutState, begin: () => cutBegin(cutLayer()), mode: cutMode, tol: cutTol, edge: cutEdge, size: cutSize, reset: cutReset, cancel: () => cutEnd(), commit: () => cutCommit(), settle: cutSettle },
       get threaded(){ return W.threaded; }, on(f){ subs.add(f); return () => subs.delete(f); }, emit, toast, dispose, get disposed(){ return disposed; },
       _test: { hist, rasterPixels, renderLayers, strokeBegin, strokeTo, strokeEnd, get cutMs(){ return cutMs; } },
     };

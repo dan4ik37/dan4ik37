@@ -394,8 +394,14 @@ async function cutBg(base){
     ok(ru.steps === ms2.steps && ru.a < 80, '«↶» убрал мазок «Вернуть»', ru);
     await tapEl('[data-cutm="pick"]');
     // «Готово» — полный размер одним шагом
+    // самая долгая задача главного потока, пока применяется (раньше «Готово» замораживал страницу на ~0,5 с без значка)
+    await C.ev(`(() => { window.__lt = []; try { window.__ltObs && window.__ltObs.disconnect(); window.__ltObs = new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lt.push(Math.round(e.duration)); }); window.__ltObs.observe({ type: 'longtask' }); } catch (e) {} return 1; })()`);
     await tapEl('[data-a="cutOk"]');
-    await C.until('D37Photo.E.tool === "move"', 20000);
+    const busyOn = await C.ev('!document.querySelector(".pe-busy").hidden || D37Photo.E.histState().label === "Убрать фон"');
+    await C.until('D37Photo.E.tool === "move" && !D37Photo.E.cutBusy && D37Photo.E.histState().label === "Убрать фон"', 20000);
+    const lt = await J('JSON.stringify(window.__lt || [])'); try { await C.ev('window.__ltObs && window.__ltObs.disconnect(), 1'); } catch (e) {}
+    console.log('cut phone ×4: «Готово» — долгие задачи главного потока', JSON.stringify(lt), 'мс; значок «Убираю фон…»', busyOn);
+    ok(busyOn && Math.max(0, ...lt) < 250, '«Готово»: значок виден, страница не замирает (самая долгая задача < 250 мс)', { lt, busyOn });
     const done = await J(`JSON.stringify({ ms: D37Photo.E.cut.state().ms, label: D37Photo.E.histState().label, on: D37Photo.E.cut.state().on,
       px: (() => { const c = D37Photo.E.layerById(${layer}).canvas, g = c.getContext('2d'), a = (x, y) => g.getImageData(x, y, 1, 1).data[3]; return { w: c.width, tl: a(2, 2), tr: a(1917, 2), bl: a(2, 1077), br: a(1917, 1077), center: a(960, 450), shirt: a(960, 1040) }; })() })`);
     console.log('cut phone ×4: «Готово» в полный размер', done.ms.full, 'мс', JSON.stringify(done.px));
