@@ -54,7 +54,7 @@ const OBJ_TEXTURES = true;
 const BUILD_CHECK = true;
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = 'bbf75286ef';
+export const PAGE_BUILD = '220f4e4468';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -1245,6 +1245,9 @@ export async function start(o) {
       ok() { return !!(st.app && typeof st.app.p2p_start === 'function'); },
       host(game, code, nick, tag) { if (!st.app || st.dead) return false; st.app.p2p_start(String(game), String(code), String(nick || ''), String(tag), ''); return true; },
       join(game, code, nick, tag, hostTag) { if (!st.app || st.dead) return false; st.app.p2p_start(String(game), String(code), String(nick || ''), String(tag), String(hostTag)); return true; },
+    // lane N (N4): host the MAIN WORLD as a host-authority room (this engine runs the room's world; friends join with join())
+    worldOk() { return !!(st.app && typeof st.app.p2p_host_world === 'function'); },
+    hostWorld(game, code, nick, tag) { if (!st.app || st.dead || typeof st.app.p2p_host_world !== 'function') return false; st.app.p2p_host_world(String(game), String(code), String(nick || ''), String(tag)); return true; },
       peerJoined(link, tag) { try { st.app && st.app.p2p_link_up(link >>> 0, String(tag)); } catch (e) { /* gone */ } },
       peerLeft(link) { try { st.app && st.app.p2p_link_down(link >>> 0); } catch (e) { /* gone */ } },
       deliver(link, bytes) { try { st.app && st.app.p2p_deliver(link >>> 0, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)); } catch (e) { /* gone */ } },

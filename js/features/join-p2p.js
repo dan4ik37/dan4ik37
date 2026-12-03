@@ -19,7 +19,7 @@
   if (root.D37JoinP2P) return;
   // localhost: тест комнат на сервере игр (t174-e2e) выключает этот путь сам — d37_join_p2p = '0'
   const ON = () => { try { if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem('d37_join_p2p') === '0') return false; } catch (e) {} try { return typeof JOIN_P2P === 'undefined' ? true : !!JOIN_P2P; } catch (e) { return true; } };
-  const GAMES = { klet2: 1, hole2: 1, umode: 1 };   // umode: любая арена — файл арены раздаёт движок (ep39)
+  const GAMES = { klet2: 1, hole2: 1, umode: 1, world: 1 };   // world — общий мир планеты (lane N4: хозяин-авторитет)   // umode: любая арена — файл арены раздаёт движок (ep39)
   const gameOk = g => Object.prototype.hasOwnProperty.call(GAMES, g);
   const CODE_RE = /^[A-HJKMNP-Z2-9]{6}$/;
   const TAG_RE = /^[a-z0-9]{8,16}$/;
@@ -31,6 +31,52 @@
   const tag = (() => { let t = ''; try { t = sessionStorage.getItem('d37p2p_tag') || ''; } catch (e) {} if (!TAG_RE.test(t)) { t = rnd(12, 'abcdefghijkmnpqrstuvwxyz23456789'); try { sessionStorage.setItem('d37p2p_tag', t); } catch (e) {} } return t; })();
   const newCode = () => rnd(6, 'ABCDEFGHJKMNPQRSTUVWXYZ23456789');
   const report = (where, msg) => { try { root.d37Err && root.d37Err('p2p:' + where, new Error(String(msg || '').slice(0, 200))); } catch (e) {} };
+
+  // ═══ lane N (N0, ENGINE_SITE_INTEGRATION §1.2): одна запись диагностики на каждую попытку — настоящая причина игроку и в errlog ═══
+  // Без номеров аккаунтов, тегов и IP: только виды (политика, TURN, типы ICE-кандидатов, сборки, время). Откат — JOIN_DIAG = false.
+  const JOIN_DIAG = true;
+  // код причины → текст игроку (одна таблица; t175-e2e проверяет каждый код)
+  const CAUSE_TEXT = {
+    nosig: 'Нет связи с сервером входа (сайт не на связи) — комнаты не работают, играешь с ботами',
+    missing: 'Комната не найдена — может, она уже закрылась. Пока играешь с ботами',
+    version: 'У хозяина другая версия игры — обновите страницу оба',
+    host_old: 'У хозяина старая версия игры — пусть он обновит страницу',
+    full: 'Комната полная',
+    relay: RELAY_NOTE + ': сервер-посредник сейчас недоступен (без него соединяются дети, гости и не-друзья)',
+    ice: 'Сеть не пропустила соединение (нет пути через интернет и нет сервера-посредника) — играешь с ботами',
+    timeout: 'Хозяин не ответил за 12 секунд — играешь с ботами',
+    engine: 'Комнаты без сервера появятся с новой версией игры — пока играешь с ботами',
+    desync: 'Твоя игра всё время расходилась с комнатой (3 выравнивания за минуту не помогли) — тебя отключили',
+    rules: 'У хозяина другие правила мира — обновите страницу оба',
+    proto: 'У хозяина другая версия сетевой части — обновите страницу оба',
+    age: 'Хозяин ограничил комнату по возрасту',
+    kicked: 'Хозяин убрал тебя из комнаты',
+    hostgone: 'Хозяин вышел — комната закрылась',
+    hostleft: 'Хозяин вышел — общий мир на паузе (все общие изменения сохранены у хозяина)',
+    closed: 'Комната закрылась',
+  };
+  // причина из текста отказа движка (d37-net p2p.rs Refuse / closed)
+  const causeOf = why => { const w = String(why || ''); return /^desync|hash/.test(w) ? 'desync' : /took you out/.test(w) ? 'kicked' : /full/.test(w) ? 'full' : /by age/.test(w) ? 'age' : /правила мира|rules/i.test(w) ? 'rules' : /protocol/.test(w) ? 'proto' : /host gone/.test(w) ? 'hostgone' : /host left/.test(w) ? 'hostleft' : 'closed'; };
+  function newDiag(r){
+    return { at: Date.now(), game: r.game, role: r.host ? 'host' : 'member', carrier: 'p2p', policy: '', turn: '', turnOk: false, sig: false,
+      cands: { host: 0, srflx: 0, prflx: 0, relay: 0 }, buildMe: r.build || '', buildHost: '', firstMs: -1, net: '', cause: '', resyncs: 0, migrations: 0 };
+  }
+  // откуда TURN: свой сервер (RT) / Cloudflare / нет (адресов и паролей не храним)
+  const turnSrc = l => { const u = (Array.isArray(l) ? l : []).flatMap(x => [].concat(x && x.urls || [])).map(String).filter(x => /^turns?:/i.test(x)); return !u.length ? 'none' : u.some(x => /cloudflare/i.test(x)) ? 'cf' : 'rt'; };
+  function diagLine(d){
+    if (!d) return '';
+    const c = d.cands;
+    return 'p2p ' + d.role + ' · ' + (d.policy || '-') + ' · turn ' + (d.turn || '-') + ' · ice h' + c.host + ' s' + c.srflx + ' r' + c.relay + ' · sig ' + (d.sig ? 1 : 0) +
+      ' · сборка ' + (d.buildMe || '?') + (d.buildHost && d.buildHost !== d.buildMe ? '≠' + d.buildHost : '') + ' · 1-й байт ' + (d.firstMs < 0 ? '-' : d.firstMs + ' мс') +
+      (d.resyncs ? ' · выравниваний ' + d.resyncs : '') + (d.net ? ' · ' + d.net : '') + (d.cause ? ' · причина ' + d.cause : '');
+  }
+  // одна причина на попытку: игроку — понятный текст, в errlog — p2p:<код> с записью без личных данных
+  function setCause(r, cause, quiet){
+    const d = r && r.diag; if (!d || d.cause) return;
+    d.cause = cause;
+    if (!quiet) say(r, CAUSE_TEXT[cause] || CAUSE_TEXT.closed);
+    if (JOIN_DIAG) report(cause, diagLine(d));
+  }
   const num = (v, max) => { const n = Math.floor(+v); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
   const cleanName = t => { const s0 = String(t == null ? '' : t).replace(/_/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ''); /* T-177: ник из смайликов — режем по символам, не по половинкам */ const s = Array.from(s0).slice(0, 32).join(''); try { return root.D37Phone?.clean ? root.D37Phone.clean(s) : s; } catch (e) { return s; } };
 
@@ -97,7 +143,7 @@
     if (!CODE_RE.test(code) || !gameOk(game) || !TAG_RE.test(host)) return null;
     const max = num(m.max, 16) || 16;
     return { code, game, host, name: cleanName(m.name || ''), vis: ['open', 'friends', 'code'].includes(m.vis) ? m.vis : 'open', n: num(m.n, 99), max,
-      ages: ['all', 'kids', 'adults'].includes(m.ages) ? m.ages : 'all', v: BUILD_RE.test(String(m.v || '')) ? String(m.v) : '', at: num(m.at, 9e15) };
+      ages: ['all', 'kids', 'adults'].includes(m.ages) ? m.ages : 'all', v: BUILD_RE.test(String(m.v || '')) ? String(m.v) : '', ch: m.ch === 'preview' ? 'preview' : 'stable', at: num(m.at, 9e15) };
   }
   function lobSync(){
     let s = {}; try { s = lob.ch.presenceState() || {}; } catch (e) {}
@@ -133,7 +179,9 @@
     if (!lob.ok) await waitFor(() => lob.ok, 4000);
     if (!lob.ok) return null;
     await new Promise(r => setTimeout(r, 300));   // первый снимок присутствия
-    return [...lob.rows.values()].filter(e => e.vis === 'open' && (!game || e.game === game)).slice(0, 200)
+    // lane N (N3): комнаты предпросмотра (/d37-preview/) — отдельным списком: в общий не попадают, и наоборот
+    let chan = 'stable'; try { const g = game && root.D37Hub && root.D37Hub.resolveGame ? await root.D37Hub.resolveGame(game) : null; if (g && g.channel === 'preview') chan = 'preview'; } catch (e) {}
+    return [...lob.rows.values()].filter(e => e.vis === 'open' && (!game || e.game === game) && e.ch === chan).slice(0, 200)
       .map(e => ({ game: e.game, id: '', code: e.code, vis: e.vis, players: e.n, max: e.max, mode: '', map: '', name: e.name, ages: e.ages, region: '', full: e.n >= e.max, p2p: true }));
   }
   async function find(code, ms){
@@ -148,11 +196,12 @@
   }
 
   // ═══ Комната: соединения WebRTC (канал данных 'room') ═══
+  let last = null;   // lane N0: диагностика последней попытки (остаётся после выхода — для F3 и e2e)
   let room = null;   // { h, game, code, host, sig, conns: Map(tag → c), links: Map(link → c), next, build, meta, toast }
   function sigOpen(r){
     const ch = channel('p2p-' + r.code, tag); if (!ch) return null;
     ch.on('broadcast', { event: 'sig' }, msg => { const d = msg && (msg.payload || msg); if (room === r) onSig(r, d).catch(e => report('sig', e && e.message)); });
-    ch.subscribe(s => { if (s === 'SUBSCRIBED') { r.sigOk = true; for (const f of r.sigQ.splice(0)) f(); } });
+    ch.subscribe(s => { if (s === 'SUBSCRIBED') { r.sigOk = true; if (r.diag) r.diag.sig = true; for (const f of r.sigQ.splice(0)) f(); } });
     return ch;
   }
   function sigSend(r, to, t, d, extra){
@@ -174,13 +223,14 @@
     try { c.dc && c.dc.close(); } catch (e) {}
     try { c.pc && c.pc.close(); } catch (e) {}
     if (why && !c.link && c.migr) { try { r.h.net.failed(c.tag); } catch (e) {} }
-    if (why && !c.link && !c.migr && !r.host) fail(r, c);
+    if (why && !c.link && !c.migr && !r.host) fail(r, c, why);
   }
-  // не соединились с хозяином при входе: понятная причина
-  function fail(r, c){
-    if (c.relay && !relayOk()) say(r, RELAY_NOTE);
-    else say(r, 'Не получилось соединиться с хозяином комнаты — играешь с ботами');
-    r.failed = c.relay && !relayOk() ? 'relay' : 'connect';
+  // не соединились с хозяином при входе: настоящая причина (lane N0) — нет TURN / хозяин молчит / сеть не пропустила
+  function fail(r, c, why){
+    // c.knock: хозяин так и не ответил на «тук-тук» (правило адреса ещё не знали — посредник тут ни при чём)
+    const cause = why === 'relay' ? 'relay' : c.knock ? 'timeout' : c.relay && !relayOk() ? 'relay' : 'ice';
+    r.failed = cause === 'relay' ? 'relay' : 'connect';
+    setCause(r, cause);
   }
   function say(r, t){ try { r.toast && r.toast(t); } catch (e) {} }
   function wire(r, c, dc){
@@ -193,17 +243,23 @@
       r.links.set(c.link, c);
       try { r.h.net.peerJoined(c.link, c.tag); } catch (e) {}
     };
-    dc.onmessage = e => { if (c.link && !c.dead && room === r) { try { r.h.net.deliver(c.link, new Uint8Array(e.data)); } catch (er) {} } };
+    dc.onmessage = e => {
+      if (r.diag && r.diag.firstMs < 0) r.diag.firstMs = Date.now() - r.diag.at;
+      if (c.link && !c.dead && room === r) { try { r.h.net.deliver(c.link, new Uint8Array(e.data)); } catch (er) {} }
+    };
     dc.onclose = () => closeConn(r, c, 'closed');
     dc.onerror = () => closeConn(r, c, 'error');
   }
   async function makePc(r, c){
     const cfg = await iceFor(c.relay);
+    if (r.diag) { r.diag.policy = c.relay ? 'relay' : 'direct'; r.diag.turn = turnSrc(cfg.iceServers); r.diag.turnOk = !!cfg.ok; }
     if (c.relay && !cfg.ok) { closeConn(r, c, 'relay'); return null; }
     const pc = new RTCPeerConnection({ iceServers: cfg.iceServers || [], iceTransportPolicy: c.relay ? 'relay' : 'all' });
     c.pc = pc;
     pc.onicecandidate = ev => {
       if (!ev.candidate) return;
+      const ty = / typ (host|srflx|prflx|relay)/.exec(ev.candidate.candidate || '');
+      if (ty && r.diag) r.diag.cands[ty[1]]++;
       if (c.relay && !/ typ relay/.test(ev.candidate.candidate || '')) return;   // как в звонках: свой адрес не отдаём никогда
       sigSend(r, c.tag, 'ice', ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
     };
@@ -265,7 +321,7 @@
   }
   function myEntry(r, patch){
     const m = Object.assign({}, lob.mine || {}, r.meta || {}, patch || {});
-    return { code: r.code, game: r.game, host: tag, name: cleanName(m.name || ''), vis: ['open', 'friends', 'code'].includes(m.vis) ? m.vis : 'open', n: num(m.n, 99) || 1, max: num(m.max, 16) || 16, ages: m.ages === 'kids' ? 'kids' : 'all', v: r.build || '', at: Date.now() };
+    return { code: r.code, game: r.game, host: tag, name: cleanName(m.name || ''), vis: ['open', 'friends', 'code'].includes(m.vis) ? m.vis : 'open', n: num(m.n, 99) || 1, max: num(m.max, 16) || 16, ages: m.ages === 'kids' ? 'kids' : 'all', v: r.build || '', ch: r.chan === 'preview' ? 'preview' : 'stable', at: Date.now() };
   }
   function becameHost(r){
     if (r.host) return;
@@ -277,36 +333,81 @@
 
   // ═══ Наружу (join.js зовёт, когда нет сервера игр) ═══
   // t: { game, code }; o: { host, meta: { name, vis, max, ages }, toast(text) }
+  // lane N (N3): сборка, которая выложена СЕЙЧАС (build.json без кэша) — открытая вкладка могла остаться на старой после выкладки
+  async function liveBuild(base){
+    if (root.__d37P2PLiveBuild) return root.__d37P2PLiveBuild();   // тест: «выложенная» сборка
+    try { const x = await fetch(String(base || '/d37/') + 'build.json', { cache: 'no-store' }); const b = x.ok ? await x.json() : null; return b && BUILD_RE.test(String(b.id || '')) ? String(b.id) : ''; } catch (e) { return ''; }
+  }
+  // перезагрузка к сборке хозяина — не чаще раза на комнату и сборку за 2 минуты (никаких петель)
+  const RELOAD_KEY = 'd37p2p_reload';
+  function reloadOnce(code, v){
+    try {
+      const o = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || 'null');
+      if (o && o.code === code && o.v === v && Date.now() - o.at < 120000) return false;
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ code, v, at: Date.now() }));
+      return true;
+    } catch (e) { return false; }
+  }
+  const doReload = () => { try { if (root.__d37P2PReload) root.__d37P2PReload(); else location.reload(); } catch (e) {} };
   async function enter(h, t, o){
     o = o || {};
-    if (!h || !h.net || typeof h.net.ok !== 'function' || !h.net.ok()) { o.toast && o.toast('Комнаты без сервера появятся с новой версией игры — пока играешь с ботами'); return false; }
+    if (!h || !h.net || typeof h.net.ok !== 'function' || !h.net.ok()) { o.toast && o.toast(CAUSE_TEXT.engine); last = Object.assign(newDiag({ game: t && t.game, host: !!o.host }), { cause: 'engine' }); if (JOIN_DIAG) report('engine', diagLine(last)); return false; }
     if (!gameOk(t.game) || !CODE_RE.test(t.code)) return false;
     leave();
-    let build = '';
-    try { const g = root.D37Hub && root.D37Hub.resolveGame ? await root.D37Hub.resolveGame(t.game) : null; build = String(g && g.build && g.build.id || ''); } catch (e) {}
-    const r = { h, game: t.game, code: t.code, host: !!o.host, conns: new Map(), links: new Map(), next: 1, build: BUILD_RE.test(build) ? build : '', meta: o.meta || null, toast: o.toast, sigOk: false, sigQ: [], failed: '' };
+    let build = '', base = '', chan = 'stable';
+    try { const g = root.D37Hub && root.D37Hub.resolveGame ? await root.D37Hub.resolveGame(t.game) : null; build = String(g && g.build && g.build.id || ''); base = String(g && g.base || ''); chan = g && g.channel === 'preview' ? 'preview' : 'stable'; } catch (e) {}
+    const r = { h, game: t.game, code: t.code, host: !!o.host, conns: new Map(), links: new Map(), next: 1, build: BUILD_RE.test(build) ? build : '', base, chan, meta: o.meta || null, toast: o.toast, sigOk: false, sigQ: [], failed: '' };
+    r.diag = newDiag(r);
+    last = r.diag;
     room = r;
     lobbyOpen();
     r.sig = sigOpen(r);
-    if (!r.sig || !lob.ch) { say(r, 'Нет связи с сайтом — комнаты не работают, играешь с ботами'); room = null; return false; }
+    if (!r.sig || !lob.ch) { r.failed = 'nosig'; setCause(r, 'nosig'); room = null; return false; }
     h.net.onSend((link, bytes) => { const c = r.links.get(link); if (c && c.dc && c.dc.readyState === 'open') { try { c.dc.send(bytes); } catch (e) {} } });
     h.net.onEvent(ev => {
       if (room !== r || !ev) return;
-      if (ev.ev === 'connect' && TAG_RE.test(String(ev.tag || ''))) connect(r, String(ev.tag), true).catch(e => report('connect', e && e.message));
+      if (r.diag && ev.ev && ev.ev !== 'send') r.diag.net = String(ev.ev).slice(0, 16);
+      if (ev.ev === 'connect' && TAG_RE.test(String(ev.tag || ''))) { if (r.diag) r.diag.migrations++; connect(r, String(ev.tag), true).catch(e => report('connect', e && e.message)); }
       else if (ev.ev === 'role' && ev.role === 'host') becameHost(r);
-      else if (ev.ev === 'closed') say(r, /hash/.test(String(ev.why || '')) ? 'Твоя игра разошлась с комнатой — тебя отключили' : /took you out/.test(String(ev.why || '')) ? 'Хозяин убрал тебя из комнаты' : /full/.test(String(ev.why || '')) ? 'Комната полная' : 'Комната закрылась');
+      // lane N (N2): мир разошёлся — движок хозяина прислал свежий снимок, игра идёт дальше (никого не выкидываем)
+      else if (ev.ev === 'resynced') { if (r.diag) r.diag.resyncs++; say(r, '🔄 Мир выровнен по хозяину'); }
+      else if (ev.ev === 'resync') { if (r.diag) r.diag.resyncs++; }
+      else if (ev.ev === 'closed') { const k = causeOf(ev.why); if (r.diag && r.diag.cause) r.diag.cause = ''; setCause(r, k); }
     });
-    if (r.host) {
-      h.net.host(t.game, t.code, '', tag);
-      lob.mine = myEntry(r, Object.assign({ n: 1 }, r.meta || {}));
+    // lane N (N4): общий мир (o.world) — мир считает движок хозяина (хозяин-авторитет), друзья — обычные клиенты
+    const hostNow = () => {
+      if (o.world) {
+        if (!(h.net.worldOk && h.net.worldOk())) { r.failed = 'engine'; setCause(r, 'engine'); room = null; return false; }
+        h.net.hostWorld(t.game, t.code, '', tag);
+      } else h.net.host(t.game, t.code, '', tag);
+      lob.mine = myEntry(r, Object.assign({ n: 1 }, o.world ? { vis: 'code', max: 4 } : {}, r.meta || {}));
       if (lob.ok) lobTrack(true);
       return true;
-    }
-    const e = await find(t.code, 8000);
+    };
+    if (r.host) return hostNow();
+    const e = await find(t.code, o.world ? 5000 : 8000);
     if (room !== r) return false;
-    if (!e) { say(r, 'Комната не найдена — может, она уже закрылась. Пока играешь с ботами'); r.failed = 'missing'; return false; }
-    if (e.v && r.build && e.v !== r.build) { say(r, 'У хозяина другая версия игры — обновите страницу оба'); r.failed = 'version'; return false; }
-    if (e.n >= e.max) { say(r, 'Комната полная'); r.failed = 'full'; return false; }
+    // общий мир по ссылке, а хозяина ещё нет: этот игрок и есть хозяин (тот, кто позвал, открывает ссылку первым)
+    if (!e && o.world) { r.host = true; r.diag.role = 'host'; return hostNow(); }
+    if (!e) { r.failed = 'missing'; setCause(r, 'missing'); return false; }
+    r.diag.buildHost = e.v || '';
+    if (e.v && r.build && e.v !== r.build) {
+      // lane N (N3): у кого старая сборка? Выложенная сейчас = хозяйская → старая у меня: перезагружаюсь к ней (комнаты не сохраняют
+      // мир — сохранять нечего; адрес /hub/play/<игра>/<КОД> вернёт в эту же комнату). Выложенная = моя → старая у хозяина.
+      const live = await liveBuild(r.base);
+      if (room !== r) return false;
+      if (live && live === e.v && reloadOnce(t.code, e.v)) {
+        r.failed = 'reload'; r.diag.cause = 'reload';
+        say(r, '⬆ Обновляем игру до версии хозяина…');
+        if (JOIN_DIAG) report('reload', diagLine(r.diag));
+        setTimeout(doReload, 600);
+        return false;
+      }
+      r.failed = 'version';
+      setCause(r, live && live === r.build ? 'host_old' : 'version');
+      return false;
+    }
+    if (e.n >= e.max) { r.failed = 'full'; setCause(r, 'full'); return false; }
     h.net.join(t.game, t.code, '', tag, e.host);
     await connect(r, e.host, false);
     return true;
@@ -333,8 +434,8 @@
   }
   function state(){
     const r = room;
-    return r ? { code: r.code, host: r.host, failed: r.failed, links: r.links.size, conns: [...r.conns.values()].map(c => ({ tag: c.tag, open: !!c.link, relay: !!c.relay })) } : null;
+    return r ? { code: r.code, host: r.host, failed: r.failed, links: r.links.size, conns: [...r.conns.values()].map(c => ({ tag: c.tag, open: !!c.link, relay: !!c.relay })), diag: r.diag } : null;
   }
 
-  root.D37JoinP2P = { on: ON, tag, p2pPolicy, meInfo, list, find, quick, enter, presence, meta, leave, state, newCode, relayOk, RELAY_NOTE, get lobby(){ return lob; } };
+  root.D37JoinP2P = { on: ON, tag, p2pPolicy, meInfo, list, find, quick, enter, presence, meta, leave, state, newCode, relayOk, RELAY_NOTE, CAUSE_TEXT, causeOf, diag: () => last, diagLine: () => diagLine(last), get lobby(){ return lob; } };
 })();

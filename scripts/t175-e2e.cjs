@@ -93,7 +93,8 @@ const INJECT = `(() => {
   window.__d37P2PIce = relay => ({ iceServers: [], iceTransportPolicy: relay ? 'relay' : 'all', relay, ok: !relay || !!window.__t175Turn });
   window.__d37P2PRelayOk = () => !!window.__t175Turn;
 })();`;
-async function chrome({ phone, theme, adult, uid }){
+// inject: false — настоящий канал Supabase и настоящие ICE сайта (проверка на живом сайте, scripts/n4-e2e.cjs BASE=…); block: false — ничего не закрывать
+async function chrome({ phone, theme, adult, uid, inject = true, block = true }){
   fs.mkdirSync(TMP, { recursive: true });
   const port = await freePort(), profile = fs.mkdtempSync(path.join(TMP, 'chr-'));
   const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--mute-audio',
@@ -112,14 +113,14 @@ async function chrome({ phone, theme, adult, uid }){
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   await send('Page.setDownloadBehavior', { behavior: 'deny' });
   // наружу — ничего: сервер владельца (RT / TURN) и STUN закрыты
-  await send('Network.setBlockedURLs', { urls: ['*130.61.75.73*', '*stun.l.google.com*', '*stun.cloudflare.com*'] });
+  if (block) await send('Network.setBlockedURLs', { urls: ['*130.61.75.73*', '*stun.l.google.com*', '*stun.cloudflare.com*'] });
   if (phone) {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   } else await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const y = new Date().getFullYear() - (adult ? 30 : 15);
   const L = { d37_join_on: '1', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y, s: 'g', fa: Date.now() - 40 * 864e5 }), d37_hub_gfx: 'gl', d37_join_server: '' };
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{if(!localStorage.getItem('t175')){localStorage.setItem('t175','1');${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}}catch(e){}` + INJECT + (uid ? `window.__d37P2PUid=()=>${JSON.stringify(uid)};` : '') });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{if(!localStorage.getItem('t175')){localStorage.setItem('t175','1');${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}}catch(e){}` + (inject ? INJECT : '') + (uid ? `window.__d37P2PUid=()=>${JSON.stringify(uid)};` : '') });
   const until = async (expr, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(expr)) return true; } catch (e) {} await sleep(250); } return false; };
   const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(r.data, 'base64')); console.log('    картинка ' + path.join(SHOTS, name)); };
   const close = async () => { try { ws.close(); } catch (e) {} try { proc.kill(); } catch (e) {} await sleep(400); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
@@ -137,7 +138,9 @@ const FRIENDS = me => `(() => { const P = D37Phone; P.friends = async () => ({ l
 const marksOf = s => new Map(((s && s.last && s.last.marks) || []).map(m => [m[0], m[1]]));
 function agree(a, b){ let same = 0, diff = 0; for (const [k, v] of a) if (b.has(k)) { if (b.get(k) === v) same++; else diff++; } return { same, diff }; }
 
-(async () => {
+// lane N: помощники — для scripts/n-e2e.cjs (причины, выравнивание, две сборки); сам тест запускается только напрямую
+module.exports = { rtHub, startSite, chrome, INJECT, READY, GO, ST, LOADED, UIDS, FRIENDS, sleep, PACK };
+if (require.main === module) (async () => {
   if (!fs.existsSync(path.join(PACK, 'engine-host.js'))) { console.log('нет пакета движка: ' + PACK + ' (PACK=…)'); process.exit(1); }
   const rt = rtHub();
   const site = await startSite(rt);
