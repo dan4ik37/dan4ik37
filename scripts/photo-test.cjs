@@ -201,7 +201,7 @@ function fakeIDB(){
   ok(Object.values(PC.autoParams({ hist: Array(256).fill(0), n: 0 })).every(x => x === 0), 'автоулучшение пустого — ничего');
   // схемы команд: те же правила, что проверяет D37Tools; на каждую — пример правильных аргументов
   const EX = { info: {}, new: { w: 100, h: 100 }, open: { asset: 'aabcdefg' }, place: { asset: 'aabcdefg' }, crop: { aspect: '1:1' }, resize: { w: 100 }, rotate: { deg: 90 },
-    flip: { axis: 'h' }, adjust: { brightness: 10 }, filter: { preset: 'bw' }, auto: {}, removeBg: {}, text: { text: 'Привет' }, textEdit: { text: 'x' }, layerNew: {}, layer: { opacity: 50 },
+    flip: { axis: 'h' }, adjust: { brightness: 10 }, filter: { preset: 'bw' }, auto: {}, removeBg: {}, cutBg: { points: [[5, 5]] }, text: { text: 'Привет' }, textEdit: { text: 'x' }, layerNew: {}, layer: { opacity: 50 },
     layerOrder: { to: 'up' }, layerDup: {}, layerDelete: {}, layerMerge: {}, flatten: {}, select: { layer: 1 }, fill: { color: 'red' }, draw: { points: [[1, 2]] }, export: {}, undo: {}, redo: {} };
   const reg = T.register('phototest', { title: 'фото', commands: Object.fromEntries(Object.entries(PC.SCHEMAS).map(([k, s]) => [k, Object.assign({}, s, { run: a => a })])) });
   for (const [name, args] of Object.entries(EX)) { const vv = T.validate('phototest', name, args); ok(vv.ok, `схема ${name}: правильные аргументы проходят`, vv.errors); }
@@ -212,6 +212,60 @@ function fakeIDB(){
   ok(!T.validate('phototest', 'export', { to: 'https://evil' }).ok && T.validate('phototest', 'export', {}).args.to === 'assets', 'export: куда — только свои места, по умолчанию «Мои материалы»');
   ok(!T.validate('phototest', 'draw', { points: Array.from({ length: 4001 }, () => [0, 0]) }).ok, 'draw: не больше 4000 точек');
   ok(T.validate('phototest', 'export', { format: 'jpeg', quality: 90 }).ok && !T.validate('phototest', 'export', { format: 'gif' }).ok, 'export: форматы png/jpeg/webp');
+  ok(!T.validate('phototest', 'cutBg', { points: [] }).ok && !T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 0 }).ok && T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 40, edge: 3 }).ok, 'cutBg: точки нужны, допуск 1…100');
+  ok(PC.CUT_BG === true || !PC.SCHEMAS.cutBg, 'флаг CUT_BG: выключен — нет и команды');
+
+  // ═══ 🧹 «Убрать фон» без ИИ (photo-cut.js) на нарисованном «кадре с камеры»: стена с перепадом света и шумом, лицо, волосы, кофта ═══
+  const CUT = load('js/apps/photo/photo-cut.js');
+  function cam(W, H){
+    let sd = 7; const rnd = () => (sd = (sd * 1103515245 + 12345) >>> 0) / 4294967296;
+    const px = new Uint8ClampedArray(W * H * 4), fgm = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, cx = W / 2, fy = H * 0.42, fx = (x - cx) / (W * 0.13), fyy = (y - fy) / (H * 0.24), hx = (x - cx) / (W * 0.16), hy = (y - (fy - H * 0.06)) / (H * 0.25);
+      let r = 150 + 50 * x / W - 30 * y / H, g = 160 + 30 * x / W - 20 * y / H, b = 175 - 10 * x / W;
+      if (hx * hx + hy * hy < 1 && y < fy - H * 0.02) { r = 45; g = 32; b = 25; fgm[i] = 1; }
+      else if (fx * fx + fyy * fyy < 1 || (Math.abs(x - cx) < W * 0.05 && y > fy && y < H * 0.7)) { r = 222; g = 170; b = 140; fgm[i] = 1; }
+      else if (y > H * 0.66 && Math.abs(x - cx) < W * 0.4 - (H - y) * 0.2) { r = 40; g = 70; b = 140; fgm[i] = 1; }
+      const n = (rnd() - 0.5) * 16; px[i * 4] = r + n; px[i * 4 + 1] = g + n; px[i * 4 + 2] = b + n; px[i * 4 + 3] = 255;
+    }
+    const o = new Uint8ClampedArray(px);   // края мягче, как у камеры
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) for (let c = 0; c < 3; c++) { let t = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) t += px[((y + dy) * W + x + dx) * 4 + c]; o[(y * W + x) * 4 + c] = t / 9; }
+    return { px: o, fgm };
+  }
+  function down(src, W, H, w, h){ const o = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const t = [0, 0, 0, 0]; let c = 0; for (let yy = Math.floor(y * H / h); yy < Math.floor((y + 1) * H / h); yy++) for (let xx = Math.floor(x * W / w); xx < Math.floor((x + 1) * W / w); xx++) { const q = (yy * W + xx) * 4; for (let k = 0; k < 4; k++) t[k] += src[q + k]; c++; } for (let k = 0; k < 4; k++) o[(y * w + x) * 4 + k] = t[k] / c; } return o; }
+  {
+    const W = 480, H = 270, w = 256, h = 144, k = w / W, img = cam(W, H);
+    const S = CUT.create(down(img.px, W, H, w, h), w, h);
+    const r = CUT.fill(S, 8 * k, 8 * k, 30, 1);
+    let leak = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (S.lab[y * w + x] && img.fgm[Math.floor((y + 0.5) / k) * W + Math.floor((x + 0.5) / k)]) leak++;
+    ok(r.n > w * h * 0.4 && leak < w * h * 0.002, 'одно нажатие в угол: стена ушла, в лицо/волосы/кофту не протекло', { n: r.n, leak });
+    ok(CUT.fill(S, 8 * k, 8 * k, 30, 2).n === 0, 'второе нажатие туда же — ничего (уже убрано)');
+    CUT.update(S, 2 * k, r.box);
+    ok(S.alpha[2 * w + 2] === 0 && S.alpha[Math.floor(h * 0.42) * w + (w >> 1)] === 255, 'копия: угол прозрачный, лицо на месте');
+    // кисти: «Вернуть» перекрывает заливку, «Стереть» — предмет
+    CUT.stroke(S.brush, w, h, 4, 4, 30, 4, 3, 2); CUT.update(S, 0, null);
+    ok(S.alpha[4 * w + 16] === 255 && S.alpha[40 * w + 4] === 0, '«Вернуть» возвращает только под кистью');
+    CUT.stroke(S.brush, w, h, w / 2 - 3, h * 0.42, w / 2 + 3, h * 0.42, 2, 1); CUT.update(S, 0, null);
+    ok(S.alpha[Math.round(h * 0.42) * w + (w >> 1)] === 0, '«Стереть» убирает и предмет');
+    // повтор шагов по порядку (отмена) и полный размер
+    const ops = [{ t: 'f', x: 8, y: 8, tol: 30, id: 1 }];
+    CUT.replay(S, ops, k); CUT.update(S, 2 * k, null);
+    ok(S.alpha[4 * w + 16] === 0 && S.alpha[Math.round(h * 0.42) * w + (w >> 1)] === 255, 'повтор шагов без кистей — как после одного нажатия');
+    const full = new Uint8ClampedArray(img.px), rem = CUT.applyFull(S, full, W, H, ops, 2);
+    let bgKept = 0, fgLost = 0, nb = 0, nf = 0, soft = 0;
+    for (let i = 0; i < W * H; i++) { const a = full[i * 4 + 3]; if (img.fgm[i]) { nf++; if (a < 128) fgLost++; } else { nb++; if (a >= 128) bgKept++; } if (a > 0 && a < 255) soft++; }
+    ok(full[3] === 0 && full[((H - 1) * W + W - 1) * 4 + 3] === 0 && full[(Math.floor(H * 0.42) * W + W / 2) * 4 + 3] === 255, 'полный размер: углы — 0, центр лица — 255', { c: full[3] });
+    ok(bgKept / nb < 0.01 && fgLost / nf < 0.01 && rem > 0.4, 'полный размер: фона осталось < 1 %, предмета пропало < 1 %', { bg: bgKept / nb, fg: fgLost / nf, rem });
+    ok(soft > 0 && soft < W * H * 0.05, 'мягкий край: полупрозрачное только у границы', soft);
+    const hard = new Uint8ClampedArray(img.px); CUT.applyFull(S, hard, W, H, ops, 0);
+    let mids = 0; for (let i = 3; i < hard.length; i += 4) if (hard[i] && hard[i] !== 255) mids++;
+    ok(mids === 0, 'край 0 — без полупрозрачного');
+    // плитки дают то же, что расчёт целиком
+    const bin = new Uint8Array(w * h), a1 = new Uint8Array(w * h), a2 = new Uint8Array(w * h), f1 = new Uint8Array(w * h), t1 = new Uint8Array(w * h);
+    CUT.binarize(S.lab, S.brush, bin, w, 0, 0, w - 1, h - 1);
+    CUT.compose(w, h, bin, f1, t1, a1, 5, null); CUT.composeTiled(w, h, bin, f1, t1, a2, 5, null);
+    ok(Buffer.compare(Buffer.from(a1), Buffer.from(a2)) === 0, 'мягкий край плитками = целиком');
+  }
   reg();
   ok(/Фоторедактор/.test(PC.DESCRIBE) && PC.FONT_NAMES.includes('Montserrat') && PC.hasBold('Russo One') === false && PC.isGoogleFont('Arial') === false, 'описание и шрифты');
 
@@ -274,7 +328,7 @@ function fakeIDB(){
   const apps = read('js/apps/apps.js');
   ok(/fabric@7\.4\.0\/dist\/index\.min\.js/.test(apps) && /fabric@7\.4\.0/.test(read('js/apps/photo/photo-ui.js')) === false, 'основа fabric.js — точная версия, в одном месте (apps.js)');
   ok(!/innerHTML\s*=\s*[^;]*\$\{(?!esc\()[^}]*name/.test(read('js/apps/photo/photo-ui.js')), 'имена слоёв и материалов — через esc()');
-  for (const f of ['js/core/tools.js', 'js/core/assets.js', 'js/core/ai-bridge.js', 'js/apps/apps.js', 'js/apps/photo/photo-cmds.js', 'js/apps/photo/photo-core.js', 'js/apps/photo/photo-ui.js', 'js/apps/photo/photo-worker.js']) {
+  for (const f of ['js/core/tools.js', 'js/core/assets.js', 'js/core/ai-bridge.js', 'js/apps/apps.js', 'js/apps/photo/photo-cmds.js', 'js/apps/photo/photo-cut.js', 'js/apps/photo/photo-core.js', 'js/apps/photo/photo-ui.js', 'js/apps/photo/photo-worker.js']) {
     const s = read(f);
     ok(!s.includes(String.fromCharCode(0x2028)) && !s.includes(String.fromCharCode(0x2029)), `${f}: нет невидимых переносов строк`);
     ok(!/smoothstep|eval\(|new Function/.test(s.replace(/\/\/.*$/gm, '')), `${f}: без eval / new Function`);

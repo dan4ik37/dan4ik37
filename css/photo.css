@@ -68,7 +68,7 @@ body.pe-on #readProgress,body.pe-on #pwaBanner,body.pe-on #cursorTrail,body.pe-o
 .pe-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .pe-big{flex:1 1 auto;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);font-weight:700;font-size:.9rem}
 .pe-mini{min-height:40px;min-width:40px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);font-size:.85rem;font-weight:600}
-.pe-mini.on,.pe-chip.on,.pe-flt.on{background:rgba(124,92,255,.25);border-color:rgba(124,92,255,.7)}
+.pe-mini.on,.pe-chip.on,.pe-flt.on,.pe-big.on{background:rgba(124,92,255,.25);border-color:rgba(124,92,255,.7)}
 .pe-danger{color:#ff8fa3}
 .pe-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .pe-chip{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font-size:.82rem;font-weight:600}
@@ -101,6 +101,13 @@ body.pe-on #readProgress,body.pe-on #pwaBanner,body.pe-on #cursorTrail,body.pe-o
 .pe-size{display:flex;align-items:flex-end;gap:6px;margin:6px 0}
 .pe-size label{flex:1;display:flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--muted,#a0a0b8)}
 .pe-size input{max-width:none;width:100%;box-sizing:border-box}
+
+/* 🧹 «Убрать фон»: три режима — крупные кнопки под палец */
+.pe-cutm{display:flex;gap:6px;margin:4px 0 8px}
+.pe-cutm .pe-big{flex:1 1 0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px 6px}
+.pe-cutm i{font-style:normal;font-size:1.25rem;line-height:1}
+.pe-cutm span{font-size:.8rem}
+.pe-big:disabled{opacity:.45;cursor:default}
 
 /* меню и окна */
 .pe-menu{position:absolute;z-index:20;min-width:240px;max-width:min(340px,calc(100% - 12px));max-height:70%;overflow:auto;padding:6px;border-radius:14px;background:#1d1d29;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 44px rgba(0,0,0,.55)}

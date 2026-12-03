@@ -11,9 +11,11 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MB = b => (b / 1048576 < 10 ? (b / 1048576).toFixed(1) : Math.round(b / 1048576)) + ' МБ';
   const TOOLS = [
-    ['move', '✥', 'Двигать', 'V'], ['crop', '✂️', 'Обрезать', 'C'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
+    ['move', '✥', 'Двигать', 'V'], ['crop', '✂️', 'Обрезать', 'C'], ['cut', '🧹', 'Фон'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
     ['text', '🔤', 'Текст', 'T'], ['adjust', '🎛️', 'Коррекция'], ['filters', '✨', 'Фильтры'], ['layers', '🗂️', 'Слои'], ['image', '🖼️', 'Размер'],
-  ];
+  ].filter(t => t[0] !== 'cut' || PC.CUT_BG);   // 🧹 «Убрать фон» без ИИ — флаг CUT_BG (photo-cmds.js)
+  const CUT_MODES = [['pick', '👆', 'Фон'], ['erase', '🧽', 'Стереть'], ['restore', '🖌️', 'Вернуть']];
+  const UNDER = ['#ffffff', '#000000', '#ffe000', '#ff3b5c', '#22b8ff', '#22c55e', '#8a3cf0'];
   const PANEL_TOOLS = new Set(['adjust', 'filters', 'layers', 'image']);
   const NEW_PRESETS = [['1080×1080', 1080, 1080, 'Квадрат'], ['1080×1350', 1080, 1350, 'Пост'], ['1080×1920', 1080, 1920, 'Шортс / сторис'],
     ['1280×720', 1280, 720, 'Превью YouTube'], ['1920×1080', 1920, 1080, 'Full HD']];
@@ -78,7 +80,7 @@
       else if (type === 'doc' || type === 'dirty') later('title');
       else if (type === 'zoom') $('.pe-zoom').textContent = Math.round(d * 100) + '%';
       else if (type === 'tool') { pe.dataset.tool = d; paintTools(); if (!PANEL_TOOLS.has(ui.panel)) { ui.panel = d === 'move' && phone ? '' : 'tool'; } later('panel'); }
-      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush') { if (!ui.drag) later('panel'); }
+      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut') { if (!ui.drag) later('panel'); }
       else if (type === 'textEdit') { ui.panel = 'tool'; later('panel'); setTimeout(() => { const t = $('.pe-pb textarea'); if (t) { t.focus(); t.select(); } }, 60); }
     }
 
@@ -131,6 +133,18 @@
           slider('bsize', 'Размер', 1, 400, b.size) + slider('bhard', 'Жёсткость', 0, 100, b.hardness) + slider('bop', 'Непрозрачность', 1, 100, b.opacity) +
           (p === 'brush' ? colorRow('bcolor', b.color) : '') +
           `<p class="pe-hint">${phone ? 'Веди пальцем по фото. Два пальца — масштаб (рисунок не испортится).' : 'Веди мышью. [ и ] — размер кисти.'}</p>`;
+      } else if (p === 'cut') {
+        const cs = E.cut.state();
+        title = '🧹 Убрать фон';
+        const hint = cs.mode === 'pick' ? (phone ? 'Нажми пальцем на фон — он станет прозрачным. Нажимай ещё, пока не уйдёт весь. Ушло лишнее — «↶» или «Вернуть». Двумя пальцами — приблизить.' : 'Нажми на фон — он станет прозрачным. Нажимай ещё, пока не уйдёт весь. Ушло лишнее — «↶» или «Вернуть». Колесо — масштаб.')
+          : cs.mode === 'erase' ? 'Веди по фону, который остался.' : 'Веди там, где пропало нужное (убранное видно бледно).';
+        h = `<div class="pe-cutm" role="group" aria-label="Что делает нажатие">${CUT_MODES.map(([m, ic, t]) => `<button type="button" class="pe-big${cs.mode === m ? ' on' : ''}" data-cutm="${m}" aria-pressed="${cs.mode === m}"><i>${ic}</i><span>${t}</span></button>`).join('')}</div>` +
+          (cs.mode === 'pick' ? slider('ctol', 'Допуск (больше — убирает смелее)', 1, 100, cs.tol) : slider('csize', 'Кисть', 2, Math.max(200, Math.round(Math.min(E.doc.w, E.doc.h) / 3)), cs.size)) +
+          slider('cedge', 'Мягкий край (волосы — 4–6)', 0, 12, cs.edge) +
+          `<div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="cutOk">✓ Готово</button><button type="button" class="pe-big" data-a="cutReset"${cs.steps ? '' : ' disabled'}>↺ Сначала</button><button type="button" class="pe-big" data-a="cutNo">✕ Отмена</button></div>` +
+          `<p class="pe-hint">${hint}</p>` +
+          `<p class="pe-hint">Подложить под фото:</p><div class="pe-colors" role="group" aria-label="Подложка">${UNDER.map(c => `<button type="button" class="pe-sw" data-under="${c}" style="background:${c}" aria-label="Подложка ${c}"></button>`).join('')}<button type="button" class="pe-mini" data-a="cutUnderPhoto">🖼 Фото…</button></div>` +
+          '<p class="pe-hint">Сохранить с прозрачным фоном: «📤 Сохранить» → «Скачать PNG».</p>';
       } else if (p === 'crop') {
         const r = E.cropRect();
         title = '✂️ Обрезать';
@@ -161,7 +175,7 @@
         const R = RT();
         if (!R) h = '<p class="pe-hint">Нет слоя-картинки — открой фото.</p>';
         else h = `<p class="pe-hint">Слой: <b>${esc(R.name)}</b></p><div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="auto">✨ Авто</button><button type="button" class="pe-big" data-a="adjReset">↺ Сбросить</button></div>` +
-          `<div class="pe-row"><button type="button" class="pe-big" data-a="removeBg" title="ИИ прямо в браузере — фото никуда не отправляется">🪄 Убрать фон (ИИ)</button></div>` +
+          `<div class="pe-row">${PC.CUT_BG ? '<button type="button" class="pe-big" data-a="cutGo" title="Нажимаешь на фон — он исчезает; ничего не скачивается">🧹 Убрать фон пальцем</button>' : ''}<button type="button" class="pe-big" data-a="removeBg" title="ИИ прямо в браузере — фото никуда не отправляется">🪄 Убрать фон (ИИ)</button></div>` +
           PC.ADJ_KEYS.map(k => slider('adj:' + k, PC.ADJ[k].ru, PC.ADJ[k].min, PC.ADJ[k].max, R.adj[k] || 0)).join('') +
           '<p class="pe-hint">Коррекции не портят фото — их можно поменять в любой момент.</p>';
       } else if (p === 'filters') {
@@ -226,6 +240,9 @@
       if (k === 'bsize') { E.brush.size = v; return; }
       if (k === 'bhard') { E.brush.hardness = v; return; }
       if (k === 'bop') { E.brush.opacity = v; return; }
+      if (k === 'ctol') { E.cut.tol(v); return; }   // «Фон»: допуск последнего нажатия — сразу на экране (шаг тот же)
+      if (k === 'cedge') { E.cut.edge(v); return; }
+      if (k === 'csize') { E.cut.size(v); return; }
       if (!L) return;
       if (k.startsWith('adj:')) { const R = (ui.drag && ui.drag.L) || RT(); if (!R) return; if (!ui.drag) ui.drag = { k, L: R, v0: Object.assign({}, R.adj) }; R.adj[k.slice(4)] = v; E.previewFilters(R); }
       else if (k === 'lop') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.opacity }; L.obj.set('opacity', v / 100); L.obj.dirty = true; E.cv.requestRenderAll(); }
@@ -284,6 +301,8 @@
       if (b.dataset.lock) { const Lr = E.layerById(+b.dataset.lock); if (Lr) run('layer', { layer: Lr.id, locked: !Lr.locked }); return; }
       if (b.dataset.id && !b.dataset.a) { run('select', { layer: +b.dataset.id }); return; }
       if (b.dataset.crop !== undefined) { E.setCropAspect(b.dataset.crop); later('panel'); return; }
+      if (b.dataset.cutm) { E.cut.mode(b.dataset.cutm); return; }
+      if (b.dataset.under) { await cutUnder(b.dataset.under); return; }
       if (b.dataset.preset) { const R = RT(); if (R) run('filter', { layer: R.id, preset: b.dataset.preset }); return; }
       if (b.dataset.rot) { run('rotate', { deg: +b.dataset.rot }); return; }
       if (b.dataset.flip) { run('flip', { axis: b.dataset.flip }); return; }
@@ -315,6 +334,16 @@
       else if (a === 'textNew') { const r = await run('text', { text: 'Текст' }); if (r.ok) { ui.panel = 'tool'; E.setTool('text'); E.emit('textEdit', r.result.layer); } }
       else if (a === 'layerNew') run('layerNew', {});
       else if (a === 'placeFile') { ui.fileMode = 'place'; fileIn.click(); }
+      else if (a === 'cutGo') { ui.panel = 'tool'; E.setTool('cut'); paintPanel(); }
+      else if (a === 'cutOk') {
+        const st = E.cut.state();
+        if (!st.steps) { toast('Сначала нажми на фон на фото', 'info'); return; }
+        E.setTool('move');   // применяется в полный размер одним шагом
+        toast('🧹 Фон убран — «↶» вернёт. Прозрачный PNG: «📤 Сохранить»', 'ok');
+      }
+      else if (a === 'cutNo') { E.cut.cancel(); E.setTool('move'); }
+      else if (a === 'cutReset') E.cut.reset();
+      else if (a === 'cutUnderPhoto') { const id = E.cut.state().layer; if (E.tool === 'cut') E.setTool('move'); ui.fileMode = 'under'; ui.underOf = id; fileIn.click(); }
       else if (a === 'auto') { const R = RT(); if (R) run('auto', { layer: R.id }, '✨ Готово — можно подправить ползунками'); }
       else if (a === 'adjReset') { const R = RT(); if (R) run('adjust', { layer: R.id, reset: true }); }
       else if (a === 'removeBg') {
@@ -342,6 +371,15 @@
         await E.dropDraft(); const d = $('.pe-draft'); if (d) { d.hidden = true; d.innerHTML = ''; }
       }
     }
+    // Подложка под вырезанное фото: слой цвета в самый низ (фото с прозрачным фоном остаётся сверху)
+    async function cutUnder(color){
+      const id = E.cut.state().layer || (A() && A().id);
+      if (E.tool === 'cut') E.setTool('move');
+      const r = await run('layerNew', { fill: color, name: 'Подложка' });
+      if (!r.ok) return;
+      await run('layerOrder', { layer: r.result.layer, to: 'bottom' });
+      if (id && E.layerById(id)) run('select', { layer: id });
+    }
     async function newCanvas(w, h){
       if (E.dirty && root.GameKit && root.GameKit.ask) { if (!await root.GameKit.ask('Начать новый холст? Текущую работу можно вернуть кнопкой «↶ Отменить».')) return; }
       const r = await run('new', { w, h, bg: '#ffffff' });
@@ -362,6 +400,12 @@
         return;
       }
       if (mode === 'place') return placeBlob(blob, name);
+      if (mode === 'under') {   // картинка-подложка под вырезанное фото: слоем в самый низ
+        const id = ui.underOf; ui.underOf = null;
+        try { const r = await E.placeBlob(blob, { fileName: name }); await run('layerOrder', { layer: r.layer, to: 'bottom' }); if (id && E.layerById(id)) run('select', { layer: id }); }
+        catch (er) { toast('⚠ ' + (er.message || er), 'err'); }
+        return;
+      }
       try { await E.openBlob(blob, name); } catch (er) { toast('⚠ ' + (er.message || er), 'err'); }
     }
     // Файл с устройства — сразу в работу (в «Мои материалы» без спроса не кладём: место в браузере не резиновое).
