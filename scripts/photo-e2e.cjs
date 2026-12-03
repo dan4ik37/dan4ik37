@@ -864,7 +864,8 @@ async function layersCrop(base){
     const o1 = await order(), h = await J('JSON.stringify(D37Photo.E.histState())');
     ok(o1[0] === '#0000ff' && o1.length === o0.length && h.label === 'Порядок слоёв', 'перетащил верхний слой пальцем в самый низ — один шаг', { o0, o1, h });
     await tapEl('[data-a="undo"]');
-    ok(JSON.stringify(await order()) === JSON.stringify(o0), '«↶» вернул порядок');
+    const o2 = await order();
+    ok(JSON.stringify(o2) === JSON.stringify(o0), '«↶» вернул порядок', { o0, o2, h: await J('JSON.stringify(D37Photo.E.histState())') });
     // обрезка: «Превью YouTube 1280×720» → документ 1280×720, одно «↶» возвращает 1600×1200
     await tapEl('.pe-tool[data-tool="crop"]');
     await tapEl('[data-cropsize="yt"]');

@@ -490,7 +490,9 @@
         if (L.obj === o || !L.obj.visible) continue;
         const b = L.obj.getBoundingRect(); ax(b.left); ax(b.left + b.width / 2); ax(b.left + b.width); ay(b.top); ay(b.top + b.height / 2); ay(b.top + b.height);
       }
-      snapB = o.getBoundingRect(); snapL0 = o.left; snapT0 = o.top;
+      // рамка слоя (aCoords) — с начала перетаскивания (fabric не пересчитывает её в каждом кадре), поэтому и отсчёт — от начального места
+      const og = tr && tr.original;
+      snapB = o.getBoundingRect(); snapL0 = og && og.left != null ? og.left : o.left; snapT0 = og && og.top != null ? og.top : o.top;
     }
     function snapBest(list, n, a, w, thr){   // ближайшая цель для левого края / середины / правого → сдвиг (NaN — нет)
       let best = NaN, bd = thr, at = NaN;
@@ -710,9 +712,11 @@
       const r = PCut.fill(W.S, p.x * W.k, p.y * W.k, a.tolerance || selOpts.tol, 1); if (!r.n) return false;
       const sw = W.S.w, sh = W.S.h, img = new ImageData(sw, sh), d = img.data, lab = W.S.lab;
       for (let i = 0, j = 3; i < lab.length; i++, j += 4) if (lab[i]) { d[j - 3] = d[j - 2] = d[j - 1] = 255; d[j] = 255; }
-      const mc = canvasOf(sw, sh); mc.getContext('2d').putImageData(img, 0, 0);
+      // +1 пиксель по краям — копия крайних (иначе сглаживание при растяжении даёт полупрозрачную кайму по краю слоя)
+      const mc = canvasOf(sw + 2, sh + 2), mg = mc.getContext('2d'); mg.putImageData(img, 1, 1);
+      mg.drawImage(mc, 1, 1, sw, 1, 1, 0, sw, 1); mg.drawImage(mc, 1, sh, sw, 1, 1, sh + 1, sw, 1); mg.drawImage(mc, 1, 0, 1, sh + 2, 0, 0, 1, sh + 2); mg.drawImage(mc, sw, 0, 1, sh + 2, sw + 1, 0, 1, sh + 2);
       // пиксели копии → пиксели слоя → документ → маска
-      const T = F.util.multiplyTransformMatrices([S.k, 0, 0, S.k, 0, 0], F.util.multiplyTransformMatrices(m, [1 / W.k, 0, 0, 1 / W.k, -L.canvas.width / 2, -L.canvas.height / 2]));
+      const T = F.util.multiplyTransformMatrices([S.k, 0, 0, S.k, 0, 0], F.util.multiplyTransformMatrices(m, [1 / W.k, 0, 0, 1 / W.k, -L.canvas.width / 2 - 1 / W.k, -L.canvas.height / 2 - 1 / W.k]));
       g.save(); g.setTransform(T[0], T[1], T[2], T[3], T[4], T[5]); g.imageSmoothingEnabled = true; g.drawImage(mc, 0, 0); g.restore();
       mc.width = mc.height = 0;
       return true;
