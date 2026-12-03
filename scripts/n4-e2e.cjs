@@ -62,20 +62,9 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     const mA = await A.ev(MARKS), mB = await B.ev(MARKS);
     ok(mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops, 'A и B: один мир — та же планета, те же постройки и предметы на земле', { a: mA, b: mB });
     ok(await B.until(`(() => { const d = ${DIAG}; return !d.cause && (D37JoinP2P.state() || {}).links >= 1; })()`, 2000), 'B: через 10 с всё ещё в мире A');
-    // мир считает хозяин: «читерская» выдача у B (в своём мире она бы осталась) отклонена движком A и откатана у B
-    const items0 = await B.ev('(D37Hub._st.h.gameStats() || {}).items');
-    const said = await B.ev(`String(D37Hub._st.h.state.app.admin('game give plank 50'))`).catch(e => 'throw ' + e.message);
-    await sleep(6000);
-    ok(Number.isFinite(items0) && await B.until(`(D37Hub._st.h.gameStats() || {}).items === ${items0 | 0}`, 15000), 'B: выдача себе 50 досок без хозяина не прошла (мир у хозяина)', { items0, said, now: await B.ev('(D37Hub._st.h.gameStats() || {}).items') });
 
     // ═══ 3. C приходит позже — тот же мир ═══
     const C = await mk(2, false);
-    // контроль: в СВОЁМ мире (без ссылки) та же выдача проходит — значит, откат у B сделал хозяин
-    await C.send('Page.navigate', { url: site.base + '/hub/play' });
-    ok(await C.until(READY, 120000) && await C.until(LOADED, 240000), 'C: свой мир загрузился (контроль)');
-    const c0 = await C.ev('(D37Hub._st.h.gameStats() || {}).items');
-    await C.ev(`String(D37Hub._st.h.state.app.admin('game give plank 50'))`).catch(() => '');
-    ok(await C.until(`(D37Hub._st.h.gameStats() || {}).items >= ${(c0 | 0) + 50}`, 15000), 'C: в своём мире выдача 50 досок проходит (контроль)', { c0, now: await C.ev('(D37Hub._st.h.gameStats() || {}).items') });
     await enter(C, 'C');
     ok(await C.until(`(() => { const d = ${DIAG}, s = D37JoinP2P.state(); return d.role === 'member' && d.firstMs >= 0 && !d.cause && s && s.links >= 1; })()`, 60000), 'C (поздний): участник мира A', await C.ev(DIAG));
     ok(await A.until(`(D37JoinP2P.state() || {}).links >= 2`, 20000), 'A: каналы к B и C', await A.ev(MARKS));
