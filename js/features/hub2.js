@@ -173,6 +173,58 @@
     head.appendChild(box);
   }
 
+  // ═══ Друзья: кто во что играет, «Присоединиться» (владелец 04.12: «и кто из друзей во что играет») ═══
+  // Данные — те же, что у телефона сайта и кнопки «Присоединиться» в списке друзей: D37Phone.friends / friendStatus (занятие друг
+  // показывает сам; комнату — только если разрешил), куда войти — D37Join.joinTarget (комната игры движка) или D37Phone.actJoin (мир,
+  // комната игры сайта). Ники — только textContent. o: { game, actG — сначала те, кто в этой игре; full — писать и про пустой список }
+  // Возвращает число друзей онлайн (для меню: нет никого — блок не показываем).
+  async function friendsPanel(box, o){
+    o = o || {};
+    const P = root.D37Phone, J = root.D37Join;
+    const say = t => { box.textContent = ''; if (o.full) box.appendChild(el('p', 'md-dim', t)); };
+    if (!me()) { say('Войди в аккаунт — увидишь, во что играют друзья, и сможешь зайти к ним.'); return 0; }
+    if (!P || !P.friends || !P.friendStatus) { say('Список друзей сейчас недоступен.'); return 0; }
+    let ids = [], sts = new Map();
+    try { ids = ((await P.friends(false)) || {}).list || []; ids = ids.slice(0, 200); if (ids.length) sts = await P.friendStatus(ids); } catch (e) {}
+    if (!box.isConnected) return 0;
+    if (!ids.length) { say('Друзей пока нет. Позови кого-нибудь ссылкой — играть вместе веселее.'); return 0; }
+    const rows = [];
+    for (const [id, s] of sts) {
+      if (!s || !s.online) continue;
+      const a = s.a || {}, d = a.d || null;
+      const here = !!((o.game && d && d.g === o.game) || (o.actG && a.g === o.actG));
+      const busy = !!(a.g || a.w || a.s || a.j || d);
+      let t = null; try { t = J && J.ON() && J.joinTarget ? J.joinTarget(a) : null; } catch (e) {}
+      let alt = null; try { alt = !t && P.actJoin ? P.actJoin(a) : null; } catch (e) {}
+      rows.push({ id, a, here, busy, t, alt, nick: String((P.prof && P.prof(id) || {}).nick || 'друг').slice(0, 24), text: P.actText ? P.actText(a) : '' });
+    }
+    rows.sort((x, y) => (y.here - x.here) || (y.busy - x.busy) || x.nick.localeCompare(y.nick));
+    box.textContent = '';
+    if (!rows.length) { say('Сейчас никто из друзей не на сайте (друзей: ' + ids.length + ').'); return 0; }
+    for (const r of rows.slice(0, o.full ? 12 : 8)) {
+      const row = el('div', 'hv-fr' + (r.here ? ' here' : ''));
+      const nick = el('button', 'hv-fr-n', r.nick); nick.type = 'button'; nick.dataset.miniUid = r.id; nick.dataset.miniNick = r.nick; nick.title = 'Открыть карточку';
+      row.append(nick, el('span', 'hv-fr-a', r.here ? 'играет здесь' : r.text));
+      if (r.t && /^\/hub\/play\/[a-z0-9]+\/[A-Za-z0-9-]+$/.test(r.t.href)) { const b = el('button', 'hv-fr-j', '▶ Присоединиться'); b.type = 'button'; b.addEventListener('click', () => { if (root.D37Route && D37Route.go) D37Route.go(r.t.href); else location.href = r.t.href; }); row.appendChild(b); }
+      else if (r.alt && P.goJoin) { const b = el('button', 'hv-fr-j', '▶ К другу'); b.type = 'button'; b.title = String(r.alt.label || '').slice(0, 60); b.addEventListener('click', () => { try { P.goJoin(r.id, r.a); } catch (e) {} }); row.appendChild(b); }
+      box.appendChild(row);
+    }
+    if (rows.length > (o.full ? 12 : 8)) box.appendChild(el('span', 'hv-fr-more', 'и ещё ' + (rows.length - (o.full ? 12 : 8))));
+    return rows.length;
+  }
+  // меню: ряд «Друзья играют» — только когда кто-то из друзей онлайн; обновляется раз в 20 с
+  function friendsRow(wrap, before){
+    if (!me()) return;
+    const sec = el('section', 'hv-sec hv-friends'); sec.dataset.row = 'friends'; sec.hidden = true;
+    const head = el('div', 'hv-sh'); head.appendChild(el('h2', 'hv-h', 'Друзья играют'));
+    const box = el('div', 'hv-frs');
+    sec.append(head, box);
+    wrap.insertBefore(sec, before || null);
+    const tick = async () => { if (!sec.isConnected) { clearInterval(t); return; } if (document.hidden) return; const n = await friendsPanel(box, {}).catch(() => 0); sec.hidden = !n; };
+    const t = setInterval(tick, 20000);
+    tick();
+  }
+
   // «● N» на карточках: сколько играют сейчас
   function paintNow(wrap){
     for (const c of wrap.querySelectorAll('.hv-card, .hv-cont-main')) {
@@ -196,6 +248,7 @@
     bar(wrap);
     try { const J = U && U.join(); if (J) J.lobby(wrap, { slim: true }); } catch (e) {}   // «С людьми»: быстрая игра + код (прячется сам без моста движка)
     host.appendChild(wrap);
+    friendsRow(wrap);
     contRow(wrap).catch(() => {});
     for (const r of ROWS) {
       const list = r.items.map(item).filter(Boolean); if (!list.length) continue;
@@ -225,5 +278,5 @@
     root.addEventListener('d37:online', onOnline);
   }
 
-  root.D37Hub2 = { menu, item, seen, recent, ENGINE, ROWS };
+  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, ENGINE, ROWS };
 })();

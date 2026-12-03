@@ -3069,6 +3069,16 @@
   },
   {
    "f": "js/features/hub2.js",
+   "fn": "friendsPanel",
+   "k": "sink:href [location]",
+   "c": "url-checked",
+   "n": "R-LATE-1204-01 (HUB_V2, друзья): адрес — D37Join.joinTarget: /hub/play/<игра из таблицы>/<код по CODE_RE>, и ещё раз проверен шаблоном перед переходом",
+   "xs": [
+    "r.t.href"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
    "fn": "tool",
    "k": "sink:href [a]",
    "c": "const",

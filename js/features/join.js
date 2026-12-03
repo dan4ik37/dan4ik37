@@ -455,7 +455,8 @@
 
   // ═══ Список комнат: в меню /hub (коротко) и /hub/lobby[/игра] (целиком) ═══
   // o: { game, full, map (только комнаты этой карты — арена), codeOnly (черновик / по ссылке: только по коду), before() — перед переходом в комнату,
-  //      slim (HUB_V2, меню /hub: одна строка «Быстрая игра + код», список комнат — на страницах игр и в «Комнаты →») }
+  //      slim (HUB_V2, меню /hub: одна строка «Быстрая игра + код», список комнат — на страницах игр и в «Комнаты →»),
+  //      srv (HUB_V2, страница игры: слова владельца — «сервер», «Создать сервер») }
   const mapOk = m => (typeof m === 'string' && /^[a-z0-9_-]{1,16}$/.test(m)) ? m : '';
   function lobby(host, o){
     o = o || {};
@@ -482,7 +483,7 @@
     // slim (меню): игра не выбрана — «Быстрая игра» ведёт туда, где сейчас больше людей и есть место (никого нет — «Клеточки»)
     const busiest = () => { const n = {}; for (const r of rows || []) if (!r.full && gameOk(r.game) && r.game !== 'umode') n[r.game] = (n[r.game] || 0) + (+r.players || 0); return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || 'klet2'; };
     const qb = btn('hub-btn jn-quick', '⚡ Быстрая игра', () => { pre(); quickPlay(f.game || (o.slim ? busiest() : 'klet2'), qb, x); });
-    const cb = btn('hub-btn hub-btn3 jn-create', '＋ Создать комнату', () => createSheet(f.game || 'klet2', x));
+    const cb = btn('hub-btn hub-btn3 jn-create', o.srv ? '＋ Создать сервер' : '＋ Создать комнату', () => createSheet(f.game || 'klet2', x));
     if (x.codeOnly) qb.hidden = true;   // черновик / по ссылке: в общие комнаты не попадает
     const form = el('form', 'jn-codef');
     const inp = el('input', 'jn-codei'); inp.type = 'text'; inp.maxLength = 6; inp.placeholder = 'Код комнаты'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Код комнаты из 6 знаков'); inp.setAttribute('autocapitalize', 'characters');
@@ -498,7 +499,8 @@
     });
     acts.append(qb, cb, form);
     sec.appendChild(acts);
-    if (o.slim) { qb.title = 'Сразу в комнату, где есть люди и место. Никого нет — комната создастся сама, поиграют боты'; sec.appendChild(el('small', 'jn-hint', '⚡ — сразу в комнату, где есть люди. Код дал друг — впиши его. Список комнат и «Создать комнату» — на странице игры.')); }
+    if (o.slim) inp.placeholder = 'Код';
+    if (o.slim) { qb.title = 'Сразу в комнату, где есть люди и место. Никого нет — комната создастся сама, поиграют боты'; sec.appendChild(el('small', 'jn-hint', '⚡ — сразу туда, где есть люди. Есть код друга — впиши. Серверы и «Создать сервер» — на странице игры.')); }
     // T-175: прямое соединение без сервера-посредника — только с друзьями (правило адреса), говорим честно
     const relayNote = el('div', 'jn-note'); relayNote.hidden = true; sec.appendChild(relayNote);
     const filt = el('div', 'jn-filt');
@@ -554,7 +556,7 @@
       if (o.slim && allLink) allLink.textContent = show.length ? 'Комнаты: ' + show.length + ' →' : 'Все комнаты →';
       box.textContent = '';
       if (!show.length) {
-        state(x.codeOnly ? 'Арена ещё не выложена — комнаты только по коду: создай комнату и дай другу код.' : all.length ? 'Под фильтр ничего не подошло — сними галочки.' : 'Пока никто не играет. Нажми «Быстрая игра» — комната создастся сама, а боты поиграют с тобой, пока не придут люди.');
+        state(x.codeOnly ? 'Арена ещё не выложена — комнаты только по коду: создай комнату и дай другу код.' : all.length ? 'Под фильтр ничего не подошло — сними галочки.' : o.srv ? 'Серверов пока нет. Нажми «Играть с людьми» или «Создать сервер» — твой сервер сразу появится в этом списке, а боты поиграют с тобой, пока не придут люди.' : 'Пока никто не играет. Нажми «Быстрая игра» — комната создастся сама, а боты поиграют с тобой, пока не придут люди.');
         return;
       }
       for (const r of show.slice(0, limit)) box.appendChild(rowEl(r, fr.get(r.code), pre));
@@ -818,5 +820,5 @@
   if (doc) { if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else init(); }
 
   root.D37Join = { ON, GAMES, server, avail, list, quick, bridge, lobby, setTarget, loaded, closed, onMode, joinError, mountGame, decorate, profileJoin, partyJoin, partyLeave,
-    parseTarget, joinTarget, who, inviteLink, roomSheet, inviteSheet, createSheet, get state(){ return st; } };
+    parseTarget, joinTarget, who, inviteLink, roomSheet, inviteSheet, createSheet, quickPlay, get state(){ return st; } };
 })();

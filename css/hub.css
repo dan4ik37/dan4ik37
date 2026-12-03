@@ -435,8 +435,8 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .hv-cov.has .hv-emo{display:none}
 .hv-cov img{position:absolute;max-width:none;display:block}
 .hv-shot{inset:0;width:100%;height:100%;object-fit:cover}
-/* открытка 1200×630: рисунок справа (x 780–1200, y 157–472) — в карточке виден только он */
-.hv-art{width:285.7%;height:200%;left:-185.7%;top:-49.8%}
+/* открытка 1200×630: рисунок справа (x 740–1200, y 142–487) — в карточке виден только он */
+.hv-art{width:260.9%;height:182.6%;left:-160.9%;top:-41.2%}
 .hv-age,.hv-on{position:absolute;font:800 10.5px/1 'Montserrat',system-ui,sans-serif;font-style:normal;padding:4px 6px;border-radius:7px;color:#fff;background:rgba(0,0,0,.62)}
 .hv-age{left:6px;top:6px}
 .hv-on{left:6px;bottom:6px;background:rgba(21,128,61,.92)}
@@ -465,7 +465,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 @media (min-width:900px){
   .hv-bar{margin:0;padding:2px 0 6px;flex-wrap:wrap;overflow:visible}
   .hv-util{min-height:36px}
-  .hv-util-v{max-width:none}
+
   .hv-me-fr{max-width:320px}
   .jn.jn-slim{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 12px}
   .jn-slim .jn-head{order:1;flex:0 0 auto}
@@ -474,7 +474,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
   .jn-slim .jn-hint{order:3;flex:1 1 260px}
   .jn-slim .jn-back,.jn-slim .jn-note,.jn-slim .jn-list{order:4;flex:1 1 100%}
   .hv-strip{grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));overflow:visible;margin:0;padding:2px 0 0;gap:14px 12px}
-  .hv-strip-cont{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+  .hv-strip.hv-strip-cont{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
   .hv .hc-strip{grid-auto-columns:160px}
 }
 @media (min-width:1500px){.hv-strip{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
@@ -514,3 +514,34 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .md-util{font:700 13px/1 'Montserrat',system-ui,sans-serif;color:#fff;padding:10px 12px;border-radius:999px;cursor:pointer;background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.22)}
 .md-util:hover{background:rgba(0,0,0,.42)}
 .md-util .hub-ts{font-weight:600;opacity:.9}
+.md-util .hub-ts{display:inline-block;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+@media (min-width:900px){.hv-util-v{max-width:26ch}}
+/* ── HUB V2, шаг 2 (владелец 04.12): сначала мультиплеер, «Создать сервер», друзья ── */
+.md-play-mp{border:0;cursor:pointer}
+.md-play[hidden],.md-mk[hidden]{display:none}
+.md2 .md-rooms .jn-quick,.md2 .md-rooms .jn-create{display:none}   /* «Играть с людьми» и «Создать сервер» — наверху страницы */
+.md2 .md-rooms .jn-list{min-height:0}
+.md-stat-mp{background:rgba(34,197,94,.16)}
+.md-stat-solo{background:rgba(var(--fg-rgb),.12)}
+.md-coop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px;border-radius:14px;background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.16)}
+.md-coop-h{font:800 13.5px/1.2 'Montserrat',system-ui,sans-serif;flex:1 1 100%}
+.md-coop-f{display:flex;gap:6px;flex:1 1 180px;min-width:0}
+.md-coop-i{flex:1 1 auto;min-width:0;width:8ch;font:700 14px/1.2 'Montserrat',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff}
+.md-coop-i::placeholder{letter-spacing:normal;text-transform:none;color:rgba(255,255,255,.7);font-weight:600}
+.md-coop-made{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.md-coop-code{font:900 20px/1 'Montserrat',system-ui,sans-serif;letter-spacing:.14em;padding:0 4px}
+.md-coop-go{text-decoration:none;background:rgba(253,230,138,.95);color:#1f2937;border-color:transparent}
+.md-coop-go:hover{background:#fde68a}
+.md-coop-n{flex:1 1 100%;font-size:12px;line-height:1.35;opacity:.85}
+/* друзья: кто во что играет */
+.hv-frs{display:flex;flex-direction:column;gap:6px}
+.hv-fr{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 6px 6px 10px;border-radius:12px;background:rgba(var(--fg-rgb),.04);border:1px solid var(--line)}
+.hv-fr.here{border-color:rgba(34,197,94,.5);background:rgba(34,197,94,.1)}
+.hv-fr-n{flex:0 1 auto;min-width:0;max-width:40%;padding:0;border:0;background:none;cursor:pointer;color:var(--text-hi);font:800 13.5px/1.2 'Montserrat',system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:32px}
+.hv-fr-a{flex:1 1 auto;min-width:0;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hv-fr-j{flex:0 0 auto;font:800 12.5px/1 'Montserrat',system-ui,sans-serif;padding:9px 12px;border-radius:999px;border:0;cursor:pointer;color:#fff;background:linear-gradient(135deg,#22c55e,#0ea5a3)}
+.hv-fr-more{color:var(--muted);font-size:12.5px}
+.hv-friends[hidden]{display:none}
+@media (min-width:900px){.hv-friends .hv-frs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}}
+/* открытка 1200×630 на странице игры: правая половина с рисунком (x 600–1200, y 146–484) */
+.md2 .md-pic img.md-art{inset:auto;width:200%;height:186.4%;left:-100%;top:-43.2%;max-width:none;object-fit:fill}
