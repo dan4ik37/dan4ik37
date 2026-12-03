@@ -233,7 +233,7 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
         await A.ev(`document.querySelector('.vc [data-v="join"]').click(), 1`); await A.until(`D37Calls.voiceInfo()?.channel === 0`, 20000);
         await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1200);
         const p3 = await pillBox(A);
-        ok(p3 && p2 && Math.abs(p3.x - p2.x) < 6 && Math.abs(p3.y - p2.y) < 6, 'A: after reload the bar is where it was left', { p2, p3 });
+        ok(p3 && p2 && (Math.abs(p3.x - p2.x) < 6 || Math.abs(p3.x + p3.w - p2.x - p2.w) < 6) && Math.abs(p3.y - p2.y) < 6, 'A: after reload the bar is where it was left (same edge; its width follows the clock)', { p2, p3 });
         // collapse: a tap on the bar body makes it a small round button; a tap on it opens it again
         const pc = p3 || p2;
         await A.tap(pc.x + 18, pc.y + pc.h / 2, false); await sleep(300);
