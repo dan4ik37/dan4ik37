@@ -974,7 +974,7 @@
       addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', end); addEventListener('pointercancel', end);
     });
     // перетащили — это не нажатие (ни кнопка, ни «свернуть»)
-    pillEl.addEventListener('click', ev => { if (Date.now() - PD.eat < 400) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+    pillEl.addEventListener('click', ev => { if (Date.now() - PD.eat < 150) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
     addEventListener('resize', () => { if (pillEl && !pillEl.hidden) pillPlace(); });
     // вошёл в игру / вышел (классы html и body) — своё место для игры и сайта
     PD.mo = new MutationObserver(() => { if (pillEl && !pillEl.hidden && (inGame() ? 'g' : 's') !== PD.ctx) pillPlace(); });
@@ -990,16 +990,17 @@
     const h = mini
       ? `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><span class="cp-ic" aria-hidden="true">${vb ? '🔊' : '📞'}</span>${R?.mute ? '<span class="cp-mm" aria-hidden="true">🔇</span>' : ''}`
       : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : S.title)}</b><span class="cp-t"></span><button type="button" data-p="mute" title="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb ? `<button type="button" data-p="deaf" title="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="open" title="Открыть разговор" aria-label="Открыть разговор">⤢</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
-    if (force || h !== pillEl._h) {
-      pillEl._h = h; pillEl.innerHTML = h;
-      // ширина изменилась (имя, часы, 🎧): своё место пересчитать, чтобы плашка у края не уезжала за экран
-      if (PILL_DRAG && !PD.drag && pillEl.classList.contains('cp-free') && !pillEl.hidden) {
+    if (force || h !== pillEl._h) { pillEl._h = h; pillEl.innerHTML = h; }
+    const te = pillEl.querySelector('.cp-t'); if (te && te.textContent !== t) te.textContent = t;
+    // ширина меняется (имя, часы, число людей, 🎧): плашка у края не должна вылезать за экран — своё место пересчитать
+    if (PILL_DRAG && !PD.drag && pillEl.classList.contains('cp-free') && !pillEl.hidden) {
+      const r = pillEl.getBoundingClientRect();
+      if (r.right > vw() - PM + 1 || r.bottom > vh() - PM + 1 || r.left < PM - 1 || r.top < PM - 1) {
         const sv = PD.pos[PD.ctx];
-        if (sv && Number.isFinite(sv.fx)) pillAt(PM + sv.fx * Math.max(0, vw() - pillEl.offsetWidth - 2 * PM), PM + sv.fy * Math.max(0, vh() - pillEl.offsetHeight - 2 * PM));
-        else { const r = pillEl.getBoundingClientRect(); pillAt(r.left, r.top); }
+        if (sv && Number.isFinite(sv.fx)) pillAt(PM + sv.fx * Math.max(0, vw() - r.width - 2 * PM), PM + sv.fy * Math.max(0, vh() - r.height - 2 * PM));
+        else pillAt(r.left, r.top);
       }
     }
-    const te = pillEl.querySelector('.cp-t'); if (te && te.textContent !== t) te.textContent = t;
     if (PILL_DRAG) {
       pillEl.title = mini ? `${S.title || 'Разговор'}${t ? ' · ' + t : ''} — нажми, чтобы развернуть; перетащи — подвинуть` : 'Нажми — свернуть; перетащи — подвинуть';
       pillEl.setAttribute('aria-label', mini ? 'Голосовой: развернуть плашку' : 'Плашка разговора');
