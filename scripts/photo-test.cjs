@@ -341,7 +341,7 @@ function fakeIDB(){
   ok(vj.rewrites.some(r => r.source === '/tools/photo' && r.destination === '/api/pages?page=photo'), 'vercel.json: /tools/photo → серверная страница');
   ok(/\|photo[|)]/.test(sw) && /fabric@\\d\+/.test(sw), 'sw.js: /photo без сети, fabric.js в кэше');   // после photo в списке разделов появился hub («|photo|hub)»)
   ok(/id="photo-page"/.test(idx) && /js\/apps\/apps\.js/.test(idx) && /href="\/tools\/photo"/.test(idx), 'index.html: раздел, загрузчик, ссылка в подвале');
-  ok(/<a href="\/photo" data-route="photo"[^>]*>🖼 Фоторедактор<\/a>/.test(idx) && /<a class="today-card" href="\/photo"/.test(games) && /mq-item" href="\/photo"/.test(idx), 'видно на сайте: пункт меню, карточка на главной, бегущая строка');
+  ok(/<a href="\/photo" data-route="photo"[^>]*>🖼 Фото<span class="nav-long">редактор<\/span><\/a>/.test(idx) && /<a class="today-card" href="\/photo"/.test(games) && /mq-item" href="\/photo"/.test(idx), 'видно на сайте: пункт меню, карточка на главной, бегущая строка');
   ok(idx.indexOf('js/apps/apps.js') > 0 && idx.indexOf('js/apps/apps.js') < idx.indexOf('<script>routerStart()</script>'), 'загрузчик подключён до старта роутера');   // сам вызов, а не слово routerStart() в комментарии в начале файла
   ok(/id: 'photo',\s+age: '0\+'/.test(games) && /photo: \[0, ''\]/.test(read('api/_lib/age.js')), 'карточка «Фоторедактор» 0+ и метка возраста');
   ok(/\/tools\/photo/.test(read('js/ui/hotkeys.js')) && /D37Photo\?\.active/.test(read('js/ui/hotkeys.js')), 'поиск по сайту и клавиши сайта не мешают редактору');

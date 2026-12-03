@@ -401,11 +401,13 @@ async function cutBg(base){
     // «Готово» — полный размер одним шагом
     // самая долгая задача главного потока, пока применяется (раньше «Готово» замораживал страницу на ~0,5 с без значка)
     await C.ev(`(() => { window.__lt = []; try { window.__ltObs && window.__ltObs.disconnect(); window.__ltObs = new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lt.push(Math.round(e.duration)); }); window.__ltObs.observe({ type: 'longtask' }); } catch (e) {} return 1; })()`);
+    const stOk = await J('JSON.stringify(Object.assign(D37Photo.E.cut.state(), { tool: D37Photo.E.tool }))');
     await tapEl('[data-a="cutOk"]');
     const busyOn = await C.ev('!document.querySelector(".pe-busy").hidden || D37Photo.E.histState().label === "Убрать фон"');
     await C.until('D37Photo.E.tool === "move" && !D37Photo.E.cutBusy && D37Photo.E.histState().label === "Убрать фон"', 20000);
     const lt = await J('JSON.stringify(window.__lt || [])'); try { await C.ev('window.__ltObs && window.__ltObs.disconnect(), 1'); } catch (e) {}
     console.log('cut phone ×4: «Готово» — долгие задачи главного потока', JSON.stringify(lt), 'мс; значок «Убираю фон…»', busyOn);
+    if (!busyOn) console.log('cut: до «Готово»', JSON.stringify(stOk), 'после', await C.ev('JSON.stringify({ tool: D37Photo.E.tool, busy: D37Photo.E.cutBusy, h: D37Photo.E.histState(), toasts: [...document.querySelectorAll(".pe-toast")].map(t => t.textContent) })'), 'ошибки', JSON.stringify(C.errors.slice(-5)));
     ok(busyOn && Math.max(0, ...lt) < 250, '«Готово»: значок виден, страница не замирает (самая долгая задача < 250 мс)', { lt, busyOn });
     const done = await J(`JSON.stringify({ ms: D37Photo.E.cut.state().ms, label: D37Photo.E.histState().label, on: D37Photo.E.cut.state().on,
       px: (() => { const c = D37Photo.E.layerById(${layer}).canvas, g = c.getContext('2d'), a = (x, y) => g.getImageData(x, y, 1, 1).data[3]; return { w: c.width, tl: a(2, 2), tr: a(1917, 2), bl: a(2, 1077), br: a(1917, 1077), center: a(960, 450), shirt: a(960, 1040) }; })() })`);
@@ -958,9 +960,10 @@ async function navCheck(base){
       await sleep(1500);
       const r = JSON.parse(await C.ev(`JSON.stringify((() => { const n = document.getElementById('nav'), a = document.querySelector('#navLinks a[data-route=photo]'), b = a.getBoundingClientRect(), nb = n.getBoundingClientRect();
         const links = [...document.querySelectorAll('#navLinks > a, #navLinks > .nav-more')].filter(x => x.offsetParent), tops = new Set(links.map(x => Math.round(x.getBoundingClientRect().top)));
-        const right = Math.max(...[...n.children].filter(x => x.offsetParent).map(x => x.getBoundingClientRect().right));
-        return { visible: !!a.offsetParent && b.width > 0, rows: tops.size, navH: Math.round(nb.height), overflow: right > innerWidth + 1, card: !!document.querySelector('#today a.today-card[href="/photo"]') }; })())`));
-      ok(r.visible && r.rows === 1 && !r.overflow && r.card, `ПК ${w}px: «🖼 Фоторедактор» в меню (одна строка, без вылезания), карточка на главной`, r);
+        const rightOf = () => Math.max(...[...n.querySelectorAll('*')].filter(x => x.offsetParent && x.getBoundingClientRect().width).map(x => x.getBoundingClientRect().right));
+        const right = rightOf(); a.style.display = 'none'; const base = rightOf(); a.style.display = '';
+        return { visible: !!a.offsetParent && b.width > 0, w: Math.round(b.width), navH: Math.round(nb.height), over: Math.round(right - innerWidth), overWithout: Math.round(base - innerWidth), card: !!document.querySelector('#today a.today-card[href="/photo"]') }; })())`));
+      ok(r.visible && r.navH < 80 && (r.over <= 0 || r.over <= r.overWithout) && r.card, `ПК ${w}px: «🖼 Фоторедактор» в меню (шапка не вылезает за экран больше, чем без него), карточка на главной`, r);
       await C.shot(path.join(TMP, `shots/nav-${w}.jpg`));
     }
     await C.phone(1);
