@@ -6,6 +6,7 @@
 //  soak  — случайные команды, нажатия и жесты N минут (по умолчанию 10): 0 ошибок, падений нет, память не растёт;
 //  leak  — 20 раз (leak 40 — 40) открыть/закрыть раздел (/photo ↔ /): память после сборки мусора не растёт;
 //  ui    — настоящими касаниями на профиле телефона: кисть, щипок, надпись, обрезка 9:16, слои, «↶»;
+//  cut   — «🧹 Фон» (убрать фон без ИИ) касаниями на телефоне, ЦП ×4: нажатие, щипок, «Вернуть», «Готово», PNG с прозрачными углами;
 //  shot  — снимки телефона и компьютера (D37_TMP/shots).
 // Chrome — переменная CHROME; профиль и временное — D37_TMP (по умолчанию M:\d37\claude-tmp\photo, диск C у владельца полный).
 // Внешние адреса, кроме jsDelivr (основа fabric.js) и шрифтов Google, заблокированы — проверяем свой код.
@@ -91,6 +92,7 @@ async function chrome(tag){
     close: async () => { try { ws.close(); } catch (e) {} proc.kill(); await sleep(600); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} },
   };
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable'); await send('Inspector.enable').catch(() => {});
+  await send('Page.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});   // проверки ничего не скачивают (кнопки «Скачать» — в никуда)
   await send('Network.setBlockedURLs', { urls: BLOCK });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('d37_age_ask',String(Date.now()+864e6));localStorage.setItem('d37_app',JSON.stringify({x:1,v:1}))}catch(e){}` });
   return C;
@@ -322,6 +324,122 @@ async function aiBg(base){
     const u = JSON.parse(await C.ev(RUN('undo')));
     const back = await C.ev(`D37Photo.E.layerById(${id}).canvas.getContext('2d').getImageData(20, 20, 1, 1).data[3]`);
     ok(u.ok && back === 255, '«↶» вернул фон', back);
+    ok(realErrors(C.errors).length === 0, 'без ошибок', realErrors(C.errors));
+  } finally { await C.close(); }
+}
+
+// 🧹 «Убрать фон» без ИИ — настоящими касаниями на профиле телефона (ЦП ×4): фото 1920×1080 с ровным фоном (рисуется в странице,
+// файлов в репозитории нет) → «🧹 Фон» → нажатие на фон → щипок не ломает → «Вернуть» и «↶» → «Готово» → PNG через обычный
+// экспорт (в «Мои материалы»; скачиваний нет) → в PNG углы прозрачные, середина — нет; «↶ / ↷»; правка заново; тёмная и светлая тема
+async function cutBg(base){
+  const C = await chrome('cut');
+  const J = async e => JSON.parse(await C.ev(e, 120000));
+  try {
+    await C.phone(4);
+    await openEditor(C, base);
+    const tapEl = async sel => { const r = await C.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); if (!r) throw new Error('нет ' + sel); await C.touch('touchStart', [{ x: r.x, y: r.y, id: 1 }]); await C.touch('touchEnd', []); await sleep(300); };
+    const view = async () => JSON.parse(await C.ev(`JSON.stringify((() => { const E = D37Photo.E, v = E.cv.viewportTransform, r = E.cv.upperCanvasEl.getBoundingClientRect(); return { l: r.left, t: r.top, v: Array.from(v), w: E.doc.w, h: E.doc.h }; })())`));
+    const S = (V, x, y) => ({ x: V.l + V.v[0] * x + V.v[4], y: V.t + V.v[3] * y + V.v[5] });
+    await tapEl('[data-a="startClose"]');   // стартовая карточка закрыта (иначе она под пальцем)
+    // кадр «с вебкамеры»: стена с перепадом света и шумом, волосы, лицо, шея, кофта
+    const layer = await C.ev(`(async () => { const W = 1920, H = 1080, c = new OffscreenCanvas(W, H), g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#9aa7b8'); gr.addColorStop(1, '#c9cfd6'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#28408a'; g.beginPath(); g.ellipse(W / 2, H + 120, 560, 480, 0, 0, 6.29); g.fill();
+      g.fillStyle = '#dcaa8c'; g.fillRect(W / 2 - 90, 560, 180, 260);
+      g.fillStyle = '#2d2019'; g.beginPath(); g.ellipse(W / 2, 400, 270, 300, 0, Math.PI, 2 * Math.PI); g.fill();
+      g.fillStyle = '#dcaa8c'; g.beginPath(); g.ellipse(W / 2, 450, 230, 280, 0, 0, 6.29); g.fill();
+      const id = g.getImageData(0, 0, W, H), d = id.data; let s = 9; for (let i = 0; i < d.length; i += 4) { s = (s * 1103515245 + 12345) >>> 0; const n = (s >>> 28) - 8; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+      g.putImageData(id, 0, 0);
+      const b = await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 }); const r = await D37Photo.E.openBlob(b, 'вебкамера'); return r.layer; })()`, 60000);
+    ok(layer > 0 && (await C.ev('D37Photo.E.doc.w')) === 1920, 'фото 1920×1080 открыто', layer);
+    await tapEl('.pe-tool[data-tool="cut"]');
+    await sleep(400);
+    const st0 = await J('JSON.stringify(D37Photo.E.cut.state())');
+    ok(st0.on && st0.layer === layer && (await C.ev('!!document.querySelector(".pe-cutm [data-cutm=pick].on")')), '«🧹 Фон»: сеанс на фото, панель с режимами', st0);
+    // крупные кнопки под палец
+    const small = await C.ev(`[...document.querySelectorAll('.pe-panel button:not([disabled]), .pe-tools button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && (r.height < 40 || r.width < 34); }).length`);
+    ok(small === 0, 'кнопки панели не меньше 40 px', small);
+    // нажатие на фон (верхний левый угол) — настоящим касанием
+    let V = await view();
+    const p1 = S(V, 60, 60);
+    await C.touch('touchStart', [{ x: p1.x, y: p1.y, id: 1 }]); await C.touch('touchEnd', []);
+    await C.until('D37Photo.E.cut.state().steps === 1', 10000);
+    const ms1 = await J('JSON.stringify(D37Photo.E.cut.state().ms)');
+    // второе нажатие — справа внизу (если там ещё фон — уберёт; если уже — подсказка, шага нет)
+    const p2 = S(V, 1880, 1040);
+    await C.touch('touchStart', [{ x: p2.x, y: p2.y, id: 1 }]); await C.touch('touchEnd', []);
+    await sleep(800);
+    const ms2 = await J('JSON.stringify(D37Photo.E.cut.state())');
+    const prevA = await J(`JSON.stringify((() => { const o = D37Photo.E.layerById(${layer}).obj, e = o._element, g = e.getContext('2d'), a = (x, y) => g.getImageData(Math.round(x * e.width), Math.round(y * e.height), 1, 1).data[3]; return { w: e.width, corner: a(0.01, 0.01), corner2: a(0.99, 0.02), face: a(0.5, 0.42), shirt: a(0.5, 0.95) }; })())`);
+    console.log('cut phone ×4: подготовка', ms1.prep, 'мс; нажатие 1:', ms1.tap, 'мс; нажатие 2:', ms2.ms.tap, 'мс (шагов', ms2.steps + ')', JSON.stringify(prevA));
+    ok(prevA.w <= 1024 && prevA.corner === 0 && prevA.corner2 === 0 && prevA.face === 255 && prevA.shirt === 255, 'на экране: фон прозрачный, лицо и кофта на месте (копия ≤ 1024 px)', prevA);
+    await C.shot(path.join(TMP, 'shots/pe-cut-preview.jpg'));
+    // щипок в режиме «Фон» — приближает и не добавляет шагов
+    const z0 = await C.ev('D37Photo.E.cv.getZoom()'), c0 = S(V, 960, 540), pt = d => [{ x: c0.x - d / 2, y: c0.y, id: 1 }, { x: c0.x + d / 2, y: c0.y, id: 2 }];
+    await C.touch('touchStart', pt(80)); for (let i = 1; i <= 6; i++) await C.touch('touchMove', pt(80 + 30 * i)); await C.touch('touchEnd', []);
+    await sleep(300);
+    const z1 = await C.ev('D37Photo.E.cv.getZoom()'), stp = await C.ev('D37Photo.E.cut.state().steps');
+    ok(z1 > z0 * 1.5 && stp === ms2.steps, 'щипок: приближает, нажатием не считается', { z0, z1, stp });
+    await tapEl('.pe-zoom'); await sleep(300);
+    // «Вернуть» кистью в углу → там снова видно; «↶» убирает мазок
+    await tapEl('[data-cutm="restore"]');
+    V = await view();
+    const a = S(V, 40, 200), b = S(V, 300, 200);
+    await C.touch('touchStart', [{ x: a.x, y: a.y, id: 1 }]); for (let i = 1; i <= 8; i++) await C.touch('touchMove', [{ x: a.x + (b.x - a.x) * i / 8, y: a.y, id: 1 }]); await C.touch('touchEnd', []);
+    await sleep(500);
+    const rs = await J(`JSON.stringify({ steps: D37Photo.E.cut.state().steps, a: (() => { const S = D37Photo.E.layerById(${layer}).obj._element; return S.getContext('2d').getImageData(Math.round(170 / 1920 * S.width), Math.round(200 / 1080 * S.height), 1, 1).data[3]; })() })`);
+    ok(rs.steps === ms2.steps + 1 && rs.a === 255, '«Вернуть»: мазок пальцем вернул фон под кистью, один шаг', rs);
+    await tapEl('[data-a="undo"]');
+    const ru = await J(`JSON.stringify({ steps: D37Photo.E.cut.state().steps, a: (() => { const S = D37Photo.E.layerById(${layer}).obj._element; return S.getContext('2d').getImageData(Math.round(170 / 1920 * S.width), Math.round(200 / 1080 * S.height), 1, 1).data[3]; })() })`);
+    ok(ru.steps === ms2.steps && ru.a < 80, '«↶» убрал мазок «Вернуть»', ru);
+    await tapEl('[data-cutm="pick"]');
+    // «Готово» — полный размер одним шагом
+    await tapEl('[data-a="cutOk"]');
+    await C.until('D37Photo.E.tool === "move"', 20000);
+    const done = await J(`JSON.stringify({ ms: D37Photo.E.cut.state().ms, label: D37Photo.E.histState().label, on: D37Photo.E.cut.state().on,
+      px: (() => { const c = D37Photo.E.layerById(${layer}).canvas, g = c.getContext('2d'), a = (x, y) => g.getImageData(x, y, 1, 1).data[3]; return { w: c.width, tl: a(2, 2), tr: a(1917, 2), bl: a(2, 1077), br: a(1917, 1077), center: a(960, 450), shirt: a(960, 1040) }; })() })`);
+    console.log('cut phone ×4: «Готово» в полный размер', done.ms.full, 'мс', JSON.stringify(done.px));
+    ok(!done.on && done.label === 'Убрать фон' && done.px.w === 1920, '«Готово»: один шаг «Убрать фон», слой в полный размер', done);
+    // PNG — обычным экспортом (в «Мои материалы», без скачивания), прозрачность читаем из самого файла
+    const ex = await J(`D37Tools.run('photo', 'export', { to: 'assets', format: 'png', name: 'без фона' }).then(async r => {
+      if (!r.ok) return JSON.stringify(r);
+      const g = await D37Assets.get(r.result.asset), bmp = await createImageBitmap(g.blob), c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      const a = (px, py) => x.getImageData(px, py, 1, 1).data[3];
+      return JSON.stringify({ ok: true, type: g.blob.type, bytes: g.blob.size, w: bmp.width, h: bmp.height, tl: a(1, 1), tr: a(1918, 1), bl: a(1, 1078), br: a(1918, 1078), center: a(960, 450), shirt: a(960, 1040) });
+    })`);
+    console.log('cut: PNG', JSON.stringify(ex));
+    ok(ex.ok && ex.type === 'image/png' && ex.w === 1920 && ex.h === 1080, 'экспорт PNG 1920×1080', ex);
+    ok(ex.tl === 0 && ex.tr === 0 && ex.bl === 0 && ex.br === 0, 'PNG: все четыре угла — прозрачность 0', ex);
+    ok(ex.center === 255 && ex.shirt === 255, 'PNG: лицо и кофта — 255', ex);
+    // «↶ / ↷» всего шага
+    await J(RUN('undo'));
+    const u = await C.ev(`D37Photo.E.layerById(${layer}).canvas.getContext('2d').getImageData(2, 2, 1, 1).data[3]`);
+    await J(RUN('redo'));
+    const rd = await C.ev(`D37Photo.E.layerById(${layer}).canvas.getContext('2d').getImageData(2, 2, 1, 1).data[3]`);
+    ok(u === 255 && rd === 0, '«↶» вернул фон, «↷» снова убрал', { u, rd });
+    // правка заново: «🧹 Фон» на том же слое — прежние нажатия на месте; «Отмена» ничего не портит
+    await tapEl('.pe-tool[data-tool="cut"]');
+    const again = await J('JSON.stringify(D37Photo.E.cut.state())');
+    ok(again.on && again.steps === ms2.steps, 'открыл «Фон» снова — прежние нажатия на месте (можно поправить)', again);
+    await tapEl('[data-a="cutNo"]');
+    const after = await J(`JSON.stringify({ tool: D37Photo.E.tool, a: D37Photo.E.layerById(${layer}).canvas.getContext('2d').getImageData(2, 2, 1, 1).data[3], label: D37Photo.E.histState().label })`);
+    ok(after.tool === 'move' && after.a === 0 && after.label === 'Убрать фон', '«Отмена» — работа как была', after);
+    // команда для ИИ: cutBg по точкам — тот же путь
+    await J(RUN('new', { w: 640, h: 360, bg: '#3366cc' }));
+    await J(RUN('layerNew', { fill: '#ffcc00' }));
+    await J(RUN('draw', { points: [[320, 180]], size: 120, color: '#ff0000' }));
+    const cb = await J(RUN('cutBg', { points: [[5, 5]], tolerance: 20, edge: 0 }));
+    const cbp = await J(`JSON.stringify((() => { const c = D37Photo.E.activeLayer().canvas, g = c.getContext('2d'); return { tl: g.getImageData(5, 5, 1, 1).data[3], mid: g.getImageData(320, 180, 1, 1).data[3] }; })())`);
+    ok(cb.ok && cbp.tl === 0 && cbp.mid === 255 && cb.result.removed > 0.5, 'команда cutBg: жёлтое убрано до красного круга', { cb, cbp });
+    // светлая тема сайта: редактор — «тёмный остров», панель читается
+    await J(RUN('undo')); await tapEl('.pe-tool[data-tool="cut"]');
+    await C.shot(path.join(TMP, 'shots/pe-cut-dark.jpg'));
+    await C.ev(`document.documentElement.setAttribute('data-theme', 'light'); 1`); await sleep(400);
+    await C.shot(path.join(TMP, 'shots/pe-cut-light.jpg'));
+    const th = await J(`JSON.stringify((() => { const p = getComputedStyle(document.querySelector('.pe-panel')), t = getComputedStyle(document.querySelector('.pe-hint')), b = getComputedStyle(document.querySelector('.pe-cutm .pe-big span')); return { bg: p.backgroundColor, hint: t.color, btn: b.color }; })())`);
+    const lum = s => { const m = String(s).match(/\d+(\.\d+)?/g).map(Number); return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
+    ok(lum(th.bg) < 0.2 && lum(th.hint) > 0.45 && lum(th.btn) > 0.6, 'светлая тема: панель «Фона» тёмная, текст светлый (читается)', th);
+    await C.ev(`document.documentElement.removeAttribute('data-theme'); 1`);
     ok(realErrors(C.errors).length === 0, 'без ошибок', realErrors(C.errors));
   } finally { await C.close(); }
 }
@@ -580,6 +698,7 @@ async function shots(base){
     if (MODE === 'ui' || MODE === 'all') await ui(base);
     if (MODE === 'proj' || MODE === 'all') await proj(base);
     if (MODE === 'ai' || (MODE === 'all' && !process.env.D37_NO_AI)) await aiBg(base);
+    if (MODE === 'cut' || MODE === 'all') await cutBg(base);
     if (MODE === 'load' || MODE === 'all') await load(base);
     if (MODE === 'big' || MODE === 'all') await big(base);
     if (MODE === 'idle' || MODE === 'all') await idle(base);
