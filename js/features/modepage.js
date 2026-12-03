@@ -229,7 +229,7 @@
 
     const grid = el('div', 'md-grid');
     wrap.append(grid);
-    if (v2 && (m.id === 'e-play' || m.id === 'e-creative')) worldOpts(wrap, m, play, pic, grid);
+    if (v2 && (m.id === 'e-play' || m.id === 'e-creative')) worldOpts(wrap, m, play, pic, grid, info.querySelector('.md-minis'));
     // ── кто играет сейчас ──
     const now = el('section', 'md-card md-now');
     const nowH = el('h2', 'md-h2', '🟢 Сейчас играют'), nowB = el('div', 'md-people');
@@ -343,7 +343,7 @@
   // ═══ HUB_V2: настройки главного мира на его странице — то, что было в большой плитке «Играть» меню: «Где появиться» (и другие
   // планеты), «Твой путь», сохранение; плюс графика, «Как играть», снимки, «Позвать друга». Творческий мир — своё сохранение и те же кнопки.
   // настройки мира на его странице: сохранение, «Где появиться», «Твой путь», графика / как играть / снимки (плотный блок)
-  async function worldOpts(wrap, m, play, pic, before){
+  async function worldOpts(wrap, m, play, pic, before, minis){
     const h = window.D37Hub, U = h && h._ui; if (!U) return;
     const main = m.id === 'e-play';
     const sec = el('section', 'md-card md-opts');
@@ -354,17 +354,13 @@
     const has = !!(rec && rec.bytes && rec.bytes.length);
     if (main && !has) { play.href = '/hub/play/new'; pic.href = '/hub/play/new'; play.textContent = '▶ Новый мир'; }
     else if (has) play.textContent = '▶ Продолжить';
-    const top = el('div', 'md-opts-top');
-    top.append(el('p', 'md-saved', has ? '💾 ' + h.fmtMin(rec.gt) + ' в игре · ' + (rec.cloud && rec.cloud.on && !rec.cloud.dirty ? 'в облаке ☁️' : 'в этом браузере')
+    sec.append(el('p', 'md-saved', has ? '💾 ' + h.fmtMin(rec.gt) + ' в игре · ' + (rec.cloud && rec.cloud.on && !rec.cloud.dirty ? 'в облаке ☁️' : 'в этом браузере')
       : main ? 'Новый мир начнётся клеткой в приливной луже. Всё сохраняется само.' : 'Мир ещё не начат. Всё сохраняется само — отдельно от главного мира.'));
-    const row = el('div', 'md-utils');
-    const b = (id, text, fn) => { const x = el('button', 'md-util', text); x.type = 'button'; x.dataset.tile = id; x.addEventListener('click', fn); row.appendChild(x); return x; };
+    const b = (id, text, fn) => { const x = el('button', 'md-mini', text); x.type = 'button'; x.dataset.tile = id; x.addEventListener('click', fn); minis.appendChild(x); return x; };
     if (main) b('save', '💾 Сохранение', U.saveSheet);
     const g = b('gfx', '✨ Графика: ', () => { U.gfxPick(null); g.querySelector('.md-gfx').textContent = U.gfxNow().label; }); g.appendChild(el('span', 'md-gfx', U.gfxNow().label));
     b('howto', '🎓 Как играть', U.howto);
     b('shots', '📸 Снимки', () => U.shotsSheet());
-    top.append(row);
-    sec.append(top);
     if (main) {
       const sp = el('div', 'hub-spawn'); U.fillSpawn(sp, has ? rec : null);
       sec.append(sp, U.pathPanel(h.pathStep(has ? rec : null)));
@@ -438,9 +434,9 @@
       if (!rows.length) { box.appendChild(el('div', 'jn-empty', SR.avail() ? 'Серверов пока нет. Нажми «Играть с людьми» или «Создать сервер» — твой сервер сразу появится в этом списке.' : 'Нет связи с сайтом — список серверов не виден. Попробуй позже.')); return; }
       for (const r of rows.slice(0, 30)) box.appendChild(serverRow(m.icon, 'Сервер ' + r.nick + (r.mine ? ' (твой)' : ''), m.title + ' · ждёт игроков', 'до ' + r.max, () => SR.join(m.id, r.code)));
     };
+    grid.append(sec);
     const off = SR.watch(paint);
     paint();
-    grid.append(sec);
   }
   // «Серверы» главного мира: открытые миры игроков (lane N: прямое соединение, список — join-p2p.js) и вход по коду
   function worldServers(grid){
@@ -461,8 +457,8 @@
       box.textContent = '';
       for (const r of rows.slice(0, 30)) { const row = serverRow('🌍', String(r.name || 'Мир игрока').slice(0, 40), 'Твой мир · общий', r.players + ' / ' + r.max, () => go('/hub/play?join=' + r.code)); if (r.full) row.querySelector('.jn-go').disabled = true; box.appendChild(row); }
     };
-    const t = setInterval(tick, 10000); tick();
     grid.append(sec);
+    const t = setInterval(tick, 10000); tick();
   }
 
   // ═══ Ссылки «ⓘ» на карточках игр и плитках (внутри ссылки на игру — поэтому не <a>, а .md-dot[data-md] + обработчик; имя data-md своё: data-mode уже есть у чата) ═══

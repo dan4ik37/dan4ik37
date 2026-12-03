@@ -143,7 +143,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       // ── главный мир ──
       await C.ev(GO('/hub/mode/e-play'));
       ok(await C.until(`!!document.querySelector('.md2 .md-opts .hub-path')`, 8000), 'страница «Твой мир»: блок настроек');
-      let p = await C.ev(`(() => ({ play: document.querySelector('a.md-play').getAttribute('href'), txt: document.querySelector('a.md-play').textContent, chips: [...document.querySelectorAll('.md-opts a.hub-chip')].map(a => a.getAttribute('href')), utils: [...document.querySelectorAll('.md-opts [data-tile]')].map(b => b.dataset.tile), h: document.querySelector('.md-h1').textContent.trim(),
+      let p = await C.ev(`(() => ({ play: document.querySelector('a.md-play').getAttribute('href'), txt: document.querySelector('a.md-play').textContent, chips: [...document.querySelectorAll('.md-opts a.hub-chip')].map(a => a.getAttribute('href')), utils: [...document.querySelectorAll('.md-minis [data-tile]')].map(b => b.dataset.tile), h: document.querySelector('.md-h1').textContent.trim(),
         mp: !!document.querySelector('.md-acts button.md-play-mp'), pic: document.querySelector('.md-pic img')?.getAttribute('src') || '', srv: !!document.querySelector('.md-rooms.md-srv .jn-codei') }))()`);
       ok(p.play === '/hub/play/new' && /Новый мир/.test(p.txt) && p.chips.includes('/hub/play/tribe') && p.chips.includes('/hub/play/large') && p.chips.includes('/hub/play/random') && /Твой мир/.test(p.h), 'без сохранения: «Новый мир», «Пропустить к племени», другие планеты', p);
       ok(p.mp && p.srv && p.pic.indexOf('img/hub/') === 0, '«Играть с людьми» — большая кнопка рядом с «Играть», блок «Серверы», чистый кадр игры', p.pic);
@@ -163,7 +163,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       p = await C.ev(`(() => ({ play: document.querySelector('a.md-play').getAttribute('href'), chips: [...document.querySelectorAll('.md-opts a.hub-chip')].map(a => a.getAttribute('href')), on: (document.querySelector('.md-opts .hub-path-s.on .hub-path-n') || {}).textContent || '', saved: document.querySelector('.md-saved').textContent,
         fresh: !!document.querySelector('.md-opts button.hub-chip-x'), optsH: Math.round(document.querySelector('.md-opts').getBoundingClientRect().height) }))()`);
       ok(p.play === '/hub/play' && ['/hub/play', '/hub/play/home', '/hub/play/orbit', '/hub/play/large', '/hub/play/random'].every(x => p.chips.includes(x)) && p.fresh, '«Где я был», «Домой в лагерь», «С орбиты», «Новый мир…», планеты', p.chips);
-      ok(p.on === 'Посёлок' && /25 мин/.test(p.saved) && await C.ev(noOverflow) && p.optsH <= (mobile ? 340 : 200), '«Твой путь» показывает шаг из сохранения; блок настроек невысокий', { on: p.on, h: p.optsH });
+      ok(p.on === 'Посёлок' && /25 мин/.test(p.saved) && await C.ev(noOverflow) && p.optsH <= (mobile ? 300 : 170), '«Твой путь» показывает шаг из сохранения; блок настроек невысокий', { on: p.on, h: p.optsH });
       ok(await C.until(`/Мир Совы/.test(document.querySelector('.md-srv .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-srv .jn-row .jn-n').textContent === '2 / 4'`, 8000), 'открытый сервер мира виден в списке: название и «2 / 4»');
       await C.shot(`hub2-${tag}-world.png`);
       await C.ev(`document.querySelector('.md-srv .jn-row .jn-go').click(), true`);

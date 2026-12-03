@@ -148,7 +148,7 @@
       strip.appendChild(contCard(it, it.tag || '', /^(\/|#\/)[A-Za-z0-9/_.%?=&#-]*$/.test(it.play) ? it.play : it.href, 'Играть'));
       if (strip.childElementCount >= 6) break;
     }
-    paintNow(wrap);
+    paintNow(wrap); fit(wrap);
   }
 
   // ═══ Строка мелких кнопок (бывшие плитки): те же действия; data-tile — прежние имена ═══
@@ -258,6 +258,16 @@
     }
   }
 
+  // ПК (ряды сеткой): в каждом ряду — ровно одна полная строка карточек, без одиноких хвостов; что не влезло, открывается по «Все →»
+  // (на телефоне ряды листаются вбок — там видно всё)
+  const WIDE = () => { try { return matchMedia('(min-width:900px)').matches; } catch (e) { return false; } };
+  function fit(wrap){
+    for (const strip of wrap.querySelectorAll('.hv-strip')) {
+      let cols = 0; if (WIDE()) { try { cols = getComputedStyle(strip).gridTemplateColumns.split(' ').filter(Boolean).length; } catch (e) {} }
+      [...strip.children].forEach((c, i) => c.classList.toggle('hv-x', cols > 0 && i >= cols));
+    }
+  }
+
   // ═══ Меню ═══
   function menu(host){
     if (!host) return;
@@ -300,7 +310,10 @@
     // «кто онлайн» слушаем, пока меню на странице: ушли со страницы (или меню перерисовано) — слушатели снимаются сразу
     const onOnline = () => { if (!wrap.isConnected) { off(); return; } paintNow(wrap); };
     const onRoute = () => setTimeout(() => { if (!wrap.isConnected) off(); }, 0);
-    const off = () => { root.removeEventListener('d37:online', onOnline); root.removeEventListener('d37:route', onRoute); };
+    let rt = 0; const onSize = () => { clearTimeout(rt); rt = setTimeout(() => { if (wrap.isConnected) fit(wrap); else off(); }, 150); };
+    const off = () => { root.removeEventListener('d37:online', onOnline); root.removeEventListener('d37:route', onRoute); root.removeEventListener('resize', onSize); };
+    root.addEventListener('resize', onSize);
+    fit(wrap);
     root.addEventListener('d37:online', onOnline);
     root.addEventListener('d37:route', onRoute);
   }

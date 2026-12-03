@@ -566,8 +566,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .hc-mk-line .hc-mkb{flex:0 0 auto}
 /* ПК: каждый ряд — ровно одна полная строка карточек (что не влезло — по «Все →»), без одиноких хвостов */
 @media (min-width:900px){
-  .hv-strip:not(.hv-strip-cont){grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden;padding:4px 2px 2px;margin:-2px -2px 0}
-  .hv-strip.hv-strip-cont{grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden}
+  .hv-strip>.hv-x{display:none}   /* не влезло в строку (считает hub2.js fit) */
 }
 /* страница игры: кнопки */
 .md-play-mp:disabled{opacity:.55;cursor:default}
@@ -607,3 +606,6 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 @media (max-width:640px){.md-opts .hub-path-s{flex-direction:column;gap:3px}}
 .hv-cov>*,.md2 .md-pic>*{grid-area:1 / 1}
 @media (max-width:899px){.hv-strip-cont>.hv-cont:nth-child(n+4){display:none}}
+.jn-slim .jn-note{display:none}   /* про сервер-посредник говорит страница игры и список серверов */
+.md-opts .hub-chip{font-size:12px;padding:7px 10px}
+.md-opts .hub-spawn{gap:5px}
