@@ -21,6 +21,13 @@ const DIAG = `(D37JoinP2P.diag() || {})`;
 const MARKS = `(() => { const h = D37Hub._st.h, a = h && h.state && h.state.app; let p = {}; try { p = JSON.parse(a.planet_stats()); } catch (e) {}
   const g = h.gameStats() || {}, s = h.stats() || {}, j = D37JoinP2P.state() || {};
   return { radius: p.radius_m, parts: g.parts, drops: g.drops, chars: s.characters, links: j.links | 0, host: !!j.host, failed: j.failed || '', remote: !!(a && a.world_remote && a.world_remote()) }; })()`;
+// lane M 04.12 (release check 03.12: A 26 / B 17 drops): what lies on the ground as the page's own save has it — the home
+// region's `drops` (item @ x,z to the metre), the player's place, the region count — so a mismatch says WHAT differs
+const DROPS = `(() => { try { const b = D37Hub._st.h.save(); const t = new TextDecoder('utf-8', { fatal: false }).decode(b);
+  const i = t.indexOf('drops:'); const seg = i < 0 ? '' : t.slice(i, t.indexOf(']', i) + 1);
+  const list = [...seg.matchAll(/\\("([^"]+)",\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)\\)\\)/g)].map(m => m[1] + '@' + Math.round(+m[2]) + ',' + Math.round(+m[4])).sort();
+  const pl = /player:\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)/.exec(t);
+  return { n: list.length, list: list.slice(0, 40), player: pl ? [Math.round(+pl[1]), Math.round(+pl[3])] : null, regions: (t.match(/key:/g) || []).length }; } catch (e) { return { err: String(e).slice(0, 120) }; } })()`;
 const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
 
 (async () => {
@@ -61,7 +68,9 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     ok(/p2p member/.test(await B.ev('D37Hub.debugLine()')), 'B: строка F3 с диагностикой', await B.ev('D37Hub.debugLine()'));
     await sleep(10000);
     const mA = await A.ev(MARKS), mB = await B.ev(MARKS);
-    ok(mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops, 'A и B: один мир — та же планета, те же постройки и предметы на земле', { a: mA, b: mB });
+    const sameAB = mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops;
+    if (!sameAB) console.log('    drops A ' + JSON.stringify(await A.ev(DROPS)) + ' | drops B ' + JSON.stringify(await B.ev(DROPS)));
+    ok(sameAB, 'A и B: один мир — та же планета, те же постройки и предметы на земле', sameAB ? { a: mA, b: mB } : { a: mA, b: mB, dropsA: await A.ev(DROPS), dropsB: await B.ev(DROPS) });
     ok(await B.until(`(() => { const d = ${DIAG}; return !d.cause && (D37JoinP2P.state() || {}).links >= 1; })()`, 2000), 'B: через 10 с всё ещё в мире A');
 
     // ═══ 2б. мир считает хозяин (lane C 03.12, продолжение lane N): страница читает состояние власти движка (mode_state:

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "board",
+  "title": "Крестики-нолики",
+  "scene": "board",
+  "engine": {
+    "channel": "preview"
+  },
+  "values": {}
+}
