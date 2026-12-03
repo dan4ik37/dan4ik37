@@ -125,6 +125,14 @@ Gap list (what exists vs Photoshop essentials, ordered by value for a streamer m
 
 Flags (photo-cmds.js, one-line rollback each): `PRO_MOVE`, `PRO_TEXT`, `PRO_LAYERS`, `PRO_SEL` (`CUT_BG` as before).
 
+Numbers 03.12 (headless Chrome, phone profile 412×915, CPU ×4, PC busy with other lanes): drag of a layer in a 1920×1080 project with
+5 layers — 116–142 frames/s, canvas render p50 2–4 ms / p95 3.5–10.7 ms, JS heap +0.9 MB over 90 drag steps; «🧹 Фон» «Готово» —
+longest main-thread task 50 ms (before: one 420–525 ms freeze), apply 330 ms in the worker; leak 20 open/close (desktop) — page
+−7.1 MB per cycle, JS heap +0.8 MB total, DOM +29 nodes, canvases 2 → 2, GPU process after the low-memory signal 516 MB (start 562).
+Tests: photo-test 205; photo-e2e smoke 43, ui 7, proj 10, cut 19, move 11, text 8, layers 6, sel 9, leak 6, shot 1, nav.
+Site header: at 1181–1599 px the item is «🖼 Фото» and nav gaps are smaller; at 1200 px the header overflowed by 254 px already before
+this branch (owner's nav has too many items for that width) — not fixed here.
+
 ## 5. Numbers (22.10.2026) and tests
 
 Headless Chrome 155 on the owner's PC (RTX 5060 Ti), phone profile 412×915 DPR 2.6, CPU ×4 unless noted; memory = private bytes of
@@ -142,7 +150,7 @@ all processes of that Chrome **over the home page** (min of 3 after GC), page (r
 | «🪄 Убрать фон» (`ai`, PC) | first use ≈ 9 s including ≈ 8 MB download (U²-Netp + ORT wasm), undo restores pixels |
 | Project and draft (`proj`, phone profile) | save → open gives identical layers, pixels, text, adjustments, blend; undo returns the previous work; leave with edits → draft → «↩ Продолжить» restores all layers; leave and return at once → same editor; broken file → clear error, work intact |
 
-Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
+Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|move|text|layers|sel|nav|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
 `E:\claude-tmp\photo`), `node scripts/photo-test.cjs` (182, no browser: D37Tools, D37Assets with a fake IndexedDB, D37AI,
 D37PhotoCmds incl. the project format and hostile files, D37PhotoCut on a drawn webcam frame, wiring of routes/sitemap/sw/index/games/age). Not done on real devices
 (iPhone/Android) — only emulation.
