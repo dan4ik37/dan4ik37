@@ -260,9 +260,14 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
       ok(g0 && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts at a screen edge, over none of the game HUD', { g0, hit0 });
       await B.shot('B-pill-game-phone-light');
       if (g0) {
+        // a tap on the round button opens the bar; it stays on screen and off the HUD
+        await B.tap(g0.x + g0.w / 2, g0.y + g0.h / 2, true); await sleep(400);
+        const gx = await pillBox(B), hitx = await overHud(B);
+        ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx });
+        await B.shot('B-pill-game-open-phone-light');
         const btns = await B.ev(`[...document.querySelectorAll('.call-pill button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.p, Math.round(r.width), Math.round(r.height), r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight]; })`);
         ok(btns.length >= 3 && btns.every(b => b[1] >= 30 && b[2] >= 30 && b[3]), 'B: bar buttons are big enough and on screen', btns);
-        await B.drag(g0.x + 12, g0.y + g0.h / 2, 60, 300, true); await sleep(300);
+        await B.drag(gx.x + 12, gx.y + gx.h / 2, 60, 300, true); await sleep(300);
         const g1 = await pillBox(B);
         ok(g1 && Math.abs(g1.y + g1.h / 2 - 300) < 40, 'B: the bar follows a finger', { g0, g1 });
         await B.ev(`document.querySelector('.call-pill [data-p="mute"]').click(), 1`); await sleep(200);
