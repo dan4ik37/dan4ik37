@@ -7,6 +7,7 @@
 //  leak  — 20 раз (leak 40 — 40) открыть/закрыть раздел (/photo ↔ /): память после сборки мусора не растёт;
 //  ui    — настоящими касаниями на профиле телефона: кисть, щипок, надпись, обрезка 9:16, слои, «↶»;
 //  move  — ✥ «Двигать» на телефоне, ЦП ×4, 5 слоёв 1920×1080: кадры/с при перетаскивании, привязка, щипок по слою, полоса, клавиши;
+//  text  — 🔤 стили надписи (Ютуб, Огонь), дуга, свечение, PNG, проект, «↶»;
 //  cut   — «🧹 Фон» (убрать фон без ИИ) касаниями на телефоне, ЦП ×4: нажатие, щипок, «Вернуть», «Готово», PNG с прозрачными углами;
 //  shot  — снимки телефона и компьютера (D37_TMP/shots).
 // Chrome — переменная CHROME; профиль и временное — D37_TMP (по умолчанию M:\d37\claude-tmp\photo, диск C у владельца полный).
@@ -799,6 +800,45 @@ async function moveTool(base){
   } finally { await C.close(); }
 }
 
+// 🔤 Надписи для превью (PRO_TEXT) на телефоне: стили кнопками (Ютуб, Огонь — градиент), дуга, свечение, плашка; «↶»; PNG; проект
+async function textFx(base){
+  const C = await chrome('text');
+  const J = async e => JSON.parse(await C.ev(e, 120000));
+  try {
+    await C.phone(4);
+    await openEditor(C, base);
+    const tapEl = async sel => { const r = await C.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); if (!r) throw new Error('нет ' + sel); await C.touch('touchStart', [{ x: r.x, y: r.y, id: 1 }]); await C.touch('touchEnd', []); await sleep(350); };
+    await tapEl('[data-a="startClose"]');
+    await J(RUN('new', { w: 1280, h: 720, bg: '#203040' }));
+    await tapEl('.pe-tool[data-tool="text"]');
+    await tapEl('[data-a="textNew"]');
+    const chips = await J(`JSON.stringify([...document.querySelectorAll('.pe-tps .pe-tp')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.tp, Math.round(r.height)]; }))`);
+    ok(chips.length === 7 && chips.every(c => c[1] >= 44), 'панель «Текст»: 7 готовых стилей, кнопки ≥ 44 px', chips);
+    await tapEl('.pe-tp[data-tp="yt"]');
+    const yt = await J('JSON.stringify((() => { const o = D37Photo.E.activeLayer().obj; return { font: o.fontFamily, fill: o.fill, sw: o.strokeWidth, size: o.fontSize, shadow: !!o.shadow, label: D37Photo.E.histState().label }; })())');
+    ok(yt.font === 'Russo One' && yt.fill === '#ffffff' && yt.sw === Math.round(yt.size * 0.12) && yt.shadow && yt.label === 'Текст', 'стиль «Ютуб»: белый, обводка 12 %, тень — одним шагом', yt);
+    await tapEl('.pe-tp[data-tp="fire"]');
+    const fire = await J('JSON.stringify((() => { const L = D37Photo.E.activeLayer(), o = L.obj; return { grad: !!(o.fill && o.fill.colorStops), stops: o.fill && o.fill.colorStops && o.fill.colorStops.map(s => s.color), fx: L.fx }; })())');
+    ok(fire.grad && fire.stops[0] === '#ffe14a' && fire.stops[1] === '#ff3b00', 'стиль «Огонь»: градиент жёлтый → красный', fire);
+    const arc = await J(RUN('textEdit', { arc: 120, glow: '#00e5ff', box: 'none' }));
+    const af = await J('JSON.stringify((() => { const L = D37Photo.E.activeLayer(), o = L.obj; return { path: !!o.path, h: o.height, glow: o.shadow && o.shadow.color, arc: L.fx.arc, info: D37Photo.E.layerInfo(L) }; })())');
+    ok(arc.ok && af.path && af.arc === 120 && af.glow === '#00e5ff' && af.info.arc === 120 && af.info.fill2 === '#ff3b00', 'дуга 120° и свечение (команда, как у ИИ)', af);
+    // экспорт: надпись нарисована (в центре не цвет фона)
+    const ex = await J(`D37Tools.run('photo', 'export', { to: 'assets', format: 'png', name: 'надпись' }).then(async r => { if (!r.ok) return JSON.stringify(r); const g = await D37Assets.get(r.result.asset), bmp = await createImageBitmap(g.blob), c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      const d = x.getImageData(0, 0, bmp.width, bmp.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0x20) + Math.abs(d[i + 1] - 0x30) + Math.abs(d[i + 2] - 0x40) > 60) n++; return JSON.stringify({ ok: true, n, w: bmp.width }); })`);
+    ok(ex.ok && ex.n > 4000, 'PNG: надпись с дугой и градиентом нарисована', ex);
+    // проект: эффекты сохраняются
+    const pj = await J(`(async () => { const E = D37Photo.E, b = await E.saveProject(); await E.openProject(b, 'т'); const L = E.doc.layers.find(l => l.type === 'text'); return JSON.stringify({ fx: L.fx, path: !!L.obj.path, grad: !!(L.obj.fill && L.obj.fill.colorStops) }); })()`);
+    ok(pj.fx.arc === 120 && pj.fx.fill2 === '#ff3b00' && pj.fx.glow === '#00e5ff' && pj.path && pj.grad, 'проект .d37photo: дуга, градиент, свечение на месте', pj);
+    // «↶» трижды (проект, дуга, «Огонь») → «Ютуб»
+    await J(RUN('undo')); await J(RUN('undo')); await J(RUN('undo'));
+    const back = await J('JSON.stringify((() => { const L = D37Photo.E.doc.layers.find(l => l.type === "text"), o = L.obj; return { fill: o.fill, path: !!o.path, fx: L.fx }; })())');
+    ok(back.fill === '#ffffff' && !back.path && !back.fx.fill2, '«↶» вернул стиль «Ютуб» (без градиента и дуги)', back);
+    await C.shot(path.join(TMP, 'shots/pe-text-phone.jpg'));
+    ok(realErrors(C.errors).length === 0 && !C.crashes.length, 'без ошибок', realErrors(C.errors));
+  } finally { await C.close(); }
+}
+
 (async () => {
   const port = await pickPort();
   const srv = startServe(port);
@@ -812,6 +852,7 @@ async function moveTool(base){
     if (MODE === 'ai' || (MODE === 'all' && !process.env.D37_NO_AI)) await aiBg(base);
     if (MODE === 'cut' || MODE === 'all') await cutBg(base);
     if (MODE === 'move' || MODE === 'all') await moveTool(base);
+    if (MODE === 'text' || MODE === 'all') await textFx(base);
     if (MODE === 'load' || MODE === 'all') await load(base);
     if (MODE === 'big' || MODE === 'all') await big(base);
     if (MODE === 'idle' || MODE === 'all') await idle(base);

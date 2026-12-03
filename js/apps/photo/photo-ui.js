@@ -157,19 +157,21 @@
         title = '🔤 Текст';
         if (!L || L.type !== 'text') h = `<p class="pe-hint">Нажми на фото — там появится надпись. Или:</p><div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="textNew">➕ Надпись по центру</button></div>`;
         else {
-          const ob = L.obj;
-          h = `<textarea class="pe-text" maxlength="500" rows="2" aria-label="Текст надписи">${esc(ob.text)}</textarea>
+          const ob = L.obj, fx = L.fx || {}, col = typeof ob.fill === 'string' ? ob.fill : (fx.c || '#ffffff');
+          h = (PC.PRO_TEXT ? `<div class="pe-tps" role="group" aria-label="Готовые стили">${Object.entries(PC.TEXT_PRESETS).map(([k, P]) => `<button type="button" class="pe-tp pe-tp-${k}" data-tp="${k}">${esc(P.ru)}</button>`).join('')}</div>` : '') +
+            `<textarea class="pe-text" maxlength="500" rows="2" aria-label="Текст надписи">${esc(ob.text)}</textarea>
             <label class="pe-sel"><span>Шрифт</span><select data-t="font">${PC.FONT_NAMES.map(f => `<option${f === ob.fontFamily ? ' selected' : ''} style="font-family:'${esc(f)}'">${esc(f)}</option>`).join('')}</select></label>
             ${slider('tsize', 'Размер', 8, Math.max(400, Math.round(E.doc.h / 2)), Math.round(ob.fontSize))}
-            ${colorRow('tcolor', ob.fill)}
+            ${colorRow('tcolor', col)}
             <div class="pe-row pe-toggles">
               <button type="button" class="pe-mini${ob.fontWeight === 'bold' ? ' on' : ''}" data-t="bold"><b>Ж</b></button>
               <button type="button" class="pe-mini${ob.fontStyle === 'italic' ? ' on' : ''}" data-t="italic"><i>К</i></button>
               <button type="button" class="pe-mini${ob.shadow ? ' on' : ''}" data-t="shadow">Тень</button>
               ${['left', 'center', 'right'].map(al => `<button type="button" class="pe-mini${ob.textAlign === al ? ' on' : ''}" data-t="align" data-v="${al}">${al === 'left' ? '⇤' : al === 'center' ? '↔' : '⇥'}</button>`).join('')}
             </div>
-            ${slider('tstroke', 'Обводка', 0, 40, Math.round(ob.strokeWidth || 0))}
+            ${slider('tstroke', 'Обводка', 0, PC.PRO_TEXT ? Math.min(60, Math.max(40, Math.round(ob.fontSize / 3))) : 40, Math.round(ob.strokeWidth || 0))}
             <label class="pe-sel"><span>Цвет обводки</span><input type="color" data-t="stroke" value="${esc(String(ob.stroke || '#000000').slice(0, 7))}"></label>
+            ${PC.PRO_TEXT ? fxRows(fx) : ''}
             <div class="pe-row"><button type="button" class="pe-mini" data-a="textNew">➕ Ещё надпись</button></div>`;
         }
       } else if (p === 'adjust') {
@@ -238,6 +240,12 @@
       return `<div class="pe-row pe-align" role="group" aria-label="Выровнять">${ALIGN.map(([k, ic, t]) => `<button type="button" class="pe-mini" data-align="${k}" title="${t}" aria-label="${t}">${ic}</button>`).join('')}</div>
         <div class="pe-row"><button type="button" class="pe-mini${E.snap ? ' on' : ''}" data-a="snap" aria-pressed="${E.snap}">🧲 Привязка к краям и центру</button></div>`;
     }
+    // 🔤 эффекты надписи: градиент, свечение, плашка (вкл/выкл + свой цвет), дуга
+    const FX = [['fill2', '🌈 Градиент', '#ff3b00'], ['glow', '✨ Свечение', '#ff2bd6'], ['box', '▭ Плашка', '#ff1e3c']];
+    function fxRows(fx){
+      return `<p class="pe-hint">Эффекты:</p>${FX.map(([k, t, d]) => `<div class="pe-fx"><button type="button" class="pe-mini${fx[k] ? ' on' : ''}" data-fx="${k}" data-def="${d}" aria-pressed="${!!fx[k]}">${t}</button><input type="color" data-fxc="${k}" value="${esc(String(fx[k] || d).slice(0, 7))}" aria-label="${t}: цвет"></div>`).join('')}` +
+        slider('tarc', 'Дуга (− чашей, + аркой)', -180, 180, Math.round(fx.arc || 0), 5);
+    }
     function colorRow(k, cur){
       return `<div class="pe-colors" role="group" aria-label="Цвет">${SWATCHES.map(c => `<button type="button" class="pe-sw${String(cur).toLowerCase() === c ? ' on' : ''}" data-c="${k}" data-v="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}<input type="color" data-c="${k}" value="${esc(String(cur || '#000000').slice(0, 7))}" aria-label="Свой цвет"></div>`;
     }
@@ -254,7 +262,7 @@
       const t = e.target, k = t.dataset.k, L = A();
       if (!k) {
         if (t.dataset.c && t.type === 'color') previewColor(t.dataset.c, t.value);
-        if (t.classList.contains('pe-text') && L && L.type === 'text') { if (!ui.drag) ui.drag = { k: 'text', L, v0: L.obj.text }; L.obj.set('text', t.value || ' '); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); E.cv.requestRenderAll(); }
+        if (t.classList.contains('pe-text') && L && L.type === 'text') { if (!ui.drag) ui.drag = { k: 'text', L, v0: L.obj.text }; L.obj.set('text', t.value || ' '); L.obj.initDimensions && L.obj.initDimensions(); E.applyFx(L); L.obj.setCoords(); E.cv.requestRenderAll(); }
         return;
       }
       const v = +t.value;
@@ -268,7 +276,8 @@
       if (!L) return;
       if (k.startsWith('adj:')) { const R = (ui.drag && ui.drag.L) || RT(); if (!R) return; if (!ui.drag) ui.drag = { k, L: R, v0: Object.assign({}, R.adj) }; R.adj[k.slice(4)] = v; E.previewFilters(R); }
       else if (k === 'lop') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.opacity }; L.obj.set('opacity', v / 100); L.obj.dirty = true; E.cv.requestRenderAll(); }
-      else if (k === 'tsize' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.fontSize }; L.obj.set('fontSize', v); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); E.cv.requestRenderAll(); }
+      else if (k === 'tsize' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.fontSize }; L.obj.set('fontSize', v); L.obj.initDimensions && L.obj.initDimensions(); E.applyFx(L); L.obj.setCoords(); E.cv.requestRenderAll(); }
+      else if (k === 'tarc' && L.type === 'text' && L.fx) { if (!ui.drag) ui.drag = { k, L, v0: L.fx.arc || 0 }; L.fx.arc = v; E.applyFx(L); E.cv.requestRenderAll(); }
       else if (k === 'tstroke' && L.type === 'text') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.strokeWidth }; L.obj.set('strokeWidth', v); E.cv.requestRenderAll(); }
     }
     function onChange(e){
@@ -277,6 +286,7 @@
       if (t.dataset.c && t.type === 'color') { commitColor(t.dataset.c, t.value); return; }
       if (t.dataset.t === 'font') { const L = A(); if (L) run('textEdit', { layer: L.id, font: t.value }); return; }
       if (t.dataset.t === 'stroke') { const L = A(); if (L) run('textEdit', { layer: L.id, stroke: t.value }); return; }
+      if (t.dataset.fxc) { const L = A(); if (L && L.type === 'text') run('textEdit', { layer: L.id, [t.dataset.fxc]: t.value }); return; }
       if (t.dataset.l === 'blend') { const L = A(); if (L) run('layer', { layer: L.id, blend: t.value }); return; }
       if (t.dataset.s) { sizeLinked(t); return; }
       if (!k || !d || d.k !== k) { ui.drag = null; return; }
@@ -286,6 +296,7 @@
       else if (k === 'lop') { L.obj.set('opacity', d.v0); run('layer', { layer: L.id, opacity: v }); }
       else if (k === 'tsize') { L.obj.set('fontSize', d.v0); run('textEdit', { layer: L.id, size: v }); }
       else if (k === 'tstroke') { L.obj.set('strokeWidth', d.v0); run('textEdit', { layer: L.id, strokeWidth: v }); }
+      else if (k === 'tarc') { L.fx.arc = d.v0; E.applyFx(L); run('textEdit', { layer: L.id, arc: v }); }
     }
     function commitText(v){
       const d = ui.drag, L = A(); ui.drag = null;
@@ -333,6 +344,8 @@
       if (b.dataset.scale) { const i = E.info(); $('[data-s="w"]').value = Math.round(i.w * +b.dataset.scale); $('[data-s="h"]').value = Math.round(i.h * +b.dataset.scale); return; }
       if (b.dataset.long) { const i = E.info(), k = +b.dataset.long / Math.max(i.w, i.h); $('[data-s="w"]').value = Math.round(i.w * k); $('[data-s="h"]').value = Math.round(i.h * k); return; }
       if (b.dataset.c && b.dataset.v) { previewColor(b.dataset.c, b.dataset.v); commitColor(b.dataset.c, b.dataset.v); if (b.dataset.c === 'bcolor') later('panel'); return; }
+      if (b.dataset.tp) { if (L && L.type === 'text') run('textEdit', { layer: L.id, preset: b.dataset.tp }); return; }
+      if (b.dataset.fx) { if (L && L.type === 'text' && L.fx) { const k = b.dataset.fx, inp = $(`[data-fxc="${k}"]`); run('textEdit', { layer: L.id, [k]: L.fx[k] ? 'none' : ((inp && inp.value) || b.dataset.def) }); } return; }
       if (b.dataset.t) {
         if (!L || L.type !== 'text') return;
         const t = b.dataset.t, ob = L.obj;

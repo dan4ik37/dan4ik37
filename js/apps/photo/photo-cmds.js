@@ -185,7 +185,7 @@
   function cleanLayer(l, size){
     if (!l || typeof l !== 'object') throw perr('слой — не объект');
     const name = cleanStr(l.name, 60) || 'Слой';
-    if (l.t === 'text') return { t: 'text', name, locked: !!l.locked, p: cleanProps(l.p, true) };
+    if (l.t === 'text') return { t: 'text', name, locked: !!l.locked, p: cleanProps(l.p, true), fx: cleanFx(l.fx) };
     if (l.t !== 'raster') throw perr('неизвестный вид слоя');
     const cw = +l.cw, ch = +l.ch;
     if (!(Number.isInteger(cw) && Number.isInteger(ch) && cw >= 1 && ch >= 1 && cw <= PROJ_MAX_SIDE && ch <= PROJ_MAX_SIDE)) throw perr('размер слоя');
@@ -235,6 +235,39 @@
   // ✥ «Двигать» как в Фотошопе (03.12): привязка к центру и краям холста и других слоёв с линиями-подсказками, поворот липнет к 0/45/90°,
   // на телефоне палец на слое + второй палец — щипком размер и поворот слоя, полоса действий слоя над холстом. Откат — false
   const PRO_MOVE = true;
+  // 🔤 Надписи для превью и мемов (03.12): готовые стили (толстая обводка, тень, градиент, свечение, плашка), дуга. Откат — false
+  const PRO_TEXT = true;
+  // Стили надписи: обводка — доля размера шрифта (толще на крупном тексте); 'none' — выключить градиент / свечение / плашку
+  const TEXT_PRESETS = {
+    yt:     { ru: 'Ютуб', font: 'Russo One', color: '#ffffff', stroke: '#000000', sw: 0.12, shadow: true, fill2: 'none', glow: 'none', box: 'none' },
+    yellow: { ru: 'Жёлтый', font: 'Montserrat', bold: true, color: '#ffe000', stroke: '#000000', sw: 0.14, shadow: true, fill2: 'none', glow: 'none', box: 'none' },
+    fire:   { ru: '🔥 Огонь', font: 'Russo One', color: '#ffe14a', fill2: '#ff3b00', stroke: '#2a0600', sw: 0.1, shadow: true, glow: 'none', box: 'none' },
+    neon:   { ru: 'Неон', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#ff7be6', sw: 0.03, shadow: false, fill2: 'none', glow: '#ff2bd6', box: 'none' },
+    meme:   { ru: 'Мем', font: 'Oswald', bold: true, color: '#ffffff', stroke: '#000000', sw: 0.08, shadow: false, fill2: 'none', glow: 'none', box: 'none' },
+    plate:  { ru: 'Плашка', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#000000', sw: 0, shadow: false, fill2: 'none', glow: 'none', box: '#ff1e3c' },
+    clean:  { ru: 'Чисто', font: 'Montserrat', bold: true, color: '#ffffff', stroke: '#000000', sw: 0, shadow: false, fill2: 'none', glow: 'none', box: 'none', arc: 0 },
+  };
+  // стиль → аргументы команды text / textEdit для шрифта размера size (явные аргументы сильнее стиля)
+  function presetArgs(name, size, a){
+    const P = TEXT_PRESETS[name]; if (!P) return a;
+    const o = { font: P.font, color: P.color, stroke: P.stroke, strokeWidth: Math.min(60, Math.round((size || 64) * P.sw)), shadow: P.shadow, fill2: P.fill2, glow: P.glow, box: P.box };
+    if (P.bold != null) o.bold = P.bold; if (P.arc != null) o.arc = P.arc;
+    const out = Object.assign(o, a); delete out.preset; return out;
+  }
+  // путь дуги для надписи шириной w (градусы: + — аркой ∩, − — чашей ∪) → строка SVG-пути или '' (без дуги)
+  function arcPath(w, deg){
+    const d = clamp(+deg || 0, -340, 340); if (Math.abs(d) < 1 || !(w > 0)) return '';
+    const th = Math.abs(d) * Math.PI / 180, R = w / th, s = R * Math.sin(th / 2), y = R * (1 - Math.cos(th / 2)) * (d > 0 ? 1 : -1);
+    const f = n => Math.round(n * 100) / 100;
+    return `M ${f(-s)} ${f(y)} A ${f(R)} ${f(R)} 0 ${th > Math.PI ? 1 : 0} ${d > 0 ? 1 : 0} ${f(s)} ${f(y)}`;
+  }
+  // чужой проект: эффекты надписи (только известные поля)
+  function cleanFx(fx){
+    const o = { c: '', fill2: '', arc: 0, glow: '', box: '' }; if (!fx || typeof fx !== 'object') return o;
+    for (const k of ['c', 'fill2', 'glow', 'box']) { const c = color(fx[k]); if (c) o[k] = c; }
+    const a = +fx.arc; if (Number.isFinite(a)) o.arc = clamp(Math.round(a), -340, 340);
+    return o;
+  }
   // ═══ Схемы команд «d37 v1» инструмента photo ═══
   const LAYER = { type: ['integer', 'string'], description: 'номер слоя из info или "active" (выбранный)', default: 'active' };
   const COLOR = { type: 'string', pattern: COLOR_RE, description: 'цвет: #rrggbb, rgba(…) или название (red, жёлтый…)' };
@@ -250,6 +283,13 @@
     align: { type: 'string', enum: ['left', 'center', 'right'] }, shadow: { type: 'boolean', description: 'тень под буквами' },
     angle: NUM(-360, 360), name: { type: 'string', maxLength: 60 },
   };
+  if (PRO_TEXT) Object.assign(TEXT_PROPS, {
+    preset: { type: 'string', enum: Object.keys(TEXT_PRESETS), description: 'готовый стиль для превью: yt (белый, толстая чёрная обводка), yellow, fire (градиент), neon (свечение), meme, plate (плашка), clean' },
+    fill2: { type: 'string', pattern: COLOR_RE, description: 'второй цвет — градиент сверху (color) вниз (fill2); none — без градиента' },
+    glow: { type: 'string', pattern: COLOR_RE, description: 'свечение этим цветом; none — без' },
+    box: { type: 'string', pattern: COLOR_RE, description: 'плашка (прямоугольник) этим цветом под надписью; none — без' },
+    arc: NUM(-340, 340, 'дуга в градусах: + аркой ∩, − чашей ∪, 0 — прямо'),
+  });
   const SCHEMAS = {
     info:       { title: 'Что открыто: размер, слои, выбранный слой', args: obj({}) },
     new:        { title: 'Новый пустой документ', undoable: true, args: obj({ w: INT(16, 8192), h: INT(16, 8192), bg: { type: 'string', pattern: COLOR_RE, default: '#ffffff', description: 'фон; transparent — прозрачный' }, name: { type: 'string', maxLength: 60 } }, ['w', 'h']) },
@@ -296,7 +336,7 @@
 
   if (!CUT_BG) delete SCHEMAS.cutBg;
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, CUT_BG, PRO_MOVE, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

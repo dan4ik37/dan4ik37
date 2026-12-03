@@ -214,6 +214,19 @@ function fakeIDB(){
   ok(T.validate('phototest', 'export', { format: 'jpeg', quality: 90 }).ok && !T.validate('phototest', 'export', { format: 'gif' }).ok, 'export: форматы png/jpeg/webp');
   ok(!T.validate('phototest', 'cutBg', { points: [] }).ok && !T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 0 }).ok && T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 40, edge: 3 }).ok, 'cutBg: точки нужны, допуск 1…100');
   ok(PC.CUT_BG === true || !PC.SCHEMAS.cutBg, 'флаг CUT_BG: выключен — нет и команды');
+  // 🔤 стили надписи и дуга (PRO_TEXT)
+  if (PC.PRO_TEXT) {
+    const pa = PC.presetArgs('yt', 100, { text: 'x', color: '#ff0000' });
+    ok(pa.font === 'Russo One' && pa.strokeWidth === 12 && pa.color === '#ff0000' && pa.shadow === true && pa.fill2 === 'none' && !('preset' in pa), 'стиль «Ютуб»: обводка 12 % размера, явный цвет сильнее стиля', pa);
+    ok(PC.presetArgs('fire', 700, {}).strokeWidth === 60 && PC.presetArgs('nope', 10, { a: 1 }).a === 1, 'стиль: обводка не больше 60, неизвестный — как есть');
+    for (const k of Object.keys(PC.TEXT_PRESETS)) { const v = T.validate('phototest', 'textEdit', PC.presetArgs(k, 80, {})); ok(v.ok, `стиль ${k} проходит схему textEdit`, v.errors); }
+    ok(T.validate('phototest', 'text', { text: 'Ура', preset: 'neon', arc: 120 }).ok && !T.validate('phototest', 'text', { text: 'x', arc: 400 }).ok && !T.validate('phototest', 'text', { text: 'x', preset: 'zzz' }).ok, 'text: preset и arc проверяются');
+    const ap1 = PC.arcPath(314.159, 180), ap2 = PC.arcPath(100, -90);
+    ok(PC.arcPath(100, 0) === '' && PC.arcPath(100, 0.5) === '' && /^M -100 100 A 100 100 0 0 1 100 100$/.test(ap1) && / 0 0 0 /.test(ap2) && /-?\d/.test(ap2), 'дуга: путь по окружности (180° — полукруг аркой, − — чашей)', { ap1, ap2 });
+    ok(PC.arcPath(100, 300).includes(' 0 1 1 '), 'дуга больше 180° — большая дуга');
+    const fx = PC.cleanFx({ c: '#fff', fill2: 'javascript:1', arc: 9999, glow: 'red', box: { x: 1 }, evil: 1 });
+    ok(fx.c === '#ffffff' && fx.fill2 === '' && fx.arc === 340 && fx.glow === '#ff1e1e' && fx.box === '' && !('evil' in fx), 'чужой проект: эффекты надписи — только допустимые', fx);
+  }
 
   // ═══ 🧹 «Убрать фон» без ИИ (photo-cut.js) на нарисованном «кадре с камеры»: стена с перепадом света и шумом, лицо, волосы, кофта ═══
   const CUT = load('js/apps/photo/photo-cut.js');
@@ -274,7 +287,7 @@ function fakeIDB(){
     const png = new Blob([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], { type: 'image/png' }), jpg = new Blob([new Uint8Array([255, 216, 255, 9, 9])], { type: 'image/jpeg' });
     const meta = { w: 1080, h: 1350, name: 'Пост', active: 1, layers: [
       { t: 'raster', name: 'Фон', locked: true, p: { left: 540, top: 675, scaleX: 1, scaleY: 1, opacity: 1, visible: true, globalCompositeOperation: 'source-over' }, adj: { brightness: 20 }, preset: 'sepia', cw: 1080, ch: 1350, mime: 'image/jpeg', part: 1 },
-      { t: 'text', name: 'Т: Привет', p: { text: 'Привет', fontFamily: 'Rubik', fontSize: 90, fill: '#ffe000', stroke: '#000000', strokeWidth: 6, fontWeight: 'bold', textAlign: 'center', shadow: { color: 'rgba(0,0,0,0.55)', blur: 11, offsetX: 4, offsetY: 4, type: 'shadow' }, left: 540, top: 300 } },
+      { t: 'text', name: 'Т: Привет', p: { text: 'Привет', fontFamily: 'Rubik', fontSize: 90, fill: '#ffe000', stroke: '#000000', strokeWidth: 6, fontWeight: 'bold', textAlign: 'center', shadow: { color: 'rgba(0,0,0,0.55)', blur: 11, offsetX: 4, offsetY: 4, type: 'shadow' }, left: 540, top: 300 }, fx: { c: '#ffe000', fill2: '#ff3b00', arc: 90, glow: '', box: '' } },
       { t: 'raster', name: 'Кисть', p: { left: 540, top: 675, opacity: 0.5, globalCompositeOperation: 'multiply' }, cw: 1080, ch: 1350, mime: 'image/png', part: 0 }] };
     const file = PC.packProject(meta, [png, jpg]);
     ok(file.size === 12 + new TextEncoder().encode(JSON.stringify(Object.assign({}, meta, { v: 1, app: 'd37photo', layers: meta.layers.map(l => l.t === 'raster' ? Object.assign({}, l, { part: l.part === 0 ? [0, png.size] : [png.size, jpg.size] }) : l) }))).length + png.size + jpg.size, 'проект: заголовок 12 байт + JSON + картинки подряд');
@@ -284,6 +297,7 @@ function fakeIDB(){
     const bg = m2.layers[0], tx = m2.layers[1], br = m2.layers[2];
     ok(bg.t === 'raster' && bg.locked && bg.adj.brightness === 20 && bg.preset === 'sepia' && bg.mime === 'image/jpeg' && bg.p.left === 540, 'readProject: слой-картинка — коррекции, фильтр, исходный JPEG', bg);
     ok(tx.p.text === 'Привет' && tx.p.fontFamily === 'Rubik' && tx.p.fill === '#ffe000' && tx.p.shadow.color === '#0000008c' && tx.p.shadow.blur === 11 && !('type' in tx.p.shadow), 'readProject: надпись — шрифт, цвет, тень', tx);
+    ok(tx.fx && tx.fx.fill2 === '#ff3b00' && tx.fx.arc === 90 && tx.fx.c === '#ffe000', 'readProject: эффекты надписи (градиент, дуга)', tx.fx);
     ok(br.p.globalCompositeOperation === 'multiply' && br.p.opacity === 0.5 && !('fontSize' in br.p), 'readProject: наложение и прозрачность; у картинки нет полей текста', br);
     const bj = new Uint8Array(await P.part(bg).arrayBuffer()), bp = new Uint8Array(await P.part(br).arrayBuffer());
     ok(bj[0] === 255 && bj.length === jpg.size && bp[0] === 137 && bp.length === png.size && P.part(bg).type === 'image/jpeg', 'readProject: картинки слоёв — те же байты', { bj: Array.from(bj), bp: Array.from(bp) });
@@ -321,6 +335,7 @@ function fakeIDB(){
   ok(vj.rewrites.some(r => r.source === '/tools/photo' && r.destination === '/api/pages?page=photo'), 'vercel.json: /tools/photo → серверная страница');
   ok(/\|photo[|)]/.test(sw) && /fabric@\\d\+/.test(sw), 'sw.js: /photo без сети, fabric.js в кэше');   // после photo в списке разделов появился hub («|photo|hub)»)
   ok(/id="photo-page"/.test(idx) && /js\/apps\/apps\.js/.test(idx) && /href="\/tools\/photo"/.test(idx), 'index.html: раздел, загрузчик, ссылка в подвале');
+  ok(/<a href="\/photo" data-route="photo"[^>]*>🖼 Фоторедактор<\/a>/.test(idx) && /<a class="today-card" href="\/photo"/.test(games) && /mq-item" href="\/photo"/.test(idx), 'видно на сайте: пункт меню, карточка на главной, бегущая строка');
   ok(idx.indexOf('js/apps/apps.js') > 0 && idx.indexOf('js/apps/apps.js') < idx.indexOf('<script>routerStart()</script>'), 'загрузчик подключён до старта роутера');   // сам вызов, а не слово routerStart() в комментарии в начале файла
   ok(/id: 'photo',\s+age: '0\+'/.test(games) && /photo: \[0, ''\]/.test(read('api/_lib/age.js')), 'карточка «Фоторедактор» 0+ и метка возраста');
   ok(/\/tools\/photo/.test(read('js/ui/hotkeys.js')) && /D37Photo\?\.active/.test(read('js/ui/hotkeys.js')), 'поиск по сайту и клавиши сайта не мешают редактору');

@@ -186,9 +186,37 @@
       L.obj = styleObj(new F.IText(p.text || 'Текст', Object.assign({ left: a.x != null ? a.x : doc.w / 2, top: a.y != null ? a.y : doc.h / 2,
         originX: 'center', originY: 'center', editable: !phone, objectCaching: true }, p)));
       L.obj.d37id = L.id;
+      L.fx = { c: L.obj.fill, fill2: '', arc: 0, glow: '', box: '' };
       if (a.name == null) L.name = 'Т: ' + String(L.obj.text).slice(0, 18);
+      fxArgs(L, a); applyFx(L);
       fontReady(L);
       return L;
+    }
+    // 🔤 Эффекты надписи (PRO_TEXT) — L.fx { c (верхний цвет), fill2 (градиент вниз), arc (дуга, °), glow (свечение), box (плашка) }:
+    // хранятся у слоя (история, проект), fabric-свойства (градиент, путь, тень, фон) строит applyFx — после любой правки размера/текста
+    function fxArgs(L, a){
+      if (!PC.PRO_TEXT || L.type !== 'text') return;
+      const fx = L.fx, off = v => String(v).trim().toLowerCase() === 'none';
+      const col = (v, what) => { if (off(v)) return ''; const c = PC.color(v); if (!c) throw userErr('Не понял цвет ' + what + ': ' + v); return c; };
+      if (a.fill2 != null) fx.fill2 = col(a.fill2, 'градиента');
+      if (a.glow != null) { fx.glow = col(a.glow, 'свечения'); if (!fx.glow && a.shadow == null) L.obj.set('shadow', null); }
+      if (a.box != null) fx.box = col(a.box, 'плашки');
+      if (a.arc != null) fx.arc = clamp(Math.round(+a.arc || 0), -340, 340);
+    }
+    function applyFx(L){
+      if (!PC.PRO_TEXT || L.type !== 'text' || !L.fx) return;
+      const o = L.obj, fx = L.fx;
+      if (typeof o.fill === 'string') fx.c = o.fill;
+      o.set('fill', fx.fill2 ? new F.Gradient({ type: 'linear', gradientUnits: 'percentage', coords: { x1: 0, y1: 0, x2: 0, y2: 1 },
+        colorStops: [{ offset: 0.15, color: fx.c || '#ffffff' }, { offset: 0.9, color: fx.fill2 }] }) : (fx.c || '#ffffff'));
+      if (fx.glow) o.set('shadow', new F.Shadow({ color: fx.glow, blur: Math.max(4, Math.round(o.fontSize * 0.35)), offsetX: 0, offsetY: 0 }));
+      o.set('backgroundColor', fx.box || '');
+      const had = !!o.path;
+      if (had) o.set('path', null);
+      o.initDimensions && o.initDimensions();
+      const d = fx.arc ? PC.arcPath(o.width, fx.arc) : '';
+      if (d) { o.set({ path: new F.Path(d, { fill: '', stroke: '', strokeWidth: 0, visible: false }), pathAlign: 'center', pathSide: 'left' }); o.initDimensions && o.initDimensions(); }
+      o.setCoords(); o.dirty = true;
     }
     // Шрифт Google Fonts: подключить CSS один раз, дождаться загрузки и перерисовать надпись
     const fontsAsked = new Set();
@@ -204,7 +232,7 @@
       Promise.all([document.fonts.load(`400 40px "${fam}"`, 'АаZz'), document.fonts.load(`700 40px "${fam}"`, 'АаZz')]).then(() => {
         if (disposed) return;
         try { F.cache && F.cache.clearFontCache && F.cache.clearFontCache(fam); } catch (e) {}
-        for (const T of doc.layers) if (T.type === 'text' && T.obj.fontFamily === fam) { T.obj.initDimensions && T.obj.initDimensions(); T.obj.setCoords(); T.obj.dirty = true; }
+        for (const T of doc.layers) if (T.type === 'text' && T.obj.fontFamily === fam) { T.obj.initDimensions && T.obj.initDimensions(); applyFx(T); T.obj.setCoords(); T.obj.dirty = true; }
         cv.requestRenderAll(); emit('layers');
       }, () => {});
     }
@@ -274,7 +302,11 @@
       const s = { name: L.name, locked: !!L.locked, p: {} };
       for (const k of PROPS) s.p[k] = L.obj[k];
       if (L.type === 'raster') { s.adj = Object.assign({}, L.adj); s.preset = L.preset; }
-      else for (const k of TPROPS) s.p[k] = k === 'shadow' && L.obj.shadow ? L.obj.shadow.toObject() : L.obj[k];
+      else {
+        for (const k of TPROPS) s.p[k] = k === 'shadow' && L.obj.shadow ? L.obj.shadow.toObject() : L.obj[k];
+        if (typeof s.p.fill !== 'string') s.p.fill = (L.fx && L.fx.c) || '#ffffff';   // градиент — из L.fx
+        if (L.fx) s.fx = Object.assign({}, L.fx);
+      }
       return s;
     }
     function applySnap(L, s){
@@ -283,7 +315,7 @@
       if (L.type === 'text') { p.shadow = p.shadow ? new F.Shadow(p.shadow) : null; }
       L.obj.set(p); L.obj.setCoords(); L.obj.dirty = true;
       if (L.type === 'raster' && (JSON.stringify(s.adj) !== JSON.stringify(L.adj) || s.preset !== L.preset)) { L.adj = Object.assign({}, s.adj); L.preset = s.preset; applyFilters(L); }
-      if (L.type === 'text') { L.obj.initDimensions && L.obj.initDimensions(); fontReady(L); }
+      if (L.type === 'text') { if (s.fx) L.fx = Object.assign({ c: '', fill2: '', arc: 0, glow: '', box: '' }, s.fx, { c: s.p.fill || s.fx.c }); L.obj.initDimensions && L.obj.initDimensions(); applyFx(L); fontReady(L); }
     }
     // Изменить слой(и) одним шагом: fn() меняет; до/после — снимки
     function change(label, layers, fn){
@@ -982,7 +1014,7 @@
           const km = Math.sqrt(kx * ky);
           T.obj.set({ left: L.obj.left * kx, top: L.obj.top * ky, fontSize: L.obj.fontSize * km, strokeWidth: (L.obj.strokeWidth || 0) * km });
           if (T.obj.shadow) T.obj.shadow = new F.Shadow(Object.assign(T.obj.shadow.toObject(), { blur: T.obj.shadow.blur * km, offsetX: T.obj.shadow.offsetX * km, offsetY: T.obj.shadow.offsetY * km }));
-          T.obj.initDimensions && T.obj.initDimensions(); T.obj.setCoords();
+          T.obj.initDimensions && T.obj.initDimensions(); applyFx(T); T.obj.setCoords();
           return T;
         });
         const act = doc.layers.findIndex(L => L.id === doc.active);
@@ -1350,7 +1382,7 @@
         const src = L.obj.getElement ? L.obj.getElement() : L.canvas, k = Math.min(size / src.width, size / src.height);
         const w = src.width * k, h = src.height * k; g.drawImage(src, (size - w) / 2, (size - h) / 2, w, h);
       } else if (L.type === 'text') {
-        g.fillStyle = L.obj.fill || '#fff'; g.font = `bold ${size * 0.62}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = (typeof L.obj.fill === 'string' ? L.obj.fill : L.fx && L.fx.c) || '#fff'; g.font = `bold ${size * 0.62}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.strokeStyle = L.obj.stroke || 'transparent'; g.lineWidth = 2; if (L.obj.stroke) g.strokeText('T', size / 2, size / 2 + 1); g.fillText('T', size / 2, size / 2 + 1);
       }
       return c;
@@ -1369,6 +1401,7 @@
         const layers = [], parts = [];
         for (const L of doc.layers.slice()) {
           const s = snapL(L), o = { t: L.type, name: L.name, locked: !!L.locked, p: s.p };
+          if (L.type === 'text' && s.fx) o.fx = s.fx;
           if (L.type === 'raster') {
             let b = L.src && L.src.rev === L.pxRev ? L.src.blob : null;
             const mime = b ? L.src.mime : 'image/png';
@@ -1409,7 +1442,7 @@
           } else {
             p.scaleX = (p.scaleX != null ? p.scaleX : 1) * g; p.scaleY = (p.scaleY != null ? p.scaleY : 1) * g;
             L = mkText({ text: p.text || 'Текст' });
-            applySnap(L, { name: l.name, locked: l.locked, p });
+            applySnap(L, { name: l.name, locked: l.locked, p, fx: l.fx });
           }
           made.push(L);
         }
@@ -1474,7 +1507,7 @@
         blend: Object.keys(PC.BLENDS).find(k => PC.BLENDS[k] === o.globalCompositeOperation) || 'normal',
         x: Math.round(o.left), y: Math.round(o.top), w: Math.round(o.getScaledWidth()), h: Math.round(o.getScaledHeight()), angle: Math.round(o.angle || 0), locked: !!L.locked };
       if (L.type === 'raster') { const adj = {}; for (const k of PC.ADJ_KEYS) if (L.adj[k]) adj[k] = L.adj[k]; i.adj = adj; i.preset = L.preset; i.px = [L.canvas.width, L.canvas.height]; }
-      else Object.assign(i, { text: o.text, size: Math.round(o.fontSize), color: o.fill, font: o.fontFamily, bold: o.fontWeight === 'bold', italic: o.fontStyle === 'italic', stroke: o.stroke || null, strokeWidth: o.strokeWidth || 0 });
+      else Object.assign(i, L.fx ? { fill2: L.fx.fill2 || null, arc: L.fx.arc || 0, glow: L.fx.glow || null, box: L.fx.box || null } : {}, { text: o.text, size: Math.round(o.fontSize), color: typeof o.fill === 'string' ? o.fill : (L.fx && L.fx.c), font: o.fontFamily, bold: o.fontWeight === 'bold', italic: o.fontStyle === 'italic', stroke: o.stroke || null, strokeWidth: o.strokeWidth || 0 });
       return i;
     }
     const docInfo = () => ({ w: doc.w, h: doc.h, bg: doc.bg || 'transparent', name: doc.name });
@@ -1513,11 +1546,12 @@
       auto: a => autoEnhance(resolveLayer(a.layer, 'raster')),
       removeBg: a => removeBg(resolveLayer(a.layer, 'raster')),
       cutBg: a => cutBgCmd(a),
-      text: a => { const L = mkText(a); addLayer(L, 'Надпись'); return { layer: L.id }; },
+      text: a => { if (a.preset) a = PC.presetArgs(a.preset, a.size != null ? a.size : Math.max(16, Math.round(Math.min(doc.w, doc.h) / 9)), a); const L = mkText(a); addLayer(L, 'Надпись'); return { layer: L.id }; },
       textEdit: a => {
         const L = resolveLayer(a.layer, 'text');
+        if (a.preset) a = PC.presetArgs(a.preset, a.size != null ? a.size : L.obj.fontSize, a);
         const p = textProps(a, L.obj); if (a.x != null) p.left = a.x; if (a.y != null) p.top = a.y;
-        const set = () => { L.obj.set(p); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); if (a.name) L.name = a.name; else if (a.text) L.name = 'Т: ' + String(a.text).slice(0, 18); fontReady(L); };
+        const set = () => { L.obj.set(p); fxArgs(L, a); applyFx(L); L.obj.initDimensions && L.obj.initDimensions(); L.obj.setCoords(); if (a.name) L.name = a.name; else if (a.text) L.name = 'Т: ' + String(a.text).slice(0, 18); fontReady(L); };
         // только что созданная надпись: набранный текст — тем же шагом «Надпись» (одно «Отменить» убирает её целиком, как в Фотошопе)
         const top = hist.done[hist.done.length - 1];
         if (top && top.adds === L && Object.keys(a).every(k => k === 'layer' || k === 'text')) {
@@ -1680,7 +1714,7 @@
 
     return {
       cv, doc, brush, B, info, exec, undo, redo, fit, zoomAt, panBy, setTool, get tool(){ return tool; }, select, layerById, activeLayer,
-      layerInfo, layerThumb, thumbDataURL, alignArgs, previewFilters, applyFilters, cropRect, setCropAspect, get cropAspect(){ return cropAspect; },
+      layerInfo, layerThumb, thumbDataURL, alignArgs, applyFx, previewFilters, applyFilters, cropRect, setCropAspect, get cropAspect(){ return cropAspect; },
       // файл с устройства (кнопки, перетащить, вставить) — в той же очереди, что и команды: не пересекаются с ними
       openBlob: serial(openBlob), placeBlob: serial(placeBlob), exportBlob: serial(exportBlob), toStudio3d, download, histState, get dirty(){ return dirty; }, set dirty(v){ dirty = !!v; },
       // проект и черновик: edited — есть работа после открытия/создания/сохранения; markSaved — сохранили (проектом)
