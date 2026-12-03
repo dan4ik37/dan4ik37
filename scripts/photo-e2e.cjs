@@ -9,6 +9,7 @@
 //  move  — ✥ «Двигать» на телефоне, ЦП ×4, 5 слоёв 1920×1080: кадры/с при перетаскивании, привязка, щипок по слою, полоса, клавиши;
 //  text  — 🔤 стили надписи (Ютуб, Огонь), дуга, свечение, PNG, проект, «↶»;
 //  layers — 🗂️ перетащить слой пальцем за «⠿», ✂️ обрезка «Превью YouTube 1280×720» одним шагом;
+//  sel   — ⬚ выделение: рамка пальцем, кисть внутри, палочка + «Стереть», инверсия + Ctrl+J, растушёвка, «Обрезать»;
 //  cut   — «🧹 Фон» (убрать фон без ИИ) касаниями на телефоне, ЦП ×4: нажатие, щипок, «Вернуть», «Готово», PNG с прозрачными углами;
 //  shot  — снимки телефона и компьютера (D37_TMP/shots).
 // Chrome — переменная CHROME; профиль и временное — D37_TMP (по умолчанию M:\d37\claude-tmp\photo, диск C у владельца полный).
@@ -878,6 +879,70 @@ async function layersCrop(base){
   } finally { await C.close(); }
 }
 
+// ⬚ Выделение на телефоне: рамка пальцем, кисть только внутри, палочка по цвету, «Стереть», Ctrl+J (в новый слой), инверсия,
+// растушёвка, «Обрезать по выделению», нажатие — снять
+async function selTool(base){
+  const C = await chrome('sel');
+  const J = async e => JSON.parse(await C.ev(e, 120000));
+  try {
+    await C.phone(4);
+    await openEditor(C, base);
+    const tapEl = async sel => { const r = await C.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`); if (!r) throw new Error('нет ' + sel); await C.touch('touchStart', [{ x: r.x, y: r.y, id: 1 }]); await C.touch('touchEnd', []); await sleep(350); };
+    const view = async () => JSON.parse(await C.ev(`JSON.stringify((() => { const E = D37Photo.E, v = E.cv.viewportTransform, r = E.cv.upperCanvasEl.getBoundingClientRect(); return { l: r.left, t: r.top, v: Array.from(v) }; })())`));
+    const S = (V, x, y) => ({ x: V.l + V.v[0] * x + V.v[4], y: V.t + V.v[3] * y + V.v[5] });
+    const drag = async (a, b, n = 10) => { await C.touch('touchStart', [{ x: a.x, y: a.y, id: 1 }]); for (let i = 1; i <= n; i++) await C.touch('touchMove', [{ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, id: 1 }]); await C.touch('touchEnd', []); await sleep(400); };
+    const px = (x, y) => C.ev(`Array.from(D37Photo.E.activeLayer().canvas.getContext('2d').getImageData(${x}, ${y}, 1, 1).data).join(',')`);
+    await tapEl('[data-a="startClose"]');
+    await J(RUN('new', { w: 1280, h: 720, bg: '#ffffff' }));
+    await J(RUN('layerNew', { fill: '#ffcc00', name: 'жёлтый' }));
+    await J(RUN('draw', { points: [[900, 360]], size: 200, color: '#ff0000', hardness: 100 }));
+    await tapEl('.pe-tool[data-tool="select"]');
+    const panel = await J(`JSON.stringify({ shapes: document.querySelectorAll('[data-selshape]').length, small: [...document.querySelectorAll('.pe-panel button:not([disabled])')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.height < 40; }).length })`);
+    ok(panel.shapes === 4 && panel.small === 0, 'панель «Выделить»: рамка, овал, лассо, палочка; кнопки ≥ 40 px', panel);
+    // рамка пальцем 100,100 → 500,400
+    let V = await view();
+    await drag(S(V, 100, 100), S(V, 500, 400));
+    const st = await J('JSON.stringify(D37Photo.E.sel.state())');
+    ok(st.on && Math.abs(st.box.x - 100) <= 2 && Math.abs(st.box.y - 100) <= 2 && Math.abs(st.box.w - 400) <= 3 && Math.abs(st.box.h - 300) <= 3, 'рамка пальцем: выделено 400×300', st);
+    // кисть через границу: внутри закрашено, снаружи — нет
+    await J(RUN('draw', { points: [[300, 250], [700, 250]], size: 40, color: '#0000ff', hardness: 100 }));
+    const pin = await px(300, 250), pout = await px(650, 250);
+    ok(pin === '0,0,255,255' && pout === '255,204,0,255', 'кисть рисует только внутри выделения', { pin, pout });
+    // нажатие без движения — снять
+    V = await view(); const tp = S(V, 1000, 600);
+    await C.touch('touchStart', [{ x: tp.x, y: tp.y, id: 1 }]); await C.touch('touchEnd', []); await sleep(400);
+    ok(!(await C.ev('D37Photo.E.sel.state().on')), 'нажатие на фото — выделение снято');
+    // палочка: жёлтый фон (без красного круга) → «Стереть» → жёлтое прозрачно, красное на месте
+    await tapEl('[data-selshape="wand"]');
+    V = await view(); const wp = S(V, 1200, 80);
+    await C.touch('touchStart', [{ x: wp.x, y: wp.y, id: 1 }]); await C.touch('touchEnd', []);
+    await C.until('D37Photo.E.sel.state().on', 8000);
+    await tapEl('[data-a="selClear"]');
+    const w1 = await px(1200, 80), w2 = await px(900, 360), h1 = await J('JSON.stringify(D37Photo.E.histState())');
+    ok(w1.endsWith(',0') && w2 === '255,0,0,255' && h1.label === 'Стереть выделенное', 'палочка по жёлтому + «Стереть»: фон прозрачный, красный круг цел — один шаг', { w1, w2, h1 });
+    // инверсия (= круг) → Ctrl+J: новый слой только с кругом
+    await tapEl('[data-sel="invert"]');
+    const n0 = await C.ev('D37Photo.E.doc.layers.length');
+    await C.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j', code: 'KeyJ', modifiers: 2, windowsVirtualKeyCode: 74 }); await C.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j', code: 'KeyJ', modifiers: 2 }); await sleep(500);
+    const cp = await J(`JSON.stringify((() => { const E = D37Photo.E, L = E.activeLayer(); return { n: E.doc.layers.length, name: L.name, w: L.canvas.width, h: L.canvas.height, x: Math.round(L.obj.left), y: Math.round(L.obj.top) }; })())`);
+    ok(cp.n === n0 + 1 && cp.name === 'Из выделения' && cp.w < 400 && Math.abs(cp.x - 900) < 30 && Math.abs(cp.y - 360) < 30, 'инверсия + Ctrl+J: круг — новым слоем на том же месте', cp);
+    // растушёвка: овал с краем 20 — на границе полупрозрачно; заливка — внутри
+    await J(RUN('layerNew', { name: 'пусто' }));
+    await J(RUN('selection', { shape: 'ellipse', x: 200, y: 100, w: 400, h: 400, feather: 20 }));
+    await J(RUN('fill', { color: '#00ff00' }));
+    const f1 = await px(400, 300), f2 = await px(400, 100), f3 = await px(100, 300);
+    const a = s => +s.split(',')[3];
+    ok(a(f1) === 255 && a(f2) > 10 && a(f2) < 245 && a(f3) === 0, 'растушёвка 20: центр 255, край полупрозрачный, снаружи 0', { f1, f2, f3 });
+    // обрезка по выделению
+    await J(RUN('selection', { shape: 'rect', x: 100, y: 50, w: 640, h: 360 }));
+    await tapEl('[data-a="selCrop"]');
+    const cr = await J('JSON.stringify({ w: D37Photo.E.doc.w, h: D37Photo.E.doc.h, on: D37Photo.E.sel.state().on })');
+    ok(cr.w === 640 && cr.h === 360 && !cr.on, '«Обрезать» по выделению: 640×360, выделение снято', cr);
+    await C.shot(path.join(TMP, 'shots/pe-sel-phone.jpg'));
+    ok(realErrors(C.errors).length === 0 && !C.crashes.length, 'без ошибок', realErrors(C.errors));
+  } finally { await C.close(); }
+}
+
 (async () => {
   const port = await pickPort();
   const srv = startServe(port);
@@ -893,6 +958,7 @@ async function layersCrop(base){
     if (MODE === 'move' || MODE === 'all') await moveTool(base);
     if (MODE === 'text' || MODE === 'all') await textFx(base);
     if (MODE === 'layers' || MODE === 'all') await layersCrop(base);
+    if (MODE === 'sel' || MODE === 'all') await selTool(base);
     if (MODE === 'load' || MODE === 'all') await load(base);
     if (MODE === 'big' || MODE === 'all') await big(base);
     if (MODE === 'idle' || MODE === 'all') await idle(base);

@@ -11,9 +11,10 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MB = b => (b / 1048576 < 10 ? (b / 1048576).toFixed(1) : Math.round(b / 1048576)) + ' МБ';
   const TOOLS = [
-    ['move', '✥', 'Двигать', 'V'], ['crop', '✂️', 'Обрезать', 'C'], ['cut', '🧹', 'Фон'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
+    ['move', '✥', 'Двигать', 'V'], ['select', '⬚', 'Выделить', 'M'], ['crop', '✂️', 'Обрезать', 'C'], ['cut', '🧹', 'Фон'], ['brush', '🖌️', 'Кисть', 'B'], ['eraser', '🧽', 'Ластик', 'E'],
     ['text', '🔤', 'Текст', 'T'], ['adjust', '🎛️', 'Коррекция'], ['filters', '✨', 'Фильтры'], ['layers', '🗂️', 'Слои'], ['image', '🖼️', 'Размер'],
-  ].filter(t => t[0] !== 'cut' || PC.CUT_BG);   // 🧹 «Убрать фон» без ИИ — флаг CUT_BG (photo-cmds.js)
+  ].filter(t => (t[0] !== 'cut' || PC.CUT_BG) && (t[0] !== 'select' || PC.PRO_SEL));   // 🧹 «Убрать фон» без ИИ — флаг CUT_BG (photo-cmds.js)
+  const SEL_SHAPES = [['rect', '▭', 'Рамка'], ['ellipse', '◯', 'Овал'], ['lasso', '➰', 'Лассо'], ['wand', '🪄', 'Палочка']];
   const CUT_MODES = [['pick', '👆', 'Фон'], ['erase', '🧽', 'Стереть'], ['restore', '🖌️', 'Вернуть']];
   const UNDER = ['#ffffff', '#000000', '#ffe000', '#ff3b5c', '#22b8ff', '#22c55e', '#8a3cf0'];
   const PANEL_TOOLS = new Set(['adjust', 'filters', 'layers', 'image']);
@@ -81,7 +82,7 @@
       else if (type === 'doc' || type === 'dirty') later('title');
       else if (type === 'zoom') $('.pe-zoom').textContent = Math.round(d * 100) + '%';
       else if (type === 'tool') { pe.dataset.tool = d; paintTools(); if (!PANEL_TOOLS.has(ui.panel)) { ui.panel = d === 'move' && phone ? '' : 'tool'; } later('panel'); }
-      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut') { if (!ui.drag) later('panel'); }
+      else if (type === 'layers' || type === 'active' || type === 'crop' || type === 'brush' || type === 'cut' || type === 'sel') { if (!ui.drag) later('panel'); }
       else if (type === 'hotkey' && d === 'save') saveProjectTo('assets');
       else if (type === 'textEdit') { ui.panel = 'tool'; later('panel'); setTimeout(() => { const t = $('.pe-pb textarea'); if (t) { t.focus(); t.select(); } }, 60); }
     }
@@ -147,6 +148,18 @@
           `<p class="pe-hint">${hint}</p>` +
           `<p class="pe-hint">Подложить под фото:</p><div class="pe-colors" role="group" aria-label="Подложка">${UNDER.map(c => `<button type="button" class="pe-sw" data-under="${c}" style="background:${c}" aria-label="Подложка ${c}"></button>`).join('')}<button type="button" class="pe-mini" data-a="cutUnderPhoto">🖼 Фото…</button></div>` +
           '<p class="pe-hint">Сохранить с прозрачным фоном: «📤 Сохранить» → «Скачать PNG».</p>';
+      } else if (p === 'select') {
+        const ss = E.sel.state(), off = ss.on ? '' : ' disabled';
+        title = '⬚ Выделение';
+        const hint = ss.shape === 'wand' ? 'Нажми на цвет — выделятся соседние пиксели того же цвета (до края предмета).' : ss.shape === 'lasso' ? 'Обведи пальцем, что выделить.' : 'Веди пальцем по фото — рамка выделения.';
+        h = `<div class="pe-cutm" role="group" aria-label="Чем выделять">${SEL_SHAPES.map(([m, ic, t]) => `<button type="button" class="pe-big${ss.shape === m ? ' on' : ''}" data-selshape="${m}" aria-pressed="${ss.shape === m}"><i>${ic}</i><span>${t}</span></button>`).join('')}</div>
+          <div class="pe-chips" role="group" aria-label="Как сложить">${[['new', 'Новое'], ['add', '➕ Добавить'], ['subtract', '➖ Вычесть']].map(([m, t]) => `<button type="button" class="pe-chip${ss.mode === m ? ' on' : ''}" data-selmode="${m}">${t}</button>`).join('')}</div>
+          ${ss.shape === 'wand' ? slider('stol', 'Допуск палочки', 1, 100, ss.tol) : ''}${slider('sfeather', 'Растушёвка края', 0, 100, ss.feather)}
+          <div class="pe-row"><button type="button" class="pe-mini" data-sel="all">Всё</button><button type="button" class="pe-mini" data-sel="invert">Инверсия</button><button type="button" class="pe-mini" data-sel="none"${off}>Снять</button></div>
+          <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="selCopy"${off}>⧉ В новый слой</button><button type="button" class="pe-big" data-a="selClear"${off}>🗑 Стереть</button></div>
+          <div class="pe-row"><button type="button" class="pe-big" data-a="selFill"${off}>🪣 Залить цветом кисти</button><button type="button" class="pe-big" data-a="selCrop"${off}>✂️ Обрезать</button></div>
+          <p class="pe-hint">${hint} ${phone ? 'Два пальца — приблизить.' : 'Shift — добавить, Alt — вычесть, Ctrl+A / Ctrl+D / Ctrl+Shift+I.'}</p>
+          <p class="pe-hint">Пока есть выделение, кисть, ластик и заливка работают только внутри него.</p>`;
       } else if (p === 'crop') {
         const r = E.cropRect();
         title = '✂️ Обрезать';
@@ -275,6 +288,8 @@
       if (k === 'ctol') { E.cut.tol(v); return; }   // «Фон»: допуск последнего нажатия — сразу на экране (шаг тот же)
       if (k === 'cedge') { E.cut.edge(v); return; }
       if (k === 'csize') { E.cut.size(v); return; }
+      if (k === 'stol') { E.sel.opts({ tol: v }); return; }
+      if (k === 'sfeather') { E.sel.opts({ feather: v }); return; }
       if (!L) return;
       if (k.startsWith('adj:')) { const R = (ui.drag && ui.drag.L) || RT(); if (!R) return; if (!ui.drag) ui.drag = { k, L: R, v0: Object.assign({}, R.adj) }; R.adj[k.slice(4)] = v; E.previewFilters(R); }
       else if (k === 'lop') { if (!ui.drag) ui.drag = { k, L, v0: L.obj.opacity }; L.obj.set('opacity', v / 100); L.obj.dirty = true; E.cv.requestRenderAll(); }
@@ -338,6 +353,9 @@
       if (b.dataset.crop !== undefined) { ui.cropOut = null; E.setCropAspect(b.dataset.crop); later('panel'); return; }
       if (b.dataset.cropsize) { const c = PC.CROP_SIZES.find(x => x[0] === b.dataset.cropsize); if (c) { ui.cropOut = c; if (E.tool !== 'crop') E.setTool('crop'); E.setCropAspect(c[1]); later('panel'); } return; }
       if (b.dataset.cutm) { E.cut.mode(b.dataset.cutm); return; }
+      if (b.dataset.selshape) { E.sel.opts({ shape: b.dataset.selshape }); return; }
+      if (b.dataset.selmode) { E.sel.opts({ mode: b.dataset.selmode }); return; }
+      if (b.dataset.sel) { run('selection', { shape: b.dataset.sel }); return; }
       if (b.dataset.align) { if (L) run('layer', E.alignArgs(L, b.dataset.align)); return; }
       if (b.dataset.under) { await cutUnder(b.dataset.under); return; }
       if (b.dataset.preset) { const R = RT(); if (R) run('filter', { layer: R.id, preset: b.dataset.preset }); return; }
@@ -399,6 +417,10 @@
       else if (a === 'flatten') run('flatten', {});
       else if (a === 'lDel') { if (L) run('layerDelete', { layer: L.id }); }
       else if (a === 'lFlipH' || a === 'lFlipV') { if (L) run('flip', { axis: a === 'lFlipH' ? 'h' : 'v', layer: L.id }); }
+      else if (a === 'selCopy') { const R = RT(); const T = L && L.type === 'raster' ? L : R; if (T) run('selectionCopy', { layer: T.id }, '⧉ Выделенное — новым слоем'); }
+      else if (a === 'selClear') { const T = L && L.type === 'raster' ? L : RT(); if (T) run('selectionClear', { layer: T.id }); }
+      else if (a === 'selFill') { const T = L && L.type === 'raster' ? L : RT(); if (T) run('fill', { layer: T.id, color: E.brush.color }); }
+      else if (a === 'selCrop') run('selectionCrop', {});
       else if (a === 'snap') { E.snap = !E.snap; toast(E.snap ? '🧲 Привязка включена' : 'Привязка выключена', 'info'); paintPanel(); }
       else if (a === 'ratio') { ui.ratio = !ui.ratio; b.classList.toggle('on', ui.ratio); }
       else if (a === 'resize') { const w = +$('[data-s="w"]').value, h = +$('[data-s="h"]').value; if (w >= 16 && h >= 16) run('resize', ui.ratio ? { w } : { w, h }); }
@@ -508,7 +530,7 @@
         { id: 'assets', icon: '📁', t: 'Мои материалы', sub: 'всё, что сохранено на сайте в этом браузере', run: () => openAssets('open') },
         { id: 'new', icon: '⬜', t: 'Новый холст', run: () => { ui.panel = 'image'; paintPanel(); } },
         { sep: true },
-        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · 1…0 прозрачность слоя · Ctrl+Z / Ctrl+Y · Ctrl+T рамка · Ctrl+J копия · Ctrl+E объединить · Ctrl+[ ] порядок · Ctrl+Shift+N слой · Ctrl+S проект · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг · Alt — без привязки', 'info') },
+        { id: 'keys', icon: '⌨️', t: 'Клавиши', run: () => toast('V двигать · C обрезать · B кисть · E ластик · T текст · H рука · [ ] кисть · 1…0 прозрачность слоя · M выделить (ещё раз — овал) · L лассо · W палочка · Ctrl+A / Ctrl+D / Ctrl+Shift+I · Delete — стереть выделенное · Ctrl+Z / Ctrl+Y · Ctrl+T рамка · Ctrl+J копия · Ctrl+E объединить · Ctrl+[ ] порядок · Ctrl+Shift+N слой · Ctrl+S проект · Ctrl+0 вписать · колесо — масштаб · пробел — сдвиг · Alt — без привязки', 'info') },
         { id: 'about', icon: 'ℹ️', t: 'О редакторе', sub: 'основа — fabric.js 7.4.0 (MIT)', run: () => toast('Фоторедактор сайта Денчика: свой код + fabric.js 7.4.0 (MIT, fabricjs.com). Фото обрабатываются только в твоём браузере.', 'info') },
       ];
     }

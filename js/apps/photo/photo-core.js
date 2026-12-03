@@ -343,6 +343,8 @@
     // Снимок всего документа (открыть, новый, свести, размер…)
     const snapDoc = () => ({ w: doc.w, h: doc.h, bg: doc.bg, name: doc.name, active: doc.active, layers: doc.layers.slice() });
     function setDoc(s, keepView){
+      if (sel && (s.w !== doc.w || s.h !== doc.h)) selFree();
+      wandS = null;
       for (const L of doc.layers.slice()) detach(L);
       doc.w = s.w; doc.h = s.h; doc.bg = s.bg; doc.name = s.name;
       s.layers.forEach((L, i) => attach(L, i));
@@ -523,12 +525,29 @@
       else { ctx.fillStyle = checkerPattern(ctx); ctx.fillRect(r.x, r.y, r.w, r.h); }
       ctx.restore();
     });
+    const DASH = [6, 5];
+    function selOutline(ctx, a, live){
+      const v = cv.viewportTransform, X = x => x * v[0] + v[4], Y = y => y * v[3] + v[5];
+      ctx.beginPath();
+      if (a.shape === 'rect') ctx.rect(X(a.x), Y(a.y), a.w * v[0], a.h * v[3]);
+      else if (a.shape === 'ellipse') ctx.ellipse(X(a.x + a.w / 2), Y(a.y + a.h / 2), Math.max(0.5, a.w / 2 * v[0]), Math.max(0.5, a.h / 2 * v[3]), 0, 0, Math.PI * 2);
+      else if (a.points) a.points.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+      else if (a.pts) { const p = a.pts; for (let i = 0; i < p.length; i += 2) (i ? ctx.lineTo(X(p[i]), Y(p[i + 1])) : ctx.moveTo(X(p[i]), Y(p[i + 1]))); }
+      if (a.shape === 'lasso' && !live) ctx.closePath();
+      ctx.lineWidth = 1.5; ctx.setLineDash(EMPTY_DASH); ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.stroke();
+      ctx.setLineDash(DASH); ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.setLineDash(EMPTY_DASH);
+    }
     cv.on('after:render', ({ ctx }) => {
       const r = docRectScreen(), W = cv.getWidth(), H = cv.getHeight();
       ctx.save();
       ctx.fillStyle = 'rgba(21,21,28,0.78)';
       ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(r.x, r.y, r.w, r.h); ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+      if (sel) {   // ⬚ вне выделения — темнее; фигура — пунктиром
+        ctx.drawImage(sel.tint, r.x, r.y, r.w, r.h);
+        if (sel.shape) selOutline(ctx, sel.shape, false);
+      }
+      if (selDraw) selOutline(ctx, selDraw.t === 'lasso' ? { shape: 'lasso', points: null, pts: selDraw.pts } : { shape: selDraw.t, x: Math.min(selDraw.x0, selDraw.x1), y: Math.min(selDraw.y0, selDraw.y1), w: Math.abs(selDraw.x1 - selDraw.x0), h: Math.abs(selDraw.y1 - selDraw.y0) }, true);
       if (cropObj) {   // обрезка: всё вне рамки темнее
         const b = cropObj.getBoundingRect(), v = cv.viewportTransform;
         const x = b.left * v[0] + v[4], y = b.top * v[3] + v[5], w = b.width * v[0], h = b.height * v[3];
@@ -555,6 +574,7 @@
     // ═══ Инструменты ═══
     function syncTool(){
       const move = tool === 'move', text = tool === 'text';
+      if (tool !== 'select') { selDraw = null; selPress = null; }
       cv.skipTargetFind = !(move || text);
       for (const L of doc.layers) {
         L.obj.selectable = move && !L.locked;
@@ -565,11 +585,11 @@
       const A = activeLayer();
       if (move && A && A.obj.visible && !A.locked) { if (cv.getActiveObject() !== A.obj) cv.setActiveObject(A.obj); }
       else if (!cropObj) cv.discardActiveObject();
-      cv.defaultCursor = { brush: 'crosshair', eraser: 'crosshair', cut: 'crosshair', hand: 'grab', text: 'text' }[tool] || 'default';
+      cv.defaultCursor = { brush: 'crosshair', eraser: 'crosshair', cut: 'crosshair', select: 'crosshair', hand: 'grab', text: 'text' }[tool] || 'default';
       cv.requestRenderAll();
     }
     function setTool(t){
-      if (!['move', 'brush', 'eraser', 'crop', 'text', 'hand', 'cut'].includes(t)) return;
+      if (!['move', 'brush', 'eraser', 'crop', 'text', 'hand', 'cut'].concat(PC.PRO_SEL ? ['select'] : []).includes(t)) return;
       if (t === 'cut' && !PCut) { toast('«Убрать фон» не загрузился — обнови страницу', 'warn'); return; }
       if (tool === 'crop' && t !== 'crop') cropCancel();
       if (tool === 'cut' && t !== 'cut') cutCommit();   // ушли из «Фона» — сделанное применяется (одно «↶» вернёт)
@@ -643,6 +663,147 @@
     cv.on('object:moving', e => { if (e.target === cropObj) emit('crop', cropRect()); });
     function setCropAspect(a){ cropAspect = a || ''; if (tool === 'crop') cropStart(cropAspect); }
 
+
+    // ═══ ⬚ Выделение (PRO_SEL): маска документа (≤ 2048 px на телефоне, 4096 на ПК) — белое с прозрачностью; на экране всё вне
+    //     выделения затемнено (sel.tint, одна картинка — рисуется видеокартой) + пунктир фигуры. Кисть, ластик, заливка, «Стереть»,
+    //     «В новый слой» берут маску в пикселях слоя (с его сдвигом, масштабом и поворотом). В историю не пишется (как пиксели — да). ═══
+    const SEL_MAX = phone ? 2048 : 4096;
+    let sel = null, selDraw = null, selPress = null, wandS = null;
+    const selOpts = { shape: 'rect', mode: 'new', feather: 0, tol: 32 };
+    function selCanvas(){
+      const k = Math.min(1, SEL_MAX / Math.max(doc.w, doc.h)), w = Math.max(1, Math.round(doc.w * k)), h = Math.max(1, Math.round(doc.h * k));
+      if (!sel || sel.c.width !== w || sel.c.height !== h) { selFree(true); sel = { c: canvasOf(w, h), tint: canvasOf(w, h), k: w / doc.w, box: null, shape: null, n: 0 }; }
+      return sel;
+    }
+    function selFree(quiet){ if (!sel) return; const s = sel; sel = null; s.c.width = s.c.height = 0; s.tint.width = s.tint.height = 0; if (!quiet) { cv.requestRenderAll(); emit('sel', null); } }
+    // фигура → временная маска (размер маски); растушёвка — размытием (ctx.filter; нет его — уменьшить и растянуть)
+    function shapeMask(a){
+      const S = selCanvas(), t = canvasOf(S.c.width, S.c.height), g = t.getContext('2d');
+      g.fillStyle = '#fff'; g.setTransform(S.k, 0, 0, S.k, 0, 0);
+      if (a.shape === 'rect') g.fillRect(a.x, a.y, a.w, a.h);
+      else if (a.shape === 'ellipse') { g.beginPath(); g.ellipse(a.x + a.w / 2, a.y + a.h / 2, Math.max(0.5, a.w / 2), Math.max(0.5, a.h / 2), 0, 0, Math.PI * 2); g.fill(); }
+      else if (a.shape === 'lasso') { g.beginPath(); a.points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); }
+      else if (a.shape === 'all') g.fillRect(0, 0, doc.w, doc.h);
+      else if (a.shape === 'wand') { g.setTransform(1, 0, 0, 1, 0, 0); if (!wandMask(a, g, S)) { t.width = t.height = 0; return null; } }
+      const f = (a.feather || 0) * S.k;
+      if (f >= 0.5) {
+        const t2 = canvasOf(t.width, t.height), g2 = t2.getContext('2d');
+        if ('filter' in g2) { g2.filter = `blur(${Math.min(100, f / 2).toFixed(1)}px)`; g2.drawImage(t, 0, 0); g2.filter = 'none'; }
+        else { const q = Math.max(1, Math.round(f)), sm = canvasOf(Math.max(1, t.width / q | 0), Math.max(1, t.height / q | 0)); sm.getContext('2d').drawImage(t, 0, 0, sm.width, sm.height); g2.imageSmoothingQuality = 'high'; g2.drawImage(sm, 0, 0, t2.width, t2.height); sm.width = sm.height = 0; }
+        t.width = t.height = 0; return t2;
+      }
+      return t;
+    }
+    // 🪄 палочка: соседние пиксели того же цвета от точки (D37PhotoCut.fill — с остановкой на краях предмета) на копии слоя ≤ 1024 px
+    function wandMask(a, g, S){
+      const L = activeLayer() && activeLayer().type === 'raster' ? activeLayer() : cutLayer();
+      if (!PCut) throw userErr('Палочка не загрузилась — обнови страницу');
+      if (!wandS || wandS.L !== L || wandS.rev !== L.pxRev || L.dead) {
+        const k = Math.min(1, CUT_MAX / Math.max(L.canvas.width, L.canvas.height)), w = Math.max(1, Math.round(L.canvas.width * k)), h = Math.max(1, Math.round(L.canvas.height * k));
+        const c = canvasOf(w, h), cg = c.getContext('2d', { willReadFrequently: true }); cg.imageSmoothingQuality = 'high'; cg.drawImage(L.canvas, 0, 0, w, h);
+        wandS = { L, rev: L.pxRev, k: w / L.canvas.width, S: PCut.create(new Uint8Array(cg.getImageData(0, 0, w, h).data.buffer), w, h) };
+        c.width = c.height = 0;
+      }
+      const W = wandS, m = L.obj.calcTransformMatrix(), p = toLayerPx(L, a.x, a.y, F.util.invertTransform(m));
+      if (p.x < 0 || p.y < 0 || p.x >= L.canvas.width || p.y >= L.canvas.height) return false;
+      PCut.reset(W.S);
+      const r = PCut.fill(W.S, p.x * W.k, p.y * W.k, a.tolerance || selOpts.tol, 1); if (!r.n) return false;
+      const sw = W.S.w, sh = W.S.h, img = new ImageData(sw, sh), d = img.data, lab = W.S.lab;
+      for (let i = 0, j = 3; i < lab.length; i++, j += 4) if (lab[i]) { d[j - 3] = d[j - 2] = d[j - 1] = 255; d[j] = 255; }
+      const mc = canvasOf(sw, sh); mc.getContext('2d').putImageData(img, 0, 0);
+      // пиксели копии → пиксели слоя → документ → маска
+      const T = F.util.multiplyTransformMatrices([S.k, 0, 0, S.k, 0, 0], F.util.multiplyTransformMatrices(m, [1 / W.k, 0, 0, 1 / W.k, -L.canvas.width / 2, -L.canvas.height / 2]));
+      g.save(); g.setTransform(T[0], T[1], T[2], T[3], T[4], T[5]); g.imageSmoothingEnabled = true; g.drawImage(mc, 0, 0); g.restore();
+      mc.width = mc.height = 0;
+      return true;
+    }
+    // маска поменялась: рамка выделения (точно, по пикселям маски) и затемнение вокруг; пусто — выделения нет
+    function selRefresh(){
+      const S = sel, w = S.c.width, h = S.c.height;
+      const d = S.c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0, j = 3; y < h; y++) { let any = false; for (let x = 0; x < w; x++, j += 4) if (d[j] > 8) { any = true; if (x < x0) x0 = x; if (x > x1) x1 = x; } if (any) { if (y < y0) y0 = y; y1 = y; } }
+      if (x1 < 0) { selFree(); return null; }
+      S.box = { x: Math.max(0, Math.floor(x0 / S.k)), y: Math.max(0, Math.floor(y0 / S.k)), w: 0, h: 0 };
+      S.box.w = Math.min(doc.w, Math.ceil((x1 + 1) / S.k)) - S.box.x; S.box.h = Math.min(doc.h, Math.ceil((y1 + 1) / S.k)) - S.box.y;
+      const tg = S.tint.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, w, h);
+      tg.fillStyle = 'rgba(6,6,14,0.52)'; tg.fillRect(0, 0, w, h); tg.globalCompositeOperation = 'destination-out'; tg.drawImage(S.c, 0, 0); tg.globalCompositeOperation = 'source-over';
+      S.n++; cv.requestRenderAll(); emit('sel', selState());
+      return S.box;
+    }
+    function selectionCmd(a){
+      const mode = a.mode || 'new';
+      if (a.shape === 'none') { selFree(); return { on: false }; }
+      if (a.shape === 'invert') {
+        const S = selCanvas(), t = canvasOf(S.c.width, S.c.height), g = t.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, t.width, t.height); g.globalCompositeOperation = 'destination-out'; g.drawImage(S.c, 0, 0);
+        const sg = S.c.getContext('2d'); sg.clearRect(0, 0, t.width, t.height); sg.drawImage(t, 0, 0); t.width = t.height = 0; S.shape = null;
+        const b = selRefresh(); return b ? { on: true, box: b } : { on: false };
+      }
+      if ((a.shape === 'rect' || a.shape === 'ellipse') && (Math.abs(a.w) < 1 || Math.abs(a.h) < 1)) throw userErr('Пустая рамка выделения');
+      if ((a.shape === 'rect' || a.shape === 'ellipse') && (a.w < 0 || a.h < 0)) a = Object.assign({}, a, { x: Math.min(a.x, a.x + a.w), y: Math.min(a.y, a.y + a.h), w: Math.abs(a.w), h: Math.abs(a.h) });
+      const had = !!sel, t = shapeMask(a);
+      if (!t) { if (!had) selFree(true); throw userErr('Палочка: тут нечего выделить (точка вне слоя-картинки)'); }
+      const S = sel, g = S.c.getContext('2d');
+      if (mode === 'new' || !had) g.clearRect(0, 0, S.c.width, S.c.height);
+      g.globalCompositeOperation = mode === 'subtract' ? 'destination-out' : 'source-over'; g.drawImage(t, 0, 0); g.globalCompositeOperation = 'source-over';
+      t.width = t.height = 0;
+      S.shape = (mode === 'new' || !had) && a.shape !== 'wand' && a.shape !== 'all' && !(a.feather > 0) ? a : null;
+      const b = selRefresh();
+      return b ? { on: true, box: b } : { on: false };
+    }
+    const selState = () => ({ on: !!sel, box: sel && sel.box, shape: selOpts.shape, mode: selOpts.mode, feather: selOpts.feather, tol: selOpts.tol });
+    // маска в пикселях слоя для рамки R слоя (с его сдвигом/масштабом/поворотом) → холст R.w×R.h
+    function selLayerT(L){   // пиксели маски → пиксели слоя
+      const D = F.util.multiplyTransformMatrices(L.obj.calcTransformMatrix(), [1, 0, 0, 1, -L.canvas.width / 2, -L.canvas.height / 2]);
+      return F.util.multiplyTransformMatrices(F.util.invertTransform(D), [1 / sel.k, 0, 0, 1 / sel.k, 0, 0]);
+    }
+    function selInLayer(L, R){
+      const c = canvasOf(R.w, R.h), g = c.getContext('2d'), Q = selLayerT(L);
+      g.setTransform(Q[0], Q[1], Q[2], Q[3], Q[4] - R.x, Q[5] - R.y); g.imageSmoothingEnabled = true; g.drawImage(sel.c, 0, 0);
+      return c;
+    }
+    function selLayerRect(L){   // рамка выделения → рамка в пикселях слоя (в пределах слоя) или null
+      const b = sel.box, Di = F.util.invertTransform(F.util.multiplyTransformMatrices(L.obj.calcTransformMatrix(), [1, 0, 0, 1, -L.canvas.width / 2, -L.canvas.height / 2]));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) { const p = F.util.transformPoint(new F.Point(x, y), Di); x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+      x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); x1 = Math.min(L.canvas.width, Math.ceil(x1) + 1); y1 = Math.min(L.canvas.height, Math.ceil(y1) + 1);
+      return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+    }
+    const needSel = () => { if (!sel) throw userErr('Сначала выдели область (⬚ Выделить)'); };
+    // выделенное на слое: 'clear' — стереть, цвет — залить; один шаг истории (куски 256×256, как у кисти)
+    function selPaint(L, color, label){
+      needSel();
+      const R = selLayerRect(L); if (!R) throw userErr('Выделение не попадает на этот слой');
+      const st = strokeBegin(L, { size: 1, hardness: 100, opacity: 100, color: color || '#000' });
+      saveTiles(st, R.x, R.y, R.x + R.w, R.y + R.h);
+      const m = selInLayer(L, R), g = L.canvas.getContext('2d');
+      if (!color) { g.save(); g.globalCompositeOperation = 'destination-out'; g.drawImage(m, R.x, R.y); g.restore(); }
+      else { const mg = m.getContext('2d'); mg.globalCompositeOperation = 'source-in'; mg.fillStyle = color; mg.fillRect(0, 0, R.w, R.h); g.drawImage(m, R.x, R.y); }
+      m.width = m.height = 0;
+      st.any = true; st.box = { x0: R.x, y0: R.y, x1: R.x + R.w, y1: R.y + R.h };
+      strokeEnd(st, label);
+      return { layer: L.id };
+    }
+    function selCopy(L){
+      needSel();
+      if (L.type !== 'raster') throw userErr('Выделенное копируется со слоя-картинки — выбери фото');
+      const R = selLayerRect(L); if (!R) throw userErr('Выделение не попадает на этот слой');
+      canHold(R.w * R.h);
+      const c = canvasOf(R.w, R.h), g = c.getContext('2d'), m = selInLayer(L, R);
+      g.drawImage(L.canvas, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h); g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0); m.width = m.height = 0;
+      const o = L.obj, ctr = F.util.transformPoint(new F.Point(R.x + R.w / 2 - L.canvas.width / 2, R.y + R.h / 2 - L.canvas.height / 2), o.calcTransformMatrix());
+      const N = mkRaster(c, { name: 'Из выделения', x: ctr.x, y: ctr.y });
+      N.obj.set({ angle: o.angle, scaleX: o.scaleX, scaleY: o.scaleY, flipX: o.flipX, flipY: o.flipY }); N.obj.setCoords();
+      addLayer(N, 'Слой из выделения', doc.layers.indexOf(L) + 1);
+      return { layer: N.id };
+    }
+    function selCrop(){
+      needSel();
+      const b = sel.box, r = crop({ x: b.x, y: b.y, w: b.w, h: b.h });
+      selFree(); return r;
+    }
+
     // ═══ Кисть и ластик (растр, отмена кусками 256×256 — копия на видеокарте) ═══
     let stroke = null;
     const stampCache = { key: '', c: null };
@@ -676,7 +837,7 @@
       const color = o.erase ? '#000000' : (PC.color(o.color) || '#000000').slice(0, 7);
       // слой с коррекциями: на экране — уменьшенная копия с фильтрами; пока ведём кистью, рисуем и на ней (сразу видно)
       const filtered = L.filt && L.obj._element === L.filt ? L.filt : null;
-      return { L, inv, size, step, flow, erase: !!o.erase, stamp: stampOf(size, hard, color), ctx: L.canvas.getContext('2d'),
+      return { L, inv, size, step, flow, erase: !!o.erase, stamp: stampOf(size, hard, color), ctx: L.canvas.getContext('2d'), clip: sel ? selLayerT(L) : null,
         fctx: filtered ? filtered.getContext('2d') : null, fk: filtered ? filtered.width / L.canvas.width : 1,
         tiles: new Map(), last: null, dist: 0, any: false, box: null };
     }
@@ -691,9 +852,19 @@
         st.tiles.set(key, { x, y, w, h, c: t });
       }
     }
+    let clipC = null;
     function dab(st, x, y){
-      const s = st.stamp, hw = s.width / 2;
+      let s = st.stamp; const hw = s.width / 2;
       saveTiles(st, x - hw, y - hw, x + hw, y + hw);
+      if (st.clip && sel) {   // выделение: отпечаток кисти — только внутри маски (без новых холстов в каждом отпечатке)
+        if (!clipC || clipC.width < s.width || clipC.height < s.height) { if (clipC) clipC.width = clipC.height = 0; clipC = canvasOf(s.width, s.height); }
+        const cg = clipC.getContext('2d'), Q = st.clip;
+        cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'copy'; cg.drawImage(s, 0, 0);
+        if (clipC.width > s.width || clipC.height > s.height) { cg.globalCompositeOperation = 'source-over'; cg.clearRect(s.width, 0, clipC.width, clipC.height); cg.clearRect(0, s.height, clipC.width, clipC.height); }
+        cg.globalCompositeOperation = 'destination-in'; cg.setTransform(Q[0], Q[1], Q[2], Q[3], Q[4] - (x - hw), Q[5] - (y - hw)); cg.drawImage(sel.c, 0, 0);
+        cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'source-over';
+        s = clipC;
+      }
       const g = st.ctx;
       g.save(); g.globalAlpha = st.flow; g.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over'; g.drawImage(s, x - hw, y - hw); g.restore();
       if (st.fctx) { const f = st.fctx, k = st.fk; f.save(); f.globalAlpha = st.flow; f.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over'; f.drawImage(s, (x - hw) * k, (y - hw) * k, s.width * k, s.height * k); f.restore(); }
@@ -754,6 +925,7 @@
       if (pts.size === 2) {   // второй палец — щипок/сдвиг; начатое одним пальцем отменяем
         if (stroke) { strokeCancel(stroke); stroke = null; }
         cutPress = null; if (cut && cut.stroke) cutStrokeCancel();
+        if (selDraw || selPress) { selDraw = null; selPress = null; cv.requestRenderAll(); }
         const [a, b] = [...pts.values()];
         const T = cv._currentTransform;
         if (PC.PRO_MOVE && tool === 'move' && downSnap && downSnap.L && !downSnap.L.locked && T && T.target === downSnap.L.obj) {
@@ -792,6 +964,14 @@
         else { const s = scene(p); cutStrokeBegin(s.x, s.y); }
         return;
       }
+      if (tool === 'select') {   // ⬚ рамка / овал / лассо — ведёшь пальцем; палочка — нажатие (повёл дальше 10 px — сдвиг вида)
+        e.stopImmediatePropagation(); e.preventDefault();
+        const s = scene(p);
+        selMods = e.shiftKey ? 'add' : e.altKey ? 'subtract' : '';
+        if (selOpts.shape === 'wand') selPress = { x: p.x, y: p.y };
+        else selDraw = { t: selOpts.shape, x0: s.x, y0: s.y, x1: s.x, y1: s.y, pts: [s.x, s.y], sx: p.x, sy: p.y };
+        return;
+      }
       if (tool === 'text') {
         const t = cv.findTarget(e);
         if (t && t.d37id) { select(t.d37id); emit('textEdit', t.d37id); e.stopImmediatePropagation(); return; }
@@ -817,6 +997,12 @@
         cv.setViewportTransform(v); fitted = false; cv.requestRenderAll(); emit('zoom', z);
         e.stopImmediatePropagation(); e.preventDefault(); return;
       }
+      if (selPress && pts.has(e.pointerId)) { const p = local(e); if (Math.hypot(p.x - selPress.x, p.y - selPress.y) > 10) { pan = { x: selPress.x, y: selPress.y }; selPress = null; } else { e.stopImmediatePropagation(); return; } }
+      if (selDraw && pts.has(e.pointerId)) {
+        const s = scene(local(e)); selDraw.x1 = s.x; selDraw.y1 = s.y;
+        if (selDraw.t === 'lasso') { const P = selDraw.pts, n = P.length, z = cv.getZoom() || 1; if (n < 4000 && Math.hypot(s.x - P[n - 2], s.y - P[n - 1]) * z > 3) P.push(s.x, s.y); }
+        cv.requestRenderAll(); e.stopImmediatePropagation(); return;
+      }
       if (cutPress && pts.has(e.pointerId)) {   // палец поехал дальше 10 px — это сдвиг вида, а не нажатие
         const p = local(e);
         if (Math.hypot(p.x - cutPress.x, p.y - cutPress.y) > 10) { pan = { x: cutPress.x, y: cutPress.y }; cutPress = null; }
@@ -838,6 +1024,21 @@
       if ((tool === 'brush' || tool === 'eraser' || (tool === 'cut' && cutOpts.mode !== 'pick')) && e.pointerType === 'mouse') { hover = local(e); cv.requestRenderAll(); }
     }
     // Отпускание всегда доходит до fabric (иначе он «думает», что палец ещё на экране)
+    // ⬚ отпустил палец: маленькое движение — снять выделение (как щелчок в Фотошопе); иначе фигура — командой selection
+    let selMods = '';
+    function selFinish(d, p){
+      const mode = selMods || selOpts.mode, f = selOpts.feather, r2 = v => Math.round(v * 10) / 10;
+      cv.requestRenderAll();
+      if (Math.hypot(p.x - d.sx, p.y - d.sy) < 6) { if (mode === 'new' && sel) exec('selection', { shape: 'none' }); return; }
+      let a;
+      if (d.t === 'lasso') {
+        const P = d.pts, pts = []; const step = Math.max(1, Math.ceil(P.length / 2 / 2000));
+        for (let i = 0; i < P.length; i += 2 * step) pts.push([r2(P[i]), r2(P[i + 1])]);
+        if (pts.length < 3) return;
+        a = { shape: 'lasso', points: pts };
+      } else a = { shape: d.t, x: r2(Math.min(d.x0, d.x1)), y: r2(Math.min(d.y0, d.y1)), w: r2(Math.abs(d.x1 - d.x0)), h: r2(Math.abs(d.y1 - d.y0)) };
+      exec('selection', Object.assign(a, { mode }, f ? { feather: f } : {})).then(r => { if (!r.ok) toast(r.error, 'info'); });
+    }
     // слой за двумя пальцами: размер — от расстояния, поворот — от угла (липнет к 0/90/180/270 в пределах 4°), сдвиг — за серединой
     function lgMove(){
       const it = pts.values(), a = it.next().value, b = it.next().value, o = lg.L.obj, z = cv.getZoom() || 1;
@@ -860,6 +1061,8 @@
       if (gest) { if (pts.size < 2) gest = null; return; }
       if (pan) { pan = null; return; }
       if (cutPress) { const s = scene(cutPress); cutPress = null; if (cut) cutTap(s.x, s.y); return; }
+      if (selPress) { const s = scene(selPress); selPress = null; exec('selection', { shape: 'wand', x: Math.round(s.x), y: Math.round(s.y), mode: selMods || selOpts.mode, tolerance: selOpts.tol, feather: selOpts.feather }).then(r => { if (!r.ok) toast(r.error, 'info'); }); return; }
+      if (selDraw) { const d = selDraw; selDraw = null; selFinish(d, local(e)); return; }
       if (cut && cut.stroke) { cutStrokeEnd(); return; }
       if (stroke) { const st = stroke; stroke = null; strokeEnd(st); }
       downSnap = null;
@@ -955,12 +1158,14 @@
         undo(){ doc.w = before.w; doc.h = before.h; for (const L of layers) { L.obj.set({ left: L.obj.left - dx, top: L.obj.top - dy }); L.obj.setCoords(); } fit(); },
         redo(){ doc.w = after.w; doc.h = after.h; for (const L of layers) { L.obj.set({ left: L.obj.left + dx, top: L.obj.top + dy }); L.obj.setCoords(); } fit(); } });
       cropCancel(); if (tool === 'crop') { tool = 'move'; emit('tool', tool); }
+      selFree();
       fit(); afterChange();
       return { w: doc.w, h: doc.h };
     }
     // Поворот всего изображения на 90/180/270 (без потерь: слои поворачиваются вокруг центра)
     function rotateImage(deg){
       deg = ((deg % 360) + 360) % 360; if (!deg) return { w: doc.w, h: doc.h };
+      selFree();
       const op = d => {
         const W0 = doc.w, H0 = doc.h, swap = d === 90 || d === 270;
         for (const L of doc.layers) {
@@ -977,6 +1182,7 @@
       return { w: doc.w, h: doc.h };
     }
     function flipImage(axis){
+      selFree();
       const op = () => {
         for (const L of doc.layers) {
           if (axis === 'h') L.obj.set({ left: doc.w - L.obj.left, flipX: !L.obj.flipX, angle: -(L.obj.angle || 0) });
@@ -1106,6 +1312,7 @@
     }
     function fillLayer(L, color){
       const c = PC.color(color); if (!c) throw userErr('Не понял цвет: ' + color);
+      if (sel) return selPaint(L, c, 'Заливка выделения');
       const st = strokeBegin(L, { size: 1, hardness: 100, opacity: 100, color: c });
       saveTiles(st, 0, 0, L.canvas.width, L.canvas.height);
       const g = L.canvas.getContext('2d'); g.save(); g.globalCompositeOperation = 'source-over'; g.fillStyle = c; g.fillRect(0, 0, L.canvas.width, L.canvas.height); g.restore();
@@ -1607,6 +1814,10 @@
       flatten: () => flatten(),
       select: a => { const L = resolveLayer(a.layer); select(L.id); return { layer: L.id }; },
       fill: a => fillLayer(resolveLayer(a.layer, 'raster'), a.color),
+      selection: a => selectionCmd(a),
+      selectionClear: a => selPaint(resolveLayer(a.layer, 'raster'), null, 'Стереть выделенное'),
+      selectionCopy: a => selCopy(resolveLayer(a.layer)),
+      selectionCrop: () => selCrop(),
       draw: a => draw(resolveLayer(a.layer, 'raster'), a),
       export: async a => {
         const r = await exportBlob(a);
@@ -1657,7 +1868,10 @@
       // как в Фотошопе: Ctrl+T — свободная трансформация (рамка с ручками), Ctrl+J — копия слоя, Ctrl+E — объединить с нижним,
       // Ctrl+[ / ] — слой ниже / выше (с Shift — в самый низ / верх), Ctrl+Shift+N — новый слой, Ctrl+S — проект в «Мои материалы»
       else if (mod && e.code === 'KeyT') { if (tool !== 'move') setTool('move'); if (A && A.locked) toast('🔒 Слой закреплён — открепи его в «Слоях»', 'info'); else if (A) { syncTool(); toast('Тяни уголки — размер, кружок — поворот, середину — сдвиг', 'info'); } }
-      else if (mod && e.code === 'KeyJ' && A) exec('layerDup', { layer: A.id });
+      else if (mod && e.code === 'KeyJ' && A) exec(sel && A.type === 'raster' ? 'selectionCopy' : 'layerDup', { layer: A.id });
+      else if (PC.PRO_SEL && mod && e.code === 'KeyA') exec('selection', { shape: 'all' });
+      else if (PC.PRO_SEL && mod && e.code === 'KeyD') exec('selection', { shape: 'none' });
+      else if (PC.PRO_SEL && mod && e.shiftKey && e.code === 'KeyI') exec('selection', { shape: 'invert' });
       else if (mod && e.code === 'KeyE' && A) exec('layerMerge', { layer: A.id });
       else if (mod && e.shiftKey && e.code === 'KeyN') exec('layerNew', {});
       else if (mod && (e.code === 'BracketLeft' || e.code === 'BracketRight') && A) exec('layerOrder', { layer: A.id, to: e.code === 'BracketLeft' ? (e.shiftKey ? 'bottom' : 'down') : (e.shiftKey ? 'top' : 'up') });
@@ -1666,6 +1880,11 @@
       else if (/^Digit\d$/.test(e.code) && A && tool === 'move' && !e.shiftKey && !e.altKey) { const d = +e.code.slice(5); exec('layer', { layer: A.id, opacity: d ? d * 10 : 100 }); }
       else if (e.code === 'Space') { spaceDown = true; }
       else if (k === 'v' || k === 'м') setTool('move');
+      else if (PC.PRO_SEL && e.code === 'KeyM') { if (tool === 'select' && (selOpts.shape === 'rect' || selOpts.shape === 'ellipse')) selOpts.shape = selOpts.shape === 'rect' ? 'ellipse' : 'rect'; else selOpts.shape = 'rect'; setTool('select'); emit('sel', selState()); }
+      else if (PC.PRO_SEL && e.code === 'KeyL') { selOpts.shape = 'lasso'; setTool('select'); emit('sel', selState()); }
+      else if (PC.PRO_SEL && e.code === 'KeyW') { selOpts.shape = 'wand'; setTool('select'); emit('sel', selState()); }
+      else if (PC.PRO_SEL && sel && (k === 'delete' || k === 'backspace') && A && A.type === 'raster') exec('selectionClear', { layer: A.id });
+      else if (PC.PRO_SEL && sel && k === 'escape') exec('selection', { shape: 'none' });
       else if (k === 'b' || k === 'и') setTool('brush');
       else if (k === 'e' || k === 'у') setTool('eraser');
       else if (k === 't' || k === 'е') setTool('text');
@@ -1719,7 +1938,7 @@
       W.close();
       subs.clear();
       el.remove && el.remove();
-      checker = null; stampCache.c = null;
+      checker = null; stampCache.c = null; selFree(true); wandS = null; if (clipC) { clipC.width = clipC.height = 0; clipC = null; }
     }
 
     // стартовый документ — пустой белый холст
@@ -1735,6 +1954,7 @@
       // проект и черновик: edited — есть работа после открытия/создания/сохранения; markSaved — сохранили (проектом)
       saveProject: serial(() => saveProject()), openProject: serial(openProject), saveDraft: serial(saveDraft), findDraft, dropDraft,
       get edited(){ return hist.seq > baseSeq || !!cutJob; }, get cutBusy(){ return !!cutJob; }, markSaved(){ baseSeq = hist.seq; dirty = false; emit('dirty', false); },
+      sel: { state: selState, opts(o){ for (const k of ['shape', 'mode', 'feather', 'tol']) if (o[k] != null) selOpts[k] = o[k]; emit('sel', selState()); return selState(); } },
       get snap(){ return snapOn; }, set snap(v){ snapOn = !!v; try { localStorage.setItem('d37_pe_snap', snapOn ? '1' : '0'); } catch (e) {} },
       pause(on){ paused = !!on; if (paused) { if (lg) { lgEnd(); } lgTail = false; pts.clear(); gest = pan = null; cutPress = null; if (stroke) { const st = stroke; stroke = null; strokeEnd(st); } if (cut) { if (cut.stroke) cutStrokeEnd(); cutCommit(); } } }, get paused(){ return paused; },
       cut: { state: cutState, begin: () => cutBegin(cutLayer()), mode: cutMode, tol: cutTol, edge: cutEdge, size: cutSize, reset: cutReset, cancel: () => cutEnd(), commit: () => cutCommit(), settle: cutSettle },

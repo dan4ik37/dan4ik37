@@ -239,6 +239,9 @@
   const PRO_TEXT = true;
   // 🗂️ Слои: перетаскивание в списке за «⠿» (палец и мышь). Откат — false (остаются кнопки ⬆ ⬇)
   const PRO_LAYERS = true;
+  // ⬚ Выделение (03.12): прямоугольник, овал, лассо, волшебная палочка; растушёвка; добавить / вычесть; выделение ограничивает кисть,
+  // ластик и заливку; «В новый слой», «Стереть», «Обрезать по выделению». Откат — false: нет инструмента и команд selection*
+  const PRO_SEL = true;
   // ✂️ обрезка с готовым размером: пропорция + сразу размер (превью YouTube 1280×720) одним шагом
   const CROP_SIZES = [['yt', '16:9', 1280, 720, 'Превью YouTube 1280×720'], ['fhd', '16:9', 1920, 1080, '16:9 Full HD 1920×1080'], ['short', '9:16', 1080, 1920, 'Шортс 1080×1920'], ['sq', '1:1', 1080, 1080, 'Квадрат 1080×1080']];
   // Стили надписи: обводка — доля размера шрифта (толще на крупном тексте); 'none' — выключить градиент / свечение / плашку
@@ -333,6 +336,14 @@
     export:     { title: 'Сохранить картинку: скачать, в «Мои материалы» или в «Студию 3D»', args: obj({
         format: { type: 'string', enum: ['png', 'jpeg', 'webp'], default: 'png' }, quality: INT(1, 100), scale: NUM(0.02, 1, 'размер от исходного'),
         maxSide: INT(16, 16384, 'длинная сторона не больше'), to: { type: 'string', enum: ['assets', 'download', 'studio3d'], default: 'assets' }, name: { type: 'string', maxLength: 60 } }) },
+    selection:  { title: 'Выделить область (кисть, ластик и заливка работают только внутри): rect/ellipse — x, y, w, h; lasso — points; wand — точка x, y и соседние пиксели того же цвета; all / none / invert', args: obj({
+        shape: { type: 'string', enum: ['rect', 'ellipse', 'lasso', 'wand', 'all', 'none', 'invert'] }, x: NUM(-20000, 20000), y: NUM(-20000, 20000), w: NUM(0, 40000), h: NUM(0, 40000),
+        points: { type: 'array', minItems: 3, maxItems: 2000, items: { type: 'array', minItems: 2, maxItems: 2, items: NUM(-20000, 20000) }, description: '[[x, y], …] контур лассо, пиксели документа' },
+        mode: { type: 'string', enum: ['new', 'add', 'subtract'], default: 'new' }, feather: NUM(0, 200, 'растушёвка края, пиксели'), tolerance: INT(1, 100, 'допуск палочки') }, ['shape']),
+      check: a => ((a.shape === 'rect' || a.shape === 'ellipse') && (a.x == null || a.y == null || a.w == null || a.h == null) ? 'нужны x, y, w, h' : a.shape === 'lasso' && !a.points ? 'нужны points' : a.shape === 'wand' && (a.x == null || a.y == null) ? 'нужна точка x, y' : '') },
+    selectionClear: { title: 'Стереть выделенное на слое-картинке (станет прозрачным)', undoable: true, args: obj({ layer: LAYER }) },
+    selectionCopy:  { title: 'Выделенное — копией в новый слой (как Ctrl+J)', undoable: true, args: obj({ layer: LAYER }) },
+    selectionCrop:  { title: 'Обрезать документ по рамке выделения', undoable: true, args: obj({}) },
     undo:       { title: 'Отменить последний шаг', args: obj({}) },
     redo:       { title: 'Вернуть отменённый шаг', args: obj({}) },
   };
@@ -341,8 +352,9 @@
     'Номера слоёв — из команды info (поле layers[].id); "active" — выбранный слой. Картинки для open/place — номера из «Моих материалов» (export … to: "assets" возвращает asset).';
 
   if (!CUT_BG) delete SCHEMAS.cutBg;
+  if (!PRO_SEL) for (const k of ['selection', 'selectionClear', 'selectionCopy', 'selectionCrop']) delete SCHEMAS[k];
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, PRO_LAYERS, CROP_SIZES, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, PRO_LAYERS, PRO_SEL, CROP_SIZES, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

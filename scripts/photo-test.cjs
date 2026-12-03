@@ -202,7 +202,8 @@ function fakeIDB(){
   // схемы команд: те же правила, что проверяет D37Tools; на каждую — пример правильных аргументов
   const EX = { info: {}, new: { w: 100, h: 100 }, open: { asset: 'aabcdefg' }, place: { asset: 'aabcdefg' }, crop: { aspect: '1:1' }, resize: { w: 100 }, rotate: { deg: 90 },
     flip: { axis: 'h' }, adjust: { brightness: 10 }, filter: { preset: 'bw' }, auto: {}, removeBg: {}, cutBg: { points: [[5, 5]] }, text: { text: 'Привет' }, textEdit: { text: 'x' }, layerNew: {}, layer: { opacity: 50 },
-    layerOrder: { to: 'up' }, layerDup: {}, layerDelete: {}, layerMerge: {}, flatten: {}, select: { layer: 1 }, fill: { color: 'red' }, draw: { points: [[1, 2]] }, export: {}, undo: {}, redo: {} };
+    layerOrder: { to: 'up' }, layerDup: {}, layerDelete: {}, layerMerge: {}, flatten: {}, select: { layer: 1 }, fill: { color: 'red' }, draw: { points: [[1, 2]] }, export: {}, undo: {}, redo: {},
+    selection: { shape: 'all' }, selectionClear: {}, selectionCopy: {}, selectionCrop: {} };
   const reg = T.register('phototest', { title: 'фото', commands: Object.fromEntries(Object.entries(PC.SCHEMAS).map(([k, s]) => [k, Object.assign({}, s, { run: a => a })])) });
   for (const [name, args] of Object.entries(EX)) { const vv = T.validate('phototest', name, args); ok(vv.ok, `схема ${name}: правильные аргументы проходят`, vv.errors); }
   ok(Object.keys(EX).sort().join() === Object.keys(PC.SCHEMAS).sort().join(), 'пример есть у каждой команды');
@@ -216,6 +217,8 @@ function fakeIDB(){
   ok(PC.CUT_BG === true || !PC.SCHEMAS.cutBg, 'флаг CUT_BG: выключен — нет и команды');
   ok(T.validate('phototest', 'layerOrder', { index: 0 }).ok && !T.validate('phototest', 'layerOrder', {}).ok && !T.validate('phototest', 'layerOrder', { to: 'up', index: 1 }).ok, 'layerOrder: to или index');
   ok(T.validate('phototest', 'crop', { aspect: '16:9', outW: 1280, outH: 720 }).ok && !T.validate('phototest', 'crop', { aspect: '16:9', outW: 1280 }).ok, 'crop: outW и outH вместе (превью YouTube)');
+  ok(T.validate('phototest', 'selection', { shape: 'rect', x: 1, y: 2, w: 30, h: 40, feather: 5, mode: 'add' }).ok && !T.validate('phototest', 'selection', { shape: 'rect', x: 1 }).ok && !T.validate('phototest', 'selection', { shape: 'wand' }).ok
+    && !T.validate('phototest', 'selection', { shape: 'lasso', points: [[1, 1], [2, 2]] }).ok && T.validate('phototest', 'selection', { shape: 'lasso', points: [[1, 1], [9, 2], [5, 9]] }).ok && !T.validate('phototest', 'selection', { shape: 'zz' }).ok, 'selection: фигуры и их аргументы');
   ok(PC.CROP_SIZES[0][0] === 'yt' && PC.CROP_SIZES[0][2] === 1280 && PC.CROP_SIZES[0][3] === 720, 'готовые размеры обрезки: первым — превью YouTube 1280×720');
   // 🔤 стили надписи и дуга (PRO_TEXT)
   if (PC.PRO_TEXT) {
