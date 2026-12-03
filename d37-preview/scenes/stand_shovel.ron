@@ -19,6 +19,8 @@
         "time 11:30",
         "game progress skip tribe",
         "game give shovel_wood 1",
-        "game dig ahead 12 shovel",
+        "game dig ahead 16 shovel",
+        // lane tools: step back so the camera sees the pit (shovel-sized strokes) and its spoil pile beside it
+        "game step -4.5 1.6",
     ],
 )

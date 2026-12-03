@@ -19,4 +19,6 @@
     ),
     game: (spawn: Home, hints: false, radius: 72, forest: 0.5),
     start: ["game umode play"],
+    // lane C 03.12: this scene IS the mode scene assets/modes/umode.scene.json (only its region, systems, keys, HUD)
+    mode: Some("umode"),
 )

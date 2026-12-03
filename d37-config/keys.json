@@ -58,7 +58,7 @@
       "type": "num"
     },
     {
-      "default": 4.0,
+      "default": 2.8,
       "group": "Свет",
       "key": "adapt_max",
       "kind": "LOOK",
@@ -465,7 +465,7 @@
       "type": "num"
     },
     {
-      "default": 0.0,
+      "default": -0.1,
       "group": "Тон",
       "key": "exposure_bias",
       "kind": "LOOK",
@@ -476,7 +476,7 @@
       "type": "num"
     },
     {
-      "default": 1.12,
+      "default": 1.2,
       "group": "Тон",
       "key": "contrast",
       "kind": "LOOK",
@@ -487,7 +487,7 @@
       "type": "num"
     },
     {
-      "default": 1.03,
+      "default": 1.22,
       "group": "Тон",
       "key": "saturation",
       "kind": "LOOK",
@@ -575,7 +575,7 @@
       "type": "num"
     },
     {
-      "default": 1.5,
+      "default": 0.5,
       "group": "Воздух",
       "key": "air_haze",
       "kind": "LOOK",
@@ -597,7 +597,7 @@
       "type": "num"
     },
     {
-      "default": 0.7,
+      "default": 0.5,
       "group": "Воздух",
       "key": "air_ambient",
       "kind": "LOOK",
@@ -966,6 +966,17 @@
       "kind": "LOOK",
       "label": "Даль: слои дальше — голубее и светлее (0 — как было)",
       "max": 2.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 1.0,
+      "group": "Вода",
+      "key": "water_refl",
+      "kind": "LOOK",
+      "label": "Отражение мира в воде и на мокрой земле (0 — только небо; «макс» и «средне»)",
+      "max": 1.0,
       "min": 0.0,
       "top": false,
       "type": "num"

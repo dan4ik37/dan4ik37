@@ -52,9 +52,39 @@ const HERE = (f) => new URL('./' + f, import.meta.url).href;
 // ep38 A2 switches (one-line rollbacks): the CC0 object images loaded by this page; the build check below.
 const OBJ_TEXTURES = true;
 const BUILD_CHECK = true;
+// c-studio R2 (the page froze after 2–3 «Играть» in a row at 1920 / 3440): a disposed start gives its GPU memory back
+// at once. wgpu's WebGPU backend never destroys a device, a buffer or a texture on drop (they wait for the JS garbage
+// collector, which does not see GPU memory), and a WebGL2 context lives until its canvas is collected — so every start
+// of a page (each studio world opens a new one) left a device full of screen-sized targets behind. Rollback: false.
+// (`?gpufree=0` / `=1` in the page address overrides it for the A/B check in studio-d37-e2e.cjs)
+const GPU_FREE = true;
+// R2 round 3 (the checker: the freeze was not reproduced and its cause is unknown, so GPU_FREE is unproven): only a
+// «Студия 3D» start (scene 'studio') collects and frees its devices; every other page of the site starts as before and
+// never patches GPUAdapter.requestDevice. Rollback: false (every start frees its device, round 2).
+const GPU_FREE_STUDIO_ONLY = true;
+const gpuFree = (o) => { try { const q = new URLSearchParams(location.search).get('gpufree'); if (q !== null) return q === '1'; } catch (e) { /* no address */ } return GPU_FREE && (!GPU_FREE_STUDIO_ONLY || (o && o.scene) === 'studio'); };
+// R2 round 3: «Играть» on a studio world starts with the old engine's camera (studio3d.js: E.cameraRig pitch 0.42 rad
+// down, 10 units = 8.57 m behind the head): the look 24° down, the zoom that makes the engine's chibi boom (4.9 m ×
+// 0.87) 8.57 m. Rollback: false (the look and zoom the player had).
+const STUDIO_OLD_CAM = true;
+const OLD_CAM_PITCH = -24, OLD_CAM_ZOOM = 2.0;
+// the WebGPU devices made while one start creates its renderer (one start at a time: an overlapping start keeps the
+// old behaviour rather than ever destroying a device it did not make)
+let devCollect = null, devPatched = false;
+function collectDevices(list) {
+  if (typeof GPUAdapter === 'undefined' || !GPUAdapter.prototype || typeof GPUAdapter.prototype.requestDevice !== 'function') return false;
+  if (!devPatched) {
+    devPatched = true;
+    const rd = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = function (...a) { const p = rd.apply(this, a); const c = devCollect; if (c) p.then((d) => { c.push(d); }, () => { /* refused: nothing to free */ }); return p; };
+  }
+  if (devCollect) return false;
+  devCollect = list;
+  return true;
+}
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = '220f4e4468';
+export const PAGE_BUILD = '703556b423';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -69,15 +99,49 @@ export async function reloadForBuild(here, files, why) {
   location.reload();
   await new Promise(() => {}); // the reload takes the page away
 }
+// freeze-fix (site 03.12, «браузер зависает при заходе в игру»): the page's scene load made the characters' tables on
+// its own thread (the two packs' atlases + skinned meshes with the hair weights: ~90 % of a 2.9 s frozen page at CPU x1,
+// 12.4 s on the phone profile x4). A one-shot Worker bakes them from the module compiled here while the page sets up
+// its graphics; the page only assembles them (`set_baked_characters`, the same bytes: d37-app tests/startup_cost.rs).
+// Rollback (one line): CHARS_IN_WORKER = false — the page bakes them itself, as before. An engine build without the
+// exports does that too. CHARS_WAIT_MS: how long the page waits for the Worker before it bakes them itself.
+// The game's icon atlas (~600 ray-cast pictures, ~1.1 s native: the larger part of what was left) the same way, in a
+// second one-shot Worker beside it (`set_baked_icons`); rollback ICONS_IN_WORKER = false.
+const ICONS_IN_WORKER = true;
+const CHARS_IN_WORKER = true;
+const CHARS_WAIT_MS = 30000;
+function bakeIn(module, type) {
+  return new Promise((resolve) => {
+    let w = null, done = false, to = 0;
+    const end = (bytes, ms) => {
+      if (done) return;
+      done = true;
+      clearTimeout(to);
+      try { w && w.terminate(); } catch (e) { /* gone */ }
+      resolve(bytes ? { bytes, ms } : null);
+    };
+    to = setTimeout(() => end(null), CHARS_WAIT_MS);
+    try {
+      w = new Worker(HERE('d37-terrain-worker.js'), { type: 'module' });
+      w.onmessage = ({ data: m }) => { if (m && m.type === 'chars') end(m.bytes ? new Uint8Array(m.bytes) : null, m.ms); else if (m && m.type === 'error') end(null); };
+      w.onerror = (e) => { try { e.preventDefault(); } catch (er) { /* old event */ } end(null); };
+      w.postMessage({ type, module });
+    } catch (e) { end(null); }
+  });
+}
 export const ENGINE_FILES = ['engine-host.js', 'd37-page.js', 'd37_web.js', 'd37_web_bg.wasm', 'd37-world-worker.js', 'd37-terrain-worker.js', 'planet-jobs.js', 'planet-cache.js', 'index.html'];
 // Match the standalone page for solo play. Keep the existing default for shared worlds and the wardrobe.
 // o.world or ?world=worker|main override the default. Failure to start the Worker falls back to the page's thread.
+// freeze-fix (site 03.12): with fewer than 4 cores the world was made and ticked on the page's thread: a 2-core laptop
+// froze 17.5 s at the start (CPU x4 profile) instead of 12.5 s with the Worker. The Worker keeps the page answering on 2
+// cores too (one terrain Worker is left then: planet-jobs.js terrainWorkerCount). Rollback (one line): 4.
+const WORLD_WORKER_MIN_CORES = 2;
 function worldWanted(o, studio) {
   let q = '';
   try { q = new URLSearchParams(location.search).get('world') || ''; } catch (e) { /* no address */ }
   const requested = o.world || q;
   if (requested === 'worker' || requested === 'main') return requested === 'worker';
-  return !studio && !o.join && (navigator.hardwareConcurrency || 2) >= 4;
+  return !studio && !o.join && (navigator.hardwareConcurrency || 2) >= WORLD_WORKER_MIN_CORES;
 }
 // -- EP14-config: the settings layers --
 // One layer's text: fetched (revalidated with the server: an unchanged file is a 304) with a time limit; on failure
@@ -217,6 +281,8 @@ async function compileWasm(url, rawSize, onBytes) {
 const SCENE_ID = /^[a-z0-9_]{1,32}$/;
 // ep36: a mode file as one command word (hex of its UTF-8 bytes: no spaces, no `;`), solo, (re)started at once
 const MODE_CMD = (text) => { let h = ''; for (const b of new TextEncoder().encode(String(text))) h += (b < 16 ? '0' : '') + b.toString(16); return 'game umode file ' + h + '; game umode play mine'; };
+// c-studio: a text as one command word (base64 of its UTF-8 bytes: no spaces, no `;`)
+const B64 = (text) => { const b = new TextEncoder().encode(String(text)); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const CHECK = (text) => { try { return JSON.parse(wasmApi.blocks_check(String(text))); } catch (e) { return { ok: false, error: 'проверка не прошла: ' + e }; } };
 export async function start(o) {
   const root = o.root;
@@ -262,6 +328,24 @@ export async function start(o) {
     try { sessionStorage.removeItem('d37.buildreload.' + PAGE_BUILD); } catch (e) { /* storage off */ }
   }
   await init({ module_or_path: module });
+  // freeze-fix: the characters' heavy half starts now, beside the graphics setup below (see bakeCharacters)
+  const charsBaked = CHARS_IN_WORKER && typeof wasmApi.set_baked_characters === 'function' && typeof Worker !== 'undefined' ? bakeIn(module, 'bake-chars') : null;
+  const iconsBaked = ICONS_IN_WORKER && typeof wasmApi.set_baked_icons === 'function' && typeof Worker !== 'undefined' ? bakeIn(module, 'bake-icons') : null;
+  const takeChars = async () => {
+    const t = performance.now();
+    const got = charsBaked ? await charsBaked : null;
+    st.charsWaitMs = Math.round(performance.now() - t);
+    if (got && !st.dead) {
+      try { st.charsBaked = !!wasmApi.set_baked_characters(got.bytes); st.charsBakeMs = Math.round(got.ms || 0); } catch (e) { log('characters: ' + String(e).slice(0, 120)); }
+    }
+    log('characters: ' + (st.charsBaked ? 'baked in a Worker (' + st.charsBakeMs + ' ms there, waited ' + st.charsWaitMs + ' ms)' : 'baked on the page'));
+    if (!iconsBaked) return;
+    const t2 = performance.now();
+    const ic = await iconsBaked;
+    st.iconsWaitMs = Math.round(performance.now() - t2);
+    if (!ic || st.dead) { log('icons: made on the page (no Worker result)'); return; }
+    try { st.iconsBaked = !!wasmApi.set_baked_icons(ic.bytes); st.iconsBakeMs = Math.round(ic.ms || 0); } catch (e) { log('icons: ' + String(e).slice(0, 120)); }
+  };
   const sceneText = sceneName === 'world_random'
     ? wasmApi.generated_planet_scene(sceneTemplate, o.save || new Uint8Array(0),
         crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff)
@@ -439,11 +523,19 @@ export async function start(o) {
     return false;
   };
   fit();
-  const app = await D37Web.create(canvas, !!o.gl).catch((e) => {
+  const gpuDevices = [];
+  const collecting = gpuFree(o) && collectDevices(gpuDevices);
+  let app;
+  try {
+    app = await D37Web.create(canvas, !!o.gl);
+  } catch (e) {
     worldStart?.worker.terminate();
     for (const slot of st.pool) slot.w.terminate();
     throw e;
-  });
+  } finally {
+    if (collecting) devCollect = null;
+  }
+  st.gpuDevices = gpuDevices;
   st.app = app;
   st.backend = app.backend();
   if (typeof app.set_gpu_culling === 'function'
@@ -482,6 +574,7 @@ export async function start(o) {
     }));
   }
   progress('gpu', 1, 1);
+  await takeChars();   // freeze-fix: before the scene load (load_scene_remote / load_scene) takes them
 
   // a save made earlier: the world starts where it was made (refused saves are reported, the world starts fresh)
   if (o.save && o.save.length) {
@@ -556,6 +649,9 @@ export async function start(o) {
   // forwards keys / pointers (the same rules as the engine's page d37-page.js). Its save rides in save() (GAME section).
   const game = app.game_on();
   const creative = o.scene === 'creative';   // ep11 publish: the orbit button in the creative world (see the touch buttons)
+  // c-studio: a «Студия 3D» world (scene 'studio'): the studio page owns the HUD and the hints — no wardrobe (button,
+  // B key), no crouch disc, no start hint over its world; the stick and the jump stay (the old studio has them too)
+  const s3d = o.scene === 'studio';
   st.game = game;
   if (game) app.game_set_touch(touch);
   // proto-ui: the engine's HUD in the page's theme and language (o.theme: 'light' | 'dark', o.lang: 'ru' | 'en';
@@ -727,7 +823,7 @@ export async function start(o) {
       if (!paused()) {
         if (e.code === 'KeyF') fly = !fly;
         if (e.code === 'KeyG' && !game) run('character ' + (NEXT_BODY[body] || 'girl')); // in a game G drops (inv-fix)
-        if (e.code === 'KeyB') send({ t: 'wardrobe', on: !wardrobeShown });
+        if (e.code === 'KeyB' && !s3d) send({ t: 'wardrobe', on: !wardrobeShown });
       }
       // the game takes digits, R, Q / I, T, Esc in a menu (a menu frees the mouse)
       if (game) {
@@ -802,7 +898,7 @@ export async function start(o) {
   // the touch button only (desktop uses B). bWard lives here, outside the if: syncPanel toggles it and must not throw
   // when there is none (a1e2c85 scoped it inside the if and every B press on desktop died in syncPanel)
   let bWard = null;
-  if (touch && !studio && !engineTouch) {
+  if (touch && !studio && !engineTouch && !s3d) {
     bWard = button('d37h-ward', '👕', 'Гардероб');
     bWard.addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'wardrobe', on: !wardrobeShown }); });
   }
@@ -814,7 +910,7 @@ export async function start(o) {
     if (!studio && game && !creative && !engineTouch) hold(button('d37h-guard', '🛡', 'Защита: держать — блок, тап — уворот (Q)'), (v) => { if (hs.v['ctl.guard_toggle']) { if (v) guardOn = !guardOn; } else touchGuard = v; });
     // ep11-fix-body (CHECK-BODY 2): the touch prompts say «ПРИСЕСТЬ: СЛЕЗТЬ / СПРЫГНУТЬ», the roll needs crouch at the
     // landing, and the creative world flies (F on a PC): a held crouch disc and a fly toggle
-    if (!studio && !engineTouch) hold(button('d37h-crouch', '⤓', 'Присесть / слезть (C)'), (v) => { touchCrouch = v; });
+    if (!studio && !engineTouch && !s3d) hold(button('d37h-crouch', '⤓', 'Присесть / слезть (C)'), (v) => { touchCrouch = v; });
     if (o.scene === 'creative') {
       const bFly = button('d37h-fly', '🕊', 'Полёт (F)');
       bFly.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fly = !fly; bFly.classList.toggle('on', fly); publish(); });
@@ -844,6 +940,7 @@ export async function start(o) {
     ? (planet ? 'Слева — идти / лететь · справа — смотреть · 🌍 — на землю и обратно · 👕 — гардероб' : 'Слева — идти · справа — смотреть')
     : 'Нажми на картинку — мышь смотрит · W A S D — идти · Пробел — прыжок · O — на землю и обратно · B — гардероб · V — вид'));
   if (game) hint.style.bottom = 'calc(105px + env(safe-area-inset-bottom))';
+  if (s3d) hint.style.display = 'none';
   setTimeout(() => { hint.style.opacity = '0'; }, 9000);
   let sayT = 0;
   say = (t) => { hint.textContent = t; hint.style.opacity = '1'; clearTimeout(sayT); sayT = setTimeout(() => { hint.style.opacity = '0'; }, 5000); };
@@ -1216,6 +1313,31 @@ export async function start(o) {
     // goes to the engine and the round restarts with it (solo; no page reload). A refused file is not sent.
     checkMode(text) { return CHECK(text); },
     runMode(text) { const r = CHECK(text); if (r.ok && st.app && !st.dead) { const a = run(MODE_CMD(text)); if (typeof a === 'string' && /^отказ/.test(a)) return { ok: false, error: a.slice(0, 300) }; } return r; },
+    // c-studio (EDITOR_ONE S7 / S8): a «Студия 3D» world on the engine (scene 'studio', game/sys/studio). check(text) — the
+    // engine's gate report {ok, fits, needs, missing, …} (fits = every need is on this engine); load(text) — the world (the
+    // site's own snapshot JSON) into the edit view; cam(eye, at) — the editor's camera (studio units); play() / stop();
+    // cmd(list) — the scripts' commands of this frame (the engine re-checks each with the site's rules, ≤ 4000 a tick);
+    // quit(). Its page lines come as onMessage {t:'mode', data:{kind:'studio', ev, …}}.
+    studio: {
+      ok() { return typeof wasmApi.studio_check === 'function'; },
+      check(text) { try { return JSON.parse(wasmApi.studio_check(String(text))); } catch (e) { return { ok: false, fits: false, error: 'движок не ответил: ' + String(e).slice(0, 120) }; } },
+      load(text) { return st.app && !st.dead ? run('game studio file ' + B64(text)) : 'отказ: нет движка'; },
+      cam(e, a) { if (!st.app || st.dead) return; const n = (v) => (Number.isFinite(+v) ? Math.max(-4999, Math.min(4999, +v)) : 0).toFixed(3); run('game studio cam ' + [e[0], e[1], e[2], a[0], a[1], a[2]].map(n).join(' ')); },
+      play() {
+        if (!st.app || st.dead) return 'отказ: нет движка';
+        const r = run('game studio play');
+        if (STUDIO_OLD_CAM) {
+          // the zoom: to the far end, then back to OLD_CAM_ZOOM (each wheel step × 0.88; the far end is 2.2); the look
+          try { st.app.zoom_by(-100); st.app.zoom_by(Math.log(OLD_CAM_ZOOM / 2.2) / Math.log(0.88)); } catch (e) { /* older build */ }
+          try { const [, pitch] = Array.from(st.app.look_deg()); turn(0, (pitch - OLD_CAM_PITCH) / 0.08); } catch (e) { /* the look stays */ }
+        }
+        return r;
+      },
+      stop() { return st.app && !st.dead ? run('game studio stop') : 'отказ: нет движка'; },
+      cmd(list) { if (!st.app || st.dead || !list || !list.length) return; for (let i = 0; i < list.length; i += 4000) run('game studio cmd ' + B64(JSON.stringify(list.slice(i, i + 4000)))); },
+      quit() { if (st.app && !st.dead) run('game studio quit'); },
+      hud(on) { try { st.app && !st.dead && st.app.set_game_hud(!!on); } catch (e) { /* older build */ } },
+    },
     // NET_JOIN (d37-core/spec/NET_JOIN.md): sessions of the game modes on our d37-server. server = 'ws://host:7377'
     // (or wss:// behind the TLS proxy); the HTTP list is the same host. The engine emits {t:'mode', data:{kind:
     // 'presence'|'meta', …}} messages: presence = where the player is / can friends join; meta = records,
@@ -1276,6 +1398,13 @@ export async function start(o) {
       // the game's sound stops with the game (it lives outside the app object and would keep playing on the site)
       try { a && a.audio_close(); } catch (e) { /* no sound */ }
       try { a && a.free(); } catch (e) { /* already freed */ }
+      // c-studio R2 GPU_FREE: the device's memory now, not whenever the garbage collector runs
+      if (gpuFree(o)) {
+        for (const d of st.gpuDevices || []) { try { d.destroy(); } catch (e) { /* gone */ } }
+        st.gpuDevices = [];
+        try { const gl = canvas.getContext('webgl2'); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) { /* no GL context */ }
+        canvas.width = 1; canvas.height = 1;
+      }
       for (const e of made) e.remove();
       made.length = 0;
     },

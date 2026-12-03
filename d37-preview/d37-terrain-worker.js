@@ -7,7 +7,12 @@
 //   beside the page (materials/cc0/<stem>_albedo.png, _surface.png; ep15-look L2), else made by code);
 //   {type:'scatter', w, rows} -> {type:'scatter', w, bytes, ms}   (fly-hitch: one scatter LOD tile; w = the job's
 //   5 words from take_scatter_jobs, rows = scatter_rows(); the builder is made on the first job).
+//   {type:'bake-chars', module?} -> {type:'chars', bytes, ms}   (freeze-fix, site 03.12: the characters' heavy half —
+//   atlases + skinned meshes with the hair weights — for the page's `set_baked_characters`; bytes = null: no such export);
+//   {type:'bake-icons', module?} -> {type:'chars', bytes, ms}   (the game's icon atlas RGBA for `set_baked_icons`).
 import init, { ColumnWorker, PlanetWorker, D37_GLUE_BUILD, ground_layer, ground_layer_cc0, ground_layer_cc0_stem } from './d37_web.js';
+// freeze-fix: the optional exports (an older engine build has no bake_characters: the page then bakes them itself)
+import * as api from './d37_web.js';
 
 let mesher = null, builder = null, scatter = null, sceneText = '';
 let chunkCache = null, writeTimer = 0, writing = false, batches = 0;
@@ -250,6 +255,18 @@ onmessage = async (ev) => {
         postMessage({ type: 'bootstrap-done' });
       }
       while (pending.length) await run(pending.shift());
+    } else if (m.type === 'bake-chars') {
+      // freeze-fix: a one-shot Worker of the host page (engine-host.js bakeCharacters): the page's thread stays free
+      await init({ module_or_path: m.module || new URL('./d37_web_bg.wasm', import.meta.url) });
+      const t0 = performance.now();
+      const bytes = typeof api.bake_characters === 'function' ? api.bake_characters() : null;
+      postMessage({ type: 'chars', bytes: bytes ? bytes.buffer : null, ms: performance.now() - t0 }, bytes ? [bytes.buffer] : []);
+    } else if (m.type === 'bake-icons') {
+      // freeze-fix: the game's icon atlas (~600 ray-cast pictures) for the page's `set_baked_icons`
+      await init({ module_or_path: m.module || new URL('./d37_web_bg.wasm', import.meta.url) });
+      const t0 = performance.now();
+      const bytes = typeof api.bake_icons === 'function' ? api.bake_icons() : null;
+      postMessage({ type: 'chars', bytes: bytes ? bytes.buffer : null, ms: performance.now() - t0 }, bytes ? [bytes.buffer] : []);
     } else if (m.type === 'cancel-chunk') {
       if (activeChunk?.ticket === m.ticket) activeChunk.cancelled = true;
     } else if (m.type === 'hydro-cancel') {
