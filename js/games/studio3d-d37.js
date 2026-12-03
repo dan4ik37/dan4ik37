@@ -15,6 +15,10 @@
   const E = window.D37E = window.D37E || {};
   const on = () => typeof STUDIO_D37 !== 'undefined' && !!STUDIO_D37;
   const BASE = '/d37-preview/';
+  // lane S (03.12): режимы игры без кода, Game.* в скриптах, клики и подсказки [E] — на нашем движке: правила режима считает
+  // страница (тот же js/engine/modes.js через studio3d-play.js — как у хозяина комнаты), движок двигает игрока, монетки и
+  // зоны (game studio host …). Откат одной строкой: false — такие миры снова играются на старом движке.
+  const HOST_SIDE = true;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let api = null, H = null, hostP = null, wasmP = null, buildP = null;
   const S = { gate: null, gateSig: '', side: false, play: null, stage: null, ui: null, ready: null, readyRes: null, loadedSig: '', camSig: '', timer: 0, changed: 0, warned: new Set() };
@@ -57,7 +61,9 @@
     label();
     return r;
   }
-  const r1 = () => on() && !!S.gate?.fits && !optedOut();
+  // lane S: мир, которому не хватает только того, что ведёт страница (режимы игры, клики, [E] — HOSTED движка), тоже наш
+  const fitsR1 = g => !!g && (!!g.fits || (HOST_SIDE && !!g.fits_hosted));
+  const r1 = () => on() && fitsR1(S.gate) && !optedOut();
 
   // ── верхняя панель: ярлык движка и «🪟 Рядом» ──
   function label(){
@@ -65,21 +71,22 @@
     const g = S.gate;
     b.innerHTML = !g ? '⏳<span> Движок…</span>' : r1() ? '⚡<span> Наш движок</span>' : '🧱<span> Старый</span>';
     b.classList.toggle('s3d-r1', r1());
-    b.title = !g ? 'Проверяем, может ли мир играть на нашем движке' : r1() ? 'Этот мир играется на нашем движке D37. Нажми — подробнее' : g.fits ? 'Можно на нашем движке — выключено флажком. Нажми — подробнее' : 'Этот мир пока играется на старом движке. Нажми — чего не хватает';
+    b.title = !g ? 'Проверяем, может ли мир играть на нашем движке' : r1() ? 'Этот мир играется на нашем движке D37. Нажми — подробнее' : fitsR1(g) ? 'Можно на нашем движке — выключено флажком. Нажми — подробнее' : 'Этот мир пока играется на старом движке. Нажми — чего не хватает';
   }
   function sheet(){
     const g = S.gate || {}, ed = api?.ed; if (!ed) return;
     ed.box.querySelector('.s3d-sheet')?.remove();
     const d = document.createElement('div'); d.className = 's3d-sheet'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'На каком движке играет мир');
-    const miss = Array.isArray(g.missing) ? g.missing : [];
+    const hosted = HOST_SIDE && Array.isArray(g.hosted) ? g.hosted : [];
+    const miss = (Array.isArray(g.missing) ? g.missing : []).filter(n => !hosted.includes(n));
     d.innerHTML = `<b>${r1() ? '⚡ Мир играется на нашем движке D37' : '🧱 Мир играется на старом движке'}</b>
       <p class="s3d-why"></p><ul class="s3d-miss"></ul>
-      <label class="s3d-chk"><input type="checkbox" class="s3d-opt"${optedOut() ? '' : ' checked'}${g.fits ? '' : ' disabled'}> Играть на нашем движке, когда можно</label>
+      <label class="s3d-chk"><input type="checkbox" class="s3d-opt"${optedOut() ? '' : ' checked'}${fitsR1(g) ? '' : ' disabled'}> Играть на нашем движке, когда можно</label>
       <p class="s3d-note">Редактор тот же. Старые миры не меняются: этот выбор хранится только в этом браузере.</p>
-      ${g.fits ? '<p class="s3d-note">Пока отличается от старого: трава не меняет цвет по сезону (осень, снег) и нарисована иначе, фонарь и персонаж — свои.</p>' : ''}
+      ${fitsR1(g) ? '<p class="s3d-note">Пока отличается от старого: трава не меняет цвет по сезону (осень, снег) и нарисована иначе, фонарь и персонаж — свои.</p>' : ''}
       <div class="s3d-row"><button type="button" class="s3d-side2">🪟 Рядом: старый | наш</button><button type="button" class="s3d-x">Закрыть</button></div>`;
     const why = d.querySelector('.s3d-why'), ul = d.querySelector('.s3d-miss');
-    why.textContent = g.error ? 'Движок не ответил: ' + g.error : g.fits ? `Движку хватает всего, что есть в мире (объектов: ${g.objects ?? 0}).` : 'Движок пока не умеет:';
+    why.textContent = g.error ? 'Движок не ответил: ' + g.error : fitsR1(g) ? `Движку хватает всего, что есть в мире (объектов: ${g.objects ?? 0}).` : 'Движок пока не умеет:';
     for (const n of miss.slice(0, 12)) { const li = document.createElement('li'); li.textContent = needRu(n); ul.appendChild(li); }
     d.querySelector('.s3d-opt').addEventListener('change', e => { setOpt(!e.target.checked); label(); });
     d.querySelector('.s3d-x').addEventListener('click', () => d.remove());
@@ -154,7 +161,7 @@
   }
 
   // ═══ ▶ Играть на нашем движке ═══
-  function hudHtml(){ return '<div class="s3-hud s3d-hud"><div class="s3-tags"></div><div class="s3-stats" hidden></div><div class="s3-health"><i></i></div><div class="s3-labels"></div></div><div class="s3d-toast" hidden></div>'; }
+  function hudHtml(){ return '<div class="s3-hud s3d-hud"><div class="s3-tags"></div><div class="s3-stats" hidden></div><div class="s3-health"><i></i></div><div class="s3-labels"></div></div><div class="s3d-toast" hidden></div><button type="button" class="s3d-use" hidden></button>'; }
   function toast(t, ms = 2600){
     const e = S.stage?.querySelector('.s3d-toast'); if (!e) return;
     e.textContent = String(t).slice(0, 140); e.hidden = false;
@@ -187,7 +194,10 @@
       if (d.pid && d.pid !== 'me') return;
       pl.batch.push(d); return;
     }
-    if (d.t === 'prompt' || d.t === 'want' || d.t === 'mode' || d.t === 'camera') {
+    if (HOST_SIDE && d.t === 'want' && d.ev !== 'clicked' && d.ev !== 'prompt') return;   // heartbeat, touched — их ведёт SH
+    if (HOST_SIDE && d.t === 'want' && d.ev === 'clicked' && typeof d.id === 'string') { if (d.on) pl.clicks.add(d.id); else pl.clicks.delete(d.id); }
+    if (HOST_SIDE && d.t === 'mode') { try { pl.mod?.cmd(d); } catch (e) { console.error('режим игры, команда', e); } return; }
+    if ((!HOST_SIDE && (d.t === 'prompt' || d.t === 'want' || d.t === 'mode')) || d.t === 'camera') {
       const k = d.t === 'want' ? 'клики по деталям' : d.t === 'prompt' ? 'подсказки [E]' : d.t === 'mode' ? 'Game.* (режимы игры)' : 'Camera.*';
       if (!S.warned.has(k)) { S.warned.add(k); api?.print(`⚠️ На нашем движке пока нет: ${k} — остальное работает`, 'warn'); }
       return;
@@ -197,8 +207,22 @@
   function studioEv(d){
     const pl = S.play; if (!pl) return;
     const SH = pl.SH;
-    if (d.ev === 'state') { if (Array.isArray(d.p)) pl.me = d.p; pl.health = +d.hp || 0; pl.max = +d.max || 100; pl.dirty = true; return; }
+    if (d.ev === 'state') {
+      if (Array.isArray(d.p)) pl.me = d.p; pl.health = +d.hp || 0; pl.max = +d.max || 100; pl.dirty = true;
+      if (Number.isFinite(+d.yaw)) pl.yaw = +d.yaw;
+      if (Array.isArray(d.npcs)) pl.npcs = d.npcs.filter(n => Array.isArray(n) && typeof n[0] === 'string' && n.slice(1, 4).every(Number.isFinite));
+      return;
+    }
+    if (d.ev === 'near') { nearHint(pl, d); return; }
+    if (d.ev === 'use') {
+      const id = String(d.id || '');
+      if (d.prompt) SH.event('prompt', { id, player: 'me' });
+      if (d.click) SH.event('clicked', { id, player: 'me' });
+      return;
+    }
     if (d.ev === 'touch') {
+      // режим игры может забрать касание (чекпоинт гонки, монетка «Сбора монет», финиш) — как на старом движке
+      if (pl.mod) for (const id of d.on || []) { const o = pl.SCF?.get(id); if (o) { try { pl.mod.touch('me', o); } catch (e) { console.error('режим игры, касание', e); } } }
       for (const id of d.on || []) if (SH.want.touched.has(id)) SH.event('touched', { id, player: 'me' });
       for (const id of d.off || []) if (SH.want.touchEnded.has(id)) SH.event('touchEnded', { id, player: 'me' });
       return;
@@ -206,24 +230,136 @@
     if (d.ev === 'tween') { SH.sync(d.id, d.props || {}); SH.event('tweenDone', { tid: d.tid }); return; }
     if (d.ev === 'coin') { pl.stats['Монеты'] = Math.round(((+pl.stats['Монеты'] || 0) + 1) * 100) / 100; pl.dirty = true; return; }
     if (d.ev === 'finish' && !pl.finished) { pl.finished = true; pl.stats['Время'] = String(d.sec); pl.dirty = true; toast(`🏁 Финиш! Время: ${String(d.sec).slice(0, 12)} с`, 4000); return; }
-    if (d.ev === 'died') { toast('💀 Ты погиб — сейчас вернёшься'); SH.event('died', { player: 'me' }); return; }
-    if (d.ev === 'respawned') { SH.event('respawned', { player: 'me' }); return; }
+    if (d.ev === 'died') {
+      pl.dead = 1;
+      let r = null, at = null;
+      if (pl.mod) { try { pl.mod.died('me'); r = pl.mod.respawnDelay(); at = pl.mod.spawnAt(); } catch (e) { console.error('режим игры, смерть', e); } }
+      if (r && H) {   // правило режима: через сколько вернёшься (выбыл — до конца раунда) и куда (чекпоинт гонки, своя команда)
+        const h = [{ t: 'deadfor', s: Number.isFinite(r.v) ? r.v : 1e6 }];
+        if (Array.isArray(at) && at.length >= 3 && at.slice(0, 3).every(Number.isFinite)) h.push({ t: 'setspawn', at: at.slice(0, 3) });
+        H.studio.host?.(h);
+      }
+      toast(r?.text || '💀 Ты погиб — сейчас вернёшься'); SH.event('died', { player: 'me' }); return;
+    }
+    if (d.ev === 'respawned') { pl.dead = 0; SH.event('respawned', { player: 'me' }); return; }
     if (d.ev === 'cut' && !pl.cutSaid) { pl.cutSaid = true; api?.print(`⚠️ Движок не успел за скриптами: ${+d.n || 0} команд отброшено. Делай меньше за раз: await task.wait() в циклах`, 'warn'); return; }
   }
   function frame(t){
     const pl = S.play; if (!pl) return;
     const dt = Math.min(.1, Math.max(0, (t - (pl.last || t)) / 1000)); pl.last = t;
+    if (pl.mod) {
+      try { pl.mod.step(dt, true); pl.mod.frame(); } catch (e) { console.error('режим игры, шаг', e); }
+      pl.atk = false;
+      // какие касания режим считает сам (движок их тогда только сообщает)
+      const m = E.s3play?._test?.state?.().M?.cfg?.mode || '', take = m === 'coins' ? 'coin' : m === 'obby' || m === 'race' ? 'finish' : '';
+      if (take !== pl.take) { pl.take = take; pl.hbatch.push({ t: 'take', list: take ? [take] : [] }); }
+      if (pl.respawn) { pl.respawn = false; const at = Array.isArray(pl.sp) ? pl.sp : pl.me; pl.hbatch.push({ t: 'spawn', at: at.slice(0, 3), yaw: Number.isFinite(pl.face) ? pl.face : 0 }); }
+    }
+    if (pl.hbatch.length && H) { H.studio.host?.(pl.hbatch); pl.hbatch = []; }
     if (pl.batch.length && H) { H.studio.cmd(pl.batch); pl.batch = []; }
     pl.cmds = 0;
     if (pl.has) pl.SH.tick(dt, [{ id: 'me', pos: pl.me.slice() }]);
     if (pl.dirty) { pl.dirty = false; drawHud(pl); }
     pl.raf = requestAnimationFrame(frame);
   }
+  // ═══ lane S: режим игры на нашем движке — тот же модуль studio3d-play.js, ему даём «игру» поверх движка ═══
+  // Модуль думает, что он хозяин мира (считает раунды, очки, чекпоинты, монетки); вместо персонажа и сцены старого движка —
+  // эта прослойка: читать — документ редактора (SC), менять мир — команды движку (host), свой игрок — из событий движка.
+  function sceneFacade(pl){
+    const SC = api.ed.SC, gone = new Set(), extra = new Map();
+    return {
+      get settings(){ return SC.settings; }, set settings(v){ SC.settings = v; },
+      all: () => SC.all().filter(o => !gone.has(o.id)).concat([...extra.values()]),
+      get: id => gone.has(id) ? null : extra.get(id) || SC.get(id) || null,
+      children: o => SC.children(o).filter(c => !gone.has(c.id)),
+      descendants: o => SC.descendants ? SC.descendants(o) : [],
+      serialize: list => SC.serialize(list),
+      box: o => SC.get(o.id) ? SC.box(o) : (() => { const p = o.pos || [0, 0, 0]; return { min: { x: p[0] - .5, y: p[1], z: p[2] - .5 }, max: { x: p[0] + .5, y: p[1] + 2, z: p[2] + .5 } }; })(),
+      // убрать (монетка собрана) / вернуть как была — в мире движка; документ редактора не трогаем
+      remove(o){ if (!o) return; if (extra.has(o.id)) extra.delete(o.id); else gone.add(o.id); pl.hbatch.push({ t: 'destroy', id: o.id }); },
+      add(cls, p = {}, parent = null, id = null){
+        const pid = typeof parent === 'string' ? parent : parent?.id || null;
+        const nid = String(id || p.id || ('h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))).slice(0, 24);
+        const obj = { ...JSON.parse(JSON.stringify(p)), id: nid, cls: String(cls), parent: pid };
+        delete obj.code; delete obj.src;
+        if (gone.has(nid)) gone.delete(nid); else extra.set(nid, obj);
+        pl.hbatch.push({ t: 'add', obj });
+        return SC.get(nid) || obj;
+      },
+    };
+  }
+  function playFacade(pl){
+    const ed = api.ed, SCF = pl.SCF = sceneFacade(pl), touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const ch = { get x(){ return pl.me[0]; }, get y(){ return pl.me[1]; }, get z(){ return pl.me[2]; }, vz: 0 };
+    // свой персонаж: где стоит — из движка; «замри», толчок, поворот — командами движку
+    const body = { ch, first: false,
+      get yaw(){ return pl.yaw; }, set yaw(v){ if (Number.isFinite(v)) pl.face = v; },
+      get enabled(){ return !pl.frozen; }, set enabled(v){ const f = !v; if (f !== pl.frozen) { pl.frozen = f; pl.hbatch.push({ t: 'freeze', on: f }); } },
+      push(vx, vy, vz){ pl.hbatch.push({ t: 'hurt', dmg: 0, kx: (+vx || 0) / 9, kz: (+vz || 0) / 9 }); },
+      place(x, y, z, yaw){ pl.sp = [x, y, z]; if (Number.isFinite(yaw)) pl.face = yaw; pl.respawn = true; } };
+    const rig = { yaw: 0, dist: 6, minD: 2, maxD: 20, lift: 1.5, mode: 'third', autoFirst: false, onMode: null, fp: 0, kick(){}, shake(){}, update(){}, right: () => ({ x: 1, z: 0 }) };
+    const P = { P: body, rig, role: 'solo', phoneOn: false,
+      get hud(){ return S.stage?.querySelector('.s3d-hud'); },
+      get sp(){ return pl.sp; }, set sp(v){ pl.sp = Array.isArray(v) ? v.slice() : null; },
+      get dead(){ return pl.dead; }, set dead(v){ pl.dead = v ? 1 : 0; },
+      H: { crosshair(){}, buttons(){}, toast: (t) => toast(t) },
+      I: { touch, unlock(){}, wantLock: false },
+      C: { move: { x: 0, z: 0 }, down: k => k === 'attack' && pl.atk } };
+    const cam = { aspect: 16 / 9, fov: 50, position: { clone(){ return this; }, copy(){ return this; }, set(){}, lerp(){ return this; } }, quaternion: { clone(){ return this; }, copy(){ return this; }, slerp(){ return this; }, setFromEuler(){} }, lookAt(){}, updateProjectionMatrix(){} };
+    const npcList = { values: () => pl.npcs.map(n => ({ o: { id: n[0] }, P: { ch: { x: n[1], y: n[2], z: n[3] }, push: (kx, ky, kz) => pl.hbatch.push({ t: 'npcpush', id: n[0], kx: (+kx || 0) / 7, kz: (+kz || 0) / 7 }) } })) };
+    const edF = { get box(){ return ed.box; }, player: false, FX: null, NPC: { list: npcList }, ph: { supportAt: () => ({ y: 0 }) },
+      q: sel => sel === '.s3-view' ? S.stage : (S.stage?.querySelector(sel) || ed.q(sel)) };
+    const spawnPoint = () => { const sp = SCF.all().find(o => o.cls === 'Spawn'); return sp ? [sp.pos[0], sp.pos[1] + (sp.size?.[1] || .4) / 2 + .05, sp.pos[2]] : [0, .05, 0]; };
+    return {
+      get ed(){ return edF; }, get pl(){ return S.play === pl ? P : null; }, get SC(){ return SCF; }, get R(){ return { camera: cam, T: ed.R?.T }; }, mp: null,
+      role: () => 'solo', live: () => true, myId: () => 'me',
+      players: () => [{ id: 'me', name: pl.nick, me: true, host: true, pos: pl.me.slice(), dead: !!pl.dead }],
+      toast: (t) => toast(t), msg: (t, ok) => api.msg(t, ok), print: (t, k) => api.print(t, k),
+      respawn(){ pl.respawn = true; }, die(){ pl.hbatch.push({ t: 'hurt', dmg: 200 }); }, hurt: dmg => { pl.hbatch.push({ t: 'hurt', dmg: Math.max(0, Math.min(200, +dmg || 0)) }); }, finishFx(){},
+      teleport(pid, p, yaw){ if ((pid === 'me') && Array.isArray(p) && p.slice(0, 3).every(Number.isFinite)) { pl.sp = p.slice(0, 3); if (Number.isFinite(yaw)) pl.face = yaw; pl.respawn = true; } },
+      setStat(pid, k, v){ pl.stats[String(k).slice(0, 20)] = v; pl.dirty = true; }, addStat(pid, k, d){ pl.stats[String(k).slice(0, 20)] = (+pl.stats[k] || 0) + (+d || 0); pl.dirty = true; }, stats: () => pl.stats,
+      peerCmd(){}, playerCmd(){}, sendAll(){}, sendTo(){}, sendHost(){},
+      scriptEvent: (ev, data) => { try { pl.SH?.event(ev, data); } catch (e) {} },
+      sync(){}, drawStats(){ pl.dirty = true; }, sound: name => { try { if (E.synth?.NAMES?.includes(name)) pl.AU?.play(name, {}); } catch (e) {} },
+      spawnPoint,
+    };
+  }
+  function startMode(pl){
+    const mod = (E.studioPlay || []).find(x => x.id === 'play'); if (!mod) return;
+    try { const A = playFacade(pl); mod.start(A); mod.world(false); pl.mod = mod; }
+    catch (e) { console.error('режим игры на нашем движке', e); pl.mod = null; }
+  }
+  // подсказка «[E] …» у детали с Prompt / кликом; держать — если скрипт так велел (движок шлёт near, страница считает время)
+  function nearHint(pl, d){
+    const b = S.stage?.querySelector('.s3d-use'); if (!b) return;
+    clearTimeout(pl.holdT); pl.holding = false;
+    pl.near = d.id ? { id: String(d.id), text: String(d.text || 'Нажать').slice(0, 40), hold: Math.max(0, Math.min(10, +d.hold || 0)) } : null;
+    b.hidden = !pl.near;
+    if (pl.near) b.textContent = (matchMedia?.('(pointer: coarse)').matches ? '✋ ' : '[E] ') + pl.near.text + (pl.near.hold > 0 ? ` — держи ${pl.near.hold} с` : '');
+  }
+  function useDown(pl, byKey){
+    const n = pl.near; if (!n || pl.holding) return;
+    if (n.hold > 0) { pl.holding = true; pl.holdT = setTimeout(() => { pl.holding = false; if (S.play === pl && pl.near?.id === n.id) H?.studio.use?.(); }, n.hold * 1000); }
+    else if (!byKey) H?.studio.use?.();   // клавишу E движок берёт сам
+  }
+  function useUp(pl){ if (pl.holding) { clearTimeout(pl.holdT); pl.holding = false; } }
+  function playInput(pl){
+    const s = S.stage, b = s.querySelector('.s3d-use');
+    b.addEventListener('pointerdown', e => { e.preventDefault(); useDown(pl, false); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => useUp(pl));
+    // клик по миру: коротко и без протяжки — «нажал на то, на что смотрю» (движок ищет деталь по лучу взгляда)
+    let down = null;
+    pl.onDown = e => { if (e.target?.tagName === 'CANVAS') down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+    pl.onUp = e => { const d = down; down = null; if (!d || S.play !== pl || !pl.clicks.size) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 && performance.now() - d.t < 400) H?.studio.click?.(); };
+    s.addEventListener('pointerdown', pl.onDown, true); s.addEventListener('pointerup', pl.onUp, true);
+  }
+
   async function startPlay(){
     const ed = api.ed, SC = ed.SC;
     S.side = S.side || false;
     const nick = (typeof currentProfile !== 'undefined' && currentProfile?.nick) || 'Игрок';
-    const pl = S.play = { nick, stats: {}, labels: {}, health: 100, max: 100, me: [0, 0, 0], batch: [], cmds: 0, dirty: true, finished: false, AU: null };
+    const pl = S.play = { nick, stats: {}, labels: {}, health: 100, max: 100, me: [0, 0, 0], batch: [], cmds: 0, dirty: true, finished: false, AU: null,
+      hbatch: [], yaw: 0, npcs: [], clicks: new Set(), dead: 0, take: '', respawn: false, face: NaN, sp: null, frozen: false, atk: false, near: null, mod: null, SCF: null };
     try { pl.AU = E.audio ? E.audio() : null; } catch (e) {}
     // то же, что студия делает перед своей игрой: расширения (урок — шаг «Играть», листы и панели закрываются, подсказки),
     // сохранить правки, снять выделение и меню
@@ -234,10 +370,11 @@
     ed.q('.s3-hint') && (ed.q('.s3-hint').hidden = true);
     ed.loop?.pause(true);
     const s = stage();
-    s.querySelector('.s3d-hud')?.remove(); s.querySelector('.s3d-toast')?.remove();
+    s.querySelector('.s3d-hud')?.remove(); s.querySelector('.s3d-toast')?.remove(); s.querySelector('.s3d-use')?.remove();
     s.insertAdjacentHTML('beforeend', hudHtml());
     try { await engine(); await S.ready; } catch (e) { stopPlay(); api.msg('⚠ Наш движок не запустился — играем на старом', false); S.forceR0 = true; api.core.play(); return; }
     if (S.play !== pl) return;
+    if (HOST_SIDE) playInput(pl);
     S.loadedSig = '';
     await pushWorld(true);
     H.studio.play();
@@ -255,16 +392,20 @@
     pl.me = sp ? [sp.pos[0], sp.pos[1] + sp.size[1] / 2 + .05, sp.pos[2]] : [0, .05, 0];
     pl.has = pl.SH.start(SC, [{ id: 'me', name: nick, pos: pl.me.slice(), stats: {} }], { restore: false });
     if (pl.has) api.print('▶ Скрипты запущены (наш движок)', 'sys');
+    if (HOST_SIDE) startMode(pl);
     api.print('▶ Играешь на нашем движке D37. WASD — идти, Пробел — прыжок. ■ Стоп — назад в редактор', 'sys');
     pl.raf = requestAnimationFrame(frame);
   }
   function stopPlay(){
     const pl = S.play; if (!pl) return;
     S.play = null;
+    if (pl.onDown) { S.stage?.removeEventListener('pointerdown', pl.onDown, true); S.stage?.removeEventListener('pointerup', pl.onUp, true); }
     cancelAnimationFrame(pl.raf);
+    try { pl.mod?.stop(); } catch (e) {}
+    pl.mod = null; clearTimeout(pl.holdT);
     try { pl.SH?.stop(); } catch (e) {}
     try { H?.studio.stop(); H?.input(false); } catch (e) {}
-    S.stage?.querySelector('.s3d-hud')?.remove(); S.stage?.querySelector('.s3d-toast')?.remove();
+    S.stage?.querySelector('.s3d-hud')?.remove(); S.stage?.querySelector('.s3d-toast')?.remove(); S.stage?.querySelector('.s3d-use')?.remove(); S.stage?.querySelector('.s3x-win')?.remove();
     const ed = api?.ed;
     if (ed) {
       ed.box.classList.remove('s3-playing', 's3d-playing');
@@ -278,7 +419,13 @@
     if (S.side) tickSide();
   }
   // Esc в игре на нашем движке — назад в редактор (как на старом), раньше, чем клавишу возьмёт игра
-  const onKey = e => { if (S.play && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopPlay(); } };
+  const onKey = e => {
+    if (S.play && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopPlay(); return; }
+    if (!S.play || !HOST_SIDE || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
+    if (e.code === 'KeyF') S.play.atk = true;   // удар в режимах с боем (как F на старом движке)
+    if (e.code === 'KeyE') useDown(S.play, true);
+  };
+  const onKeyUp = e => { if (S.play && e.code === 'KeyE') useUp(S.play); };
 
   function style(){
     if (document.getElementById('s3d-css')) return;
@@ -290,6 +437,7 @@
 .s3d-tag{position:absolute;left:8px;top:8px;z-index:6;background:rgba(245,158,11,.92);color:#111;font:600 12px/1.2 system-ui,sans-serif;padding:4px 8px;border-radius:8px;pointer-events:none}
 .s3d-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:600 15px system-ui,sans-serif;background:rgba(11,18,32,.75);z-index:7;text-align:center;padding:16px}
 .s3d-toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);z-index:8;background:rgba(17,24,39,.88);color:#fff;font:600 16px system-ui,sans-serif;padding:8px 14px;border-radius:10px;max-width:86%;text-align:center;pointer-events:none}
+.s3d-use{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);z-index:7;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:rgba(17,24,39,.88);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer;max-width:86%}.s3d-use[hidden]{display:none}
 .s3d-hud{z-index:6}.s3-ext .s3d-eng{font-weight:600}.s3-ext .s3d-eng.s3d-r1{background:#f59e0b;color:#111}.s3-ext .s3d-side.on{outline:2px solid #f59e0b}
 .s3d-sheet{position:absolute;right:12px;top:52px;z-index:40;max-width:min(360px,calc(100% - 24px));background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:12px;padding:12px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .s3d-sheet p{margin:6px 0}.s3d-sheet ul{margin:4px 0 8px 18px;padding:0}.s3d-chk{display:flex;gap:8px;align-items:center;margin:6px 0}.s3d-note{font-size:12px;opacity:.75}
@@ -315,11 +463,13 @@
       clearInterval(S.timer);
       S.timer = setInterval(() => { if (!api?.ed?.SC) return; tickSide(); if (!S.play && document.visibilityState === 'visible') gate(false); }, 120);
       window.addEventListener('keydown', onKey, true);
+      window.addEventListener('keyup', onKeyUp, true);
       gate(true);
     },
     unmount(){
       clearInterval(S.timer); S.timer = 0;
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       S.leaving = true; stopPlay(); S.leaving = false;
       try { H?.studio.quit(); H?.dispose(); } catch (e) {}
       H = null; hostP = null; S.stage?.remove(); S.stage = null; S.ui?.remove(); S.ui = null; S.side = false; S.gate = null; api = null;
@@ -337,5 +487,5 @@
     },
   });
   // для проверок (scripts/studio-d37-e2e.cjs): состояние без внутренностей
-  E.studioD37 = { state: () => ({ on: on(), gate: S.gate, side: S.side, playing: !!S.play, engine: !!H, me: S.play?.me || null, hp: S.play ? S.play.health : null, stats: S.play ? { ...S.play.stats } : null, labels: S.play ? { ...S.play.labels } : null }), handle: () => H };
+  E.studioD37 = { state: () => ({ on: on(), r1: r1(), near: S.play?.near || null, mode: S.play?.mod ? (v => v ? { m: v.m, ph: v.ph, r: v.r, me: (v.ps || []).find(p => p.id === 'me') || null } : null)(E.s3play?._test?.state?.().st?.view) : null, gate: S.gate, side: S.side, playing: !!S.play, engine: !!H, me: S.play?.me || null, hp: S.play ? S.play.health : null, stats: S.play ? { ...S.play.stats } : null, labels: S.play ? { ...S.play.labels } : null }), handle: () => H };
 })();
