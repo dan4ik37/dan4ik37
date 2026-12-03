@@ -711,6 +711,9 @@
       if (old && old.bytes && old.bytes.length && !confirm('Начать новый мир? Твой мир (' + fmtMin(old.gt) + ' в игре) заменится новым при первом сохранении.')) opt = '';
     }
     st.opt = opt; st.sub = sub;
+    // cellexit: выход из клетки попросил новую планету (travelTo) — этот запуск открывает её как новый мир
+    const trip = mode === 'play' && !Object.hasOwn(ROOMS, opt) ? st.trip || '' : '';
+    st.trip = ''; st.tripNew = !!trip;
     const isolated = Object.hasOwn(ROOMS, opt);
     const variantId = isolated && sub.startsWith('v-') ? sub.slice(2) : '';
     if (J()) J().setTarget(isolated ? opt : '', variantId ? '' : sub);   // T-174: /hub/play/klet2/<КОД> или /s-<id> — в эту комнату, когда мир загрузится
@@ -729,7 +732,7 @@
     st.game = { id: game.id, channel: game.channel, build: String(info.id || ''), base: game.base, note: game.note, config: '' };
     st.crashed = false;
     const fresh = opt === 'new' || opt === 'tribe';
-    const save = SAVES(mode, opt) && !fresh ? await pickSave() : null;
+    const save = SAVES(mode, opt) && !fresh && !trip ? await pickSave() : null;
     if (gen !== st.gen || !st.active || !ui) { if (gen === st.gen) st.starting = false; return; }   // ушли со страницы, пока ждали
     st.playBase = save && +save.gt || 0;
     const jc = mode === 'play' ? joinCode() : '';   // W11: общий мир по коду
@@ -746,7 +749,7 @@
       const h = await host.start({
         root: ui.stage, scene: entryScene || MODES[mode] || 'valley', rawSize: +(info && info.wasm_raw) || 0, gl: st.gl || g === 'gl',
         quality: g === 'max' || g === 'mid' || g === 'low' ? g : touchDev() ? 'low' : '', session: sessionMsg(), look, save: save && save.bytes, wardrobe: mode === 'wardrobe',
-        newWorld: opt === 'new', skipTribe: opt === 'tribe', spawn: opt === 'home' || opt === 'orbit' ? opt : 'last', arena: opt === 'klet' ? 'klet' : isolated && !entryScene ? opt : '',
+        newWorld: opt === 'new' && !trip, skipTribe: opt === 'tribe' && !trip, trip: trip || undefined, spawn: opt === 'home' || opt === 'orbit' ? opt : 'last', arena: opt === 'klet' ? 'klet' : isolated && !entryScene ? opt : '',
         world: ROOMS[opt] ? 'main' : undefined,
           modeText: opt === 'umode' ? arenaText() : undefined,   // ep39: файл арены со страницы арены (кто без него — получит из комнаты)   // T-174: комната — мир в потоке страницы, как у общих миров движка (ключ возврата set_rejoin_key доходит до мира)
         join: !isolated && jc && NET_URL ? { url: NET_URL, code: jc } : null,   // W11 «Играть вместе»
@@ -786,6 +789,8 @@
     if (m.t === 'loaded' && st.join && !NET_URL) p2pWorld();
     if (m.t === 'mode') { if (J() && m.data) J().onMode(m.data); return; }   // T-174: где игрок (presence) — друзьям и в список
     if (m.t === 'loaded' && st.h && J()) J().loaded(st.h);
+    if (m.t === 'travel') { travelTo(m.to); return; }
+    if (m.t === 'loaded' && st.tripNew) { st.tripNew = false; saveWorld('travel'); }   // cellexit: новая планета сразу — «Продолжить»
     if (m.t === 'loaded') { st.ready = true; if (ui) ui.load.hidden = true; ym('d37_ready'); if (st.opt === 'new') toast('🦠 Новый мир: ты — клетка в приливной луже'); else if (st.opt === 'tribe') toast('🔥 Племя: собирай, строй, зови людей'); }
     else if (m.t === 'look_changed') onLook(m);
     else if (m.t === 'wardrobe' && m.on === false && st.mode === 'wardrobe') leave('wardrobe');
@@ -855,6 +860,28 @@
   function leave(mode){
     const to = mode === 'wardrobe' && prevPath && !/^\/hub\/(play|creative|planet|wardrobe)/.test(prevPath) ? prevPath : '/hub';
     if (root.D37Route) D37Route.go(to); else location.href = to;
+  }
+  // cellexit (владелец 03.12: «старая планета вечно после эволюции из клетки, а мы делали генерируемую новую»): движок после
+  // выхода из клетки просит следующую планету цепочки сидов ({t:'travel', to:'planet|<профиль>|<забег>|<вселенная>|<итог клетки>'}).
+  // Мир клетки остаётся копией (слот '<слот>-before-trip'), новая планета открывается новым миром и сразу сохраняется в слот игры —
+  // «Продолжить» ведёт на неё; старые сохранения домашней планеты открываются как раньше (движок узнаёт мир по сохранению).
+  const PLANET_KIND = { ocean: 'океанская', temperate: 'тёплая', cold: 'холодная', arid: 'сухая' };
+  async function travelTo(to){
+    to = String(to || '');
+    const m = /^planet\|world_random_v3_([a-z]+)@-?\d+\|\d+\|\d+\|/.exec(to);
+    if (!m || to.length > 4096 || st.mode !== 'play' || Object.hasOwn(ROOMS, st.opt) || st.join || st.tripBusy || !st.h) return;
+    st.tripBusy = true;
+    try {
+      const bytes = st.h.save();
+      if (okSave(bytes)) await idbPut(slot() + '-before-trip', { bytes, at: Date.now(), gt: Math.round(playSeconds()) });
+      toast('🪐 Новая планета' + (PLANET_KIND[m[1]] ? ' — ' + PLANET_KIND[m[1]] : '') + '. Летим…');
+      const keep = st.opt === 'new' || st.opt === 'tribe' ? '' : st.opt;
+      try { if (/^\/hub\/play\/(new|tribe)/.test(location.pathname)) history.replaceState(history.state, '', '/hub/play'); } catch (e) {}
+      st.trip = to;
+      await close('travel');
+      await open('play', keep, '');
+    } catch (e) { report('travel', e && e.message); }
+    finally { st.tripBusy = false; }
   }
   async function restart(){ const m = st.mode, o = st.opt, sub = st.sub; await close('restart'); if (m) open(m, o === 'new' || o === 'tribe' ? '' : o, sub); }
 
