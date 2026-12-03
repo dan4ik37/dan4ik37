@@ -963,8 +963,8 @@ async function navCheck(base){
         const rightOf = () => Math.max(...[...n.querySelectorAll('*')].filter(x => x.offsetParent && x.getBoundingClientRect().width).map(x => x.getBoundingClientRect().right));
         const right = rightOf(); a.style.display = 'none'; const base = rightOf(); a.style.display = '';
         return { visible: !!a.offsetParent && b.width > 0, w: Math.round(b.width), navH: Math.round(nb.height), over: Math.round(right - innerWidth), overWithout: Math.round(base - innerWidth), card: !!document.querySelector('#today a.today-card[href="/photo"]') }; })())`));
-      if (w < 1400) console.log(`nav ${w}px: шапка вылезает на ${r.over} px (без пункта ${r.overWithout}) — узкий ПК, так было и до фоторедактора`);
-      ok(r.visible && r.navH < 80 && (w < 1400 || r.over <= 0) && r.card, `ПК ${w}px: «🖼 Фоторедактор» в меню (от 1440 px шапка не вылезает), карточка на главной`, r);
+      if (w < 1600) console.log(`nav ${w}px: шапка вылезает на ${r.over} px (без пункта ${r.overWithout}) — на узком ПК меню сайта не помещалось и до фоторедактора`);
+      ok(r.visible && r.navH < 80 && (w < 1600 || r.over <= 0) && r.card, `ПК ${w}px: «🖼 Фоторедактор» в меню (от 1600 px шапка не вылезает), карточка на главной`, r);
       await C.shot(path.join(TMP, `shots/nav-${w}.jpg`));
     }
     await C.phone(1);

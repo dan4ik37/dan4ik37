@@ -130,8 +130,8 @@ Numbers 03.12 (headless Chrome, phone profile 412×915, CPU ×4, PC busy with ot
 longest main-thread task 50 ms (before: one 420–525 ms freeze), apply 330 ms in the worker; leak 20 open/close (desktop) — page
 −7.1 MB per cycle, JS heap +0.8 MB total, DOM +29 nodes, canvases 2 → 2, GPU process after the low-memory signal 516 MB (start 562).
 Tests: photo-test 205; photo-e2e smoke 43, ui 7, proj 10, cut 19, move 11, text 8, layers 6, sel 9, leak 6, shot 1, nav.
-Site header: at 1181–1599 px the item is «🖼 Фото» and nav gaps are smaller; at 1200 px the header overflowed by 254 px already before
-this branch (owner's nav has too many items for that width) — not fixed here.
+Site header: at 1181–1599 px the item is «🖼 Фото». The header already overflowed there before this branch (by 254 px at 1200, 14 px at
+1440); the item adds ~73 px (330 / 90 px). Fits from 1600 px. Fix belongs to the nav owner (move more items into «Ещё», fx.js initNav).
 
 ## 5. Numbers (22.10.2026) and tests
 
