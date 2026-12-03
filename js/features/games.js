@@ -879,6 +879,7 @@ function renderToday(){
       <a class="today-card${sd ? '' : ' hot'}" href="/play/sudoku"><span class="ti">🔢</span><span class="tt"><b>Судоку дня #${sudokuDayNo()}</b><small>${sd ? (sd.won ? `✅ Решено за ${mmss(sd.sec)} · завтра новое` : '❌ Не решено · завтра новое') : 'Одно на всех — кто решит быстрее?'}</small></span></a>
       ${window.__d37Daily ? `<a class="today-card today-vid" href="/v/${esc(window.__d37Daily.id)}"><span class="ti">🎬</span><span class="tt"><b>Видео дня</b><small>${esc(window.__d37Daily.title)}</small></span></a>`
         : '<a class="today-card" href="/top"><span class="ti">🏆</span><span class="tt"><b>Лучшие видео</b><small>Самые популярные ролики канала</small></span></a>'}
+      <a class="today-card" href="/photo" style="grid-column:1/-1"><span class="ti">🖼️</span><span class="tt"><b>Фоторедактор</b><small>Бесплатно, в браузере: превью, мемы, надписи</small></span></a>
       <button type="button" class="today-card" onclick="d37Surprise(this)"><span class="ti">🎲</span><span class="tt"><b>Удиви меня</b><small>Случайное видео из почти 6000</small></span></button>
     </div>`;
   gamesDailyDot();
