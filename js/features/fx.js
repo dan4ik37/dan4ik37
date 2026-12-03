@@ -278,6 +278,7 @@
   }
 
   // ── Созвездие: узлы дрейфуют, соединяются линиями, тянутся к курсору ──
+  const FX_RESIZE_SAME = true;
   function initConstellation() {
     const hero = $('#hero'), cv = $('#heroCanvas');
     if (!hero || !cv) return;
@@ -289,6 +290,9 @@
       const r = hero.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // freeze-fix 03.12: тот же размер — холст не пересоздаём (каждое cv.width = … — новый буфер и очистка; на слабом
+      // телефоне ~0,3 с за загрузку главной); откат — FX_RESIZE_SAME = false
+      if (FX_RESIZE_SAME && r.width === W && r.height === H && cv.width === Math.round(r.width * dpr) && nodes.length) return;
       W = r.width; H = r.height;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
