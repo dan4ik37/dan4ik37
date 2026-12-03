@@ -293,6 +293,17 @@
     async function redo(){
       if (cut) { if (cut.redo.length) return cutRedo(); if (cut.ops.length) return false; cutEnd(); }
       const e = hist.undone.pop(); if (!e) return false; await e.redo(); hist.done.push(e); afterChange(); emit('history', histState()); return true; }
+    // последние n шагов — одним (обрезка + размер под превью): «↶» отменяет всё сразу
+    function mergeHist(n, label){
+      if (n < 2 || hist.done.length < n) return;
+      const list = hist.done.splice(hist.done.length - n, n);
+      hist.done.push({ label, bytes: list.reduce((s, e) => s + (e.bytes || 0), 0),
+        async undo(){ for (let i = list.length - 1; i >= 0; i--) await list[i].undo(); },
+        async redo(){ for (const e of list) await e.redo(); },
+        free(kind){ for (const e of list) { try { e.free && e.free(kind); } catch (er) {} } } });
+      hist.seq -= n - 1;
+      emit('history', histState());
+    }
     function afterChange(){ setDirty(); syncTool(); cv.requestRenderAll(); emit('layers'); emit('doc', docInfo()); }
 
     // Снимки свойств слоя (для отмены перемещения, прозрачности, коррекций…)
@@ -1083,9 +1094,9 @@
       addLayer(N, 'Копия слоя', doc.layers.indexOf(L) + 1);
       return { layer: N.id };
     }
-    function orderLayer(L, to){
+    function orderLayer(L, to, index){
       const i = doc.layers.indexOf(L), n = doc.layers.length;
-      const j = clamp(to === 'up' ? i + 1 : to === 'down' ? i - 1 : to === 'top' ? n - 1 : 0, 0, n - 1);
+      const j = clamp(index != null ? index : to === 'up' ? i + 1 : to === 'down' ? i - 1 : to === 'top' ? n - 1 : 0, 0, n - 1);
       if (i === j) return { index: i };
       const mv = (a, b) => { doc.layers.splice(a, 1); doc.layers.splice(b, 0, L); cv.moveObjectTo(L.obj, b); };
       mv(i, j);
@@ -1529,7 +1540,11 @@
         return openBlob(g.blob, g.meta.name);
       },
       place: async a => { const g = await assets().get(a.asset); if (!g || g.meta.type !== 'image') throw userErr('Нет такой картинки в «Моих материалах»'); return placeBlob(g.blob, Object.assign({ fileName: g.meta.name }, a)); },
-      crop: a => crop(a),
+      crop: async a => {
+        const n0 = hist.done.length, r = crop(a);
+        if (a.outW && (doc.w !== a.outW || doc.h !== a.outH)) { await resizeImage({ w: a.outW, h: a.outH }); mergeHist(hist.done.length - n0, 'Обрезка ' + a.outW + '×' + a.outH); return { w: doc.w, h: doc.h }; }
+        return r;
+      },
       resize: a => resizeImage(a),
       rotate: a => rotateImage(a.deg),
       flip: a => { if (a.layer === undefined) return flipImage(a.axis); const L = resolveLayer(a.layer); change('Отражение слоя', [L], () => L.obj.set(a.axis === 'h' ? { flipX: !L.obj.flipX } : { flipY: !L.obj.flipY })); return { layer: L.id }; },
@@ -1585,7 +1600,7 @@
         });
         return layerInfo(L);
       },
-      layerOrder: a => orderLayer(resolveLayer(a.layer), a.to),
+      layerOrder: a => orderLayer(resolveLayer(a.layer), a.to, a.index),
       layerDup: a => dupLayer(resolveLayer(a.layer)),
       layerDelete: a => { const L = resolveLayer(a.layer); removeLayer(L, 'Удалить слой'); return { layers: doc.layers.length }; },
       layerMerge: a => mergeDown(resolveLayer(a.layer)),

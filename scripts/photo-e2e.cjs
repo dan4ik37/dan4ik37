@@ -8,6 +8,7 @@
 //  ui    — настоящими касаниями на профиле телефона: кисть, щипок, надпись, обрезка 9:16, слои, «↶»;
 //  move  — ✥ «Двигать» на телефоне, ЦП ×4, 5 слоёв 1920×1080: кадры/с при перетаскивании, привязка, щипок по слою, полоса, клавиши;
 //  text  — 🔤 стили надписи (Ютуб, Огонь), дуга, свечение, PNG, проект, «↶»;
+//  layers — 🗂️ перетащить слой пальцем за «⠿», ✂️ обрезка «Превью YouTube 1280×720» одним шагом;
 //  cut   — «🧹 Фон» (убрать фон без ИИ) касаниями на телефоне, ЦП ×4: нажатие, щипок, «Вернуть», «Готово», PNG с прозрачными углами;
 //  shot  — снимки телефона и компьютера (D37_TMP/shots).
 // Chrome — переменная CHROME; профиль и временное — D37_TMP (по умолчанию M:\d37\claude-tmp\photo, диск C у владельца полный).
@@ -839,6 +840,44 @@ async function textFx(base){
   } finally { await C.close(); }
 }
 
+// 🗂️ Слои: перетащить пальцем за «⠿» (верхний — в самый низ) и ✂️ обрезка «Превью YouTube 1280×720» одним шагом — на телефоне
+async function layersCrop(base){
+  const C = await chrome('layers');
+  const J = async e => JSON.parse(await C.ev(e, 120000));
+  try {
+    await C.phone(4);
+    await openEditor(C, base);
+    const pos = async sel => C.ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    const tapEl = async sel => { const r = await pos(sel); if (!r) throw new Error('нет ' + sel); await C.touch('touchStart', [{ x: r.x, y: r.y, id: 1 }]); await C.touch('touchEnd', []); await sleep(350); };
+    await tapEl('[data-a="startClose"]');
+    await J(RUN('new', { w: 1600, h: 1200, bg: '#ffffff' }));
+    for (const c of ['#ff0000', '#00ff00', '#0000ff']) await J(RUN('layerNew', { fill: c, name: c }));
+    await tapEl('.pe-tool[data-tool="layers"]');
+    const order = () => J('JSON.stringify(D37Photo.E.doc.layers.map(L => L.name))');
+    const o0 = await order();
+    const top = await pos('.pe-layers li:first-child .pe-lgrip'), bot = await pos('.pe-layers li:last-child .pe-lgrip');
+    ok(top && bot && bot.y > top.y, 'в списке у слоёв есть «⠿»', { top, bot });
+    await C.touch('touchStart', [{ x: top.x, y: top.y, id: 1 }]);
+    for (let i = 1; i <= 10; i++) await C.touch('touchMove', [{ x: top.x, y: top.y + (bot.y - top.y + 10) * i / 10, id: 1 }]);
+    await C.touch('touchEnd', []); await sleep(500);
+    const o1 = await order(), h = await J('JSON.stringify(D37Photo.E.histState())');
+    ok(o1[0] === '#0000ff' && o1.length === o0.length && h.label === 'Порядок слоёв', 'перетащил верхний слой пальцем в самый низ — один шаг', { o0, o1, h });
+    await tapEl('[data-a="undo"]');
+    ok(JSON.stringify(await order()) === JSON.stringify(o0), '«↶» вернул порядок');
+    // обрезка: «Превью YouTube 1280×720» → документ 1280×720, одно «↶» возвращает 1600×1200
+    await tapEl('.pe-tool[data-tool="crop"]');
+    await tapEl('[data-cropsize="yt"]');
+    await tapEl('[data-a="cropOk"]');
+    await C.until('D37Photo.E.doc.w === 1280', 15000);
+    const cr = await J('JSON.stringify({ w: D37Photo.E.doc.w, h: D37Photo.E.doc.h, label: D37Photo.E.histState().label })');
+    ok(cr.w === 1280 && cr.h === 720 && cr.label === 'Обрезка 1280×720', 'обрезка «Превью YouTube»: 1280×720 одним шагом', cr);
+    await J(RUN('undo'));
+    const un = await J('JSON.stringify({ w: D37Photo.E.doc.w, h: D37Photo.E.doc.h })');
+    ok(un.w === 1600 && un.h === 1200, '«↶» вернул 1600×1200', un);
+    ok(realErrors(C.errors).length === 0 && !C.crashes.length, 'без ошибок', realErrors(C.errors));
+  } finally { await C.close(); }
+}
+
 (async () => {
   const port = await pickPort();
   const srv = startServe(port);
@@ -853,6 +892,7 @@ async function textFx(base){
     if (MODE === 'cut' || MODE === 'all') await cutBg(base);
     if (MODE === 'move' || MODE === 'all') await moveTool(base);
     if (MODE === 'text' || MODE === 'all') await textFx(base);
+    if (MODE === 'layers' || MODE === 'all') await layersCrop(base);
     if (MODE === 'load' || MODE === 'all') await load(base);
     if (MODE === 'big' || MODE === 'all') await big(base);
     if (MODE === 'idle' || MODE === 'all') await idle(base);

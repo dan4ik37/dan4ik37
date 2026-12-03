@@ -214,6 +214,9 @@ function fakeIDB(){
   ok(T.validate('phototest', 'export', { format: 'jpeg', quality: 90 }).ok && !T.validate('phototest', 'export', { format: 'gif' }).ok, 'export: форматы png/jpeg/webp');
   ok(!T.validate('phototest', 'cutBg', { points: [] }).ok && !T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 0 }).ok && T.validate('phototest', 'cutBg', { points: [[1, 2]], tolerance: 40, edge: 3 }).ok, 'cutBg: точки нужны, допуск 1…100');
   ok(PC.CUT_BG === true || !PC.SCHEMAS.cutBg, 'флаг CUT_BG: выключен — нет и команды');
+  ok(T.validate('phototest', 'layerOrder', { index: 0 }).ok && !T.validate('phototest', 'layerOrder', {}).ok && !T.validate('phototest', 'layerOrder', { to: 'up', index: 1 }).ok, 'layerOrder: to или index');
+  ok(T.validate('phototest', 'crop', { aspect: '16:9', outW: 1280, outH: 720 }).ok && !T.validate('phototest', 'crop', { aspect: '16:9', outW: 1280 }).ok, 'crop: outW и outH вместе (превью YouTube)');
+  ok(PC.CROP_SIZES[0][0] === 'yt' && PC.CROP_SIZES[0][2] === 1280 && PC.CROP_SIZES[0][3] === 720, 'готовые размеры обрезки: первым — превью YouTube 1280×720');
   // 🔤 стили надписи и дуга (PRO_TEXT)
   if (PC.PRO_TEXT) {
     const pa = PC.presetArgs('yt', 100, { text: 'x', color: '#ff0000' });

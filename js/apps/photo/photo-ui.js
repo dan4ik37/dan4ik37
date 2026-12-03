@@ -150,8 +150,10 @@
       } else if (p === 'crop') {
         const r = E.cropRect();
         title = '✂️ Обрезать';
-        h = `<div class="pe-chips">${[['', 'Свободно'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16 шортс'], ['16:9', '16:9'], ['4:3', '4:3'], ['3:4', '3:4']].map(([a, t]) => `<button type="button" class="pe-chip${E.cropAspect === a ? ' on' : ''}" data-crop="${a}">${t}</button>`).join('')}</div>
-          <p class="pe-hint">${r ? `${r.w} × ${r.h} пикселей` : ''}. Тяни рамку за уголки и середину.</p>
+        const out = ui.cropOut && E.cropAspect === ui.cropOut[1] ? ui.cropOut : null;
+        h = `<div class="pe-chips">${PC.CROP_SIZES.map(([k, a, w, hh, t]) => `<button type="button" class="pe-chip${out && out[0] === k ? ' on' : ''}" data-cropsize="${k}" title="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <div class="pe-chips">${[['', 'Свободно'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16 шортс'], ['16:9', '16:9'], ['4:3', '4:3'], ['3:4', '3:4']].map(([a, t]) => `<button type="button" class="pe-chip${!out && E.cropAspect === a ? ' on' : ''}" data-crop="${a}">${t}</button>`).join('')}</div>
+          <p class="pe-hint">${r ? `${r.w} × ${r.h} пикселей` : ''}${out ? ` → станет ${out[2]} × ${out[3]}` : ''}. Тяни рамку за уголки и середину.</p>
           <div class="pe-row"><button type="button" class="pe-big pe-acc" data-a="cropOk">✓ Обрезать</button><button type="button" class="pe-big" data-a="cropNo">✕ Отмена</button></div>`;
       } else if (p === 'text') {
         title = '🔤 Текст';
@@ -196,7 +198,7 @@
             <button type="button" class="pe-mini" data-a="textNew" title="Добавить надпись">🔤 Текст</button>
           </div>
           <ul class="pe-layers">${list.map(Lr => `<li class="pe-layer${Lr.id === E.doc.active ? ' on' : ''}" data-id="${Lr.id}">
-            <span class="pe-lthumb" data-thumb="${Lr.id}"></span><span class="pe-lname">${esc(Lr.name)}</span>
+            ${PC.PRO_LAYERS && list.length > 1 ? `<span class="pe-lgrip" data-grip="${Lr.id}" role="button" aria-label="Перетащить слой" title="Тяни — поменять порядок">⠿</span>` : ''}<span class="pe-lthumb" data-thumb="${Lr.id}"></span><span class="pe-lname">${esc(Lr.name)}</span>
             <button type="button" class="pe-eye${Lr.locked ? '' : ' off'}" data-lock="${Lr.id}" aria-label="${Lr.locked ? 'Открепить' : 'Закрепить'} слой" title="${Lr.locked ? 'Закреплён — рукой не сдвинуть' : 'Можно двигать рукой'}">${Lr.locked ? '🔒' : '🔓'}</button>
             <button type="button" class="pe-eye${Lr.obj.visible ? '' : ' off'}" data-eye="${Lr.id}" aria-label="${Lr.obj.visible ? 'Скрыть' : 'Показать'} слой">${Lr.obj.visible ? '👁' : '◌'}</button></li>`).join('')}</ul>` +
           (L ? layerQuick(L) + `<div class="pe-lrow">
@@ -333,7 +335,8 @@
       if (b.dataset.eye) { const Lr = E.layerById(+b.dataset.eye); if (Lr) run('layer', { layer: Lr.id, visible: !Lr.obj.visible }); return; }
       if (b.dataset.lock) { const Lr = E.layerById(+b.dataset.lock); if (Lr) run('layer', { layer: Lr.id, locked: !Lr.locked }); return; }
       if (b.dataset.id && !b.dataset.a) { run('select', { layer: +b.dataset.id }); return; }
-      if (b.dataset.crop !== undefined) { E.setCropAspect(b.dataset.crop); later('panel'); return; }
+      if (b.dataset.crop !== undefined) { ui.cropOut = null; E.setCropAspect(b.dataset.crop); later('panel'); return; }
+      if (b.dataset.cropsize) { const c = PC.CROP_SIZES.find(x => x[0] === b.dataset.cropsize); if (c) { ui.cropOut = c; if (E.tool !== 'crop') E.setTool('crop'); E.setCropAspect(c[1]); later('panel'); } return; }
       if (b.dataset.cutm) { E.cut.mode(b.dataset.cutm); return; }
       if (b.dataset.align) { if (L) run('layer', E.alignArgs(L, b.dataset.align)); return; }
       if (b.dataset.under) { await cutUnder(b.dataset.under); return; }
@@ -365,7 +368,7 @@
       else if (a === 'send') openMenu(b, sendMenu());
       else if (a === 'ai') openAI();
       else if (a === 'pclose') { ui.panel = ''; paintPanel(); }
-      else if (a === 'cropOk') { const r = E.cropRect(); if (r) run('crop', r); }
+      else if (a === 'cropOk') { const r = E.cropRect(), out = ui.cropOut && E.cropAspect === ui.cropOut[1] ? ui.cropOut : null; if (r) { run('crop', out ? Object.assign(r, { outW: out[2], outH: out[3] }) : r).then(x => { if (x.ok && out) toast(`✂️ Готово: ${out[2]}×${out[3]}`, 'ok'); }); } ui.cropOut = null; }
       else if (a === 'cropNo') E.setTool('move');
       else if (a === 'textNew') { const r = await run('text', { text: 'Текст' }); if (r.ok) { ui.panel = 'tool'; E.setTool('text'); E.emit('textEdit', r.result.layer); } }
       else if (a === 'layerNew') run('layerNew', {});
@@ -599,6 +602,38 @@
     }
     setTimeout(adCheck, 1200);
 
+    // ═══ 🗂️ Слои: тянуть за «⠿» вверх/вниз — порядок (палец и мышь; список сверху вниз = слои сверху вниз) ═══
+    let ld = null;
+    function onGripDown(e){
+      const g = e.target.closest && e.target.closest('.pe-lgrip'); if (!g || !host.contains(g) || ld) return;
+      const li = g.closest('.pe-layer'), ul = li && li.parentNode; if (!ul) return;
+      e.preventDefault(); e.stopPropagation();
+      const items = [...ul.children], rects = items.map(x => x.getBoundingClientRect());
+      ld = { id: +g.dataset.grip, li, items, mids: rects.map(r => r.top + r.height / 2), from: items.indexOf(li), to: items.indexOf(li), y0: e.clientY, h: rects[0].height + 4, pid: e.pointerId };
+      try { g.setPointerCapture(e.pointerId); } catch (er) {}
+      li.classList.add('pe-ldrag'); ui.drag = { k: 'layerDrag' };
+    }
+    function onGripMove(e){
+      if (!ld || e.pointerId !== ld.pid) return;
+      e.preventDefault();
+      const dy = e.clientY - ld.y0, y = ld.mids[ld.from] + dy;
+      let to = 0; for (let i = 0; i < ld.mids.length; i++) if (y > ld.mids[i]) to = i; if (y < ld.mids[0]) to = 0;
+      ld.to = to;
+      ld.li.style.transform = `translateY(${dy}px)`;
+      for (let i = 0; i < ld.items.length; i++) { if (i === ld.from) continue; const s = ld.from < to && i > ld.from && i <= to ? -ld.h : ld.from > to && i < ld.from && i >= to ? ld.h : 0; ld.items[i].style.transform = s ? `translateY(${s}px)` : ''; }
+    }
+    function onGripUp(e){
+      if (!ld || e.pointerId !== ld.pid) return;
+      const d = ld; ld = null; ui.drag = null;
+      for (const x of d.items) x.style.transform = '';
+      d.li.classList.remove('pe-ldrag');
+      if (d.to !== d.from) run('layerOrder', { layer: d.id, index: d.items.length - 1 - d.to });
+      else later('panel');
+    }
+    host.addEventListener('pointerdown', onGripDown, true);
+    host.addEventListener('pointermove', onGripMove);
+    host.addEventListener('pointerup', onGripUp); host.addEventListener('pointercancel', onGripUp);
+
     // ── события ──
     host.addEventListener('click', onClick);
     host.addEventListener('input', onInput);
@@ -624,6 +659,7 @@
       root.removeEventListener('paste', onPaste);
       root.removeEventListener('beforeunload', onBeforeUnload);
       host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.removeEventListener('change', onChange);
+      host.removeEventListener('pointerdown', onGripDown, true); host.removeEventListener('pointermove', onGripMove); host.removeEventListener('pointerup', onGripUp); host.removeEventListener('pointercancel', onGripUp);
       if (paintT) cancelAnimationFrame(paintT);
       try { E.dispose(); } catch (e) { console.warn(e); }
       document.body.classList.remove('pe-on');

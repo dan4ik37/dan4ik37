@@ -237,6 +237,10 @@
   const PRO_MOVE = true;
   // 🔤 Надписи для превью и мемов (03.12): готовые стили (толстая обводка, тень, градиент, свечение, плашка), дуга. Откат — false
   const PRO_TEXT = true;
+  // 🗂️ Слои: перетаскивание в списке за «⠿» (палец и мышь). Откат — false (остаются кнопки ⬆ ⬇)
+  const PRO_LAYERS = true;
+  // ✂️ обрезка с готовым размером: пропорция + сразу размер (превью YouTube 1280×720) одним шагом
+  const CROP_SIZES = [['yt', '16:9', 1280, 720, 'Превью YouTube 1280×720'], ['fhd', '16:9', 1920, 1080, '16:9 Full HD 1920×1080'], ['short', '9:16', 1080, 1920, 'Шортс 1080×1920'], ['sq', '1:1', 1080, 1080, 'Квадрат 1080×1080']];
   // Стили надписи: обводка — доля размера шрифта (толще на крупном тексте); 'none' — выключить градиент / свечение / плашку
   const TEXT_PRESETS = {
     yt:     { ru: 'Ютуб', font: 'Russo One', color: '#ffffff', stroke: '#000000', sw: 0.12, shadow: true, fill2: 'none', glow: 'none', box: 'none' },
@@ -295,8 +299,9 @@
     new:        { title: 'Новый пустой документ', undoable: true, args: obj({ w: INT(16, 8192), h: INT(16, 8192), bg: { type: 'string', pattern: COLOR_RE, default: '#ffffff', description: 'фон; transparent — прозрачный' }, name: { type: 'string', maxLength: 60 } }, ['w', 'h']) },
     open:       { title: 'Открыть картинку или проект со слоями из «Моих материалов» вместо текущей работы', undoable: true, args: obj({ asset: { type: 'string', pattern: '^a[a-z0-9]{6,30}$' } }, ['asset']) },
     place:      { title: 'Добавить картинку из «Моих материалов» новым слоем', undoable: true, args: obj({ asset: { type: 'string', pattern: '^a[a-z0-9]{6,30}$' }, x: NUM(-20000, 20000), y: NUM(-20000, 20000), scale: NUM(0.01, 20), name: { type: 'string', maxLength: 60 } }, ['asset']) },
-    crop:       { title: 'Обрезать: рамка x, y, w, h ИЛИ пропорция aspect по центру', undoable: true, args: obj({ x: INT(-20000, 20000), y: INT(-20000, 20000), w: INT(1, 20000), h: INT(1, 20000), aspect: { type: 'string', enum: ASPECTS } }),
-      check: a => (a.aspect ? (a.x != null || a.w != null ? 'или aspect, или x/y/w/h' : '') : (a.w == null || a.h == null ? 'нужна рамка w и h (и x, y) или aspect' : '')) },
+    crop:       { title: 'Обрезать: рамка x, y, w, h ИЛИ пропорция aspect по центру; outW+outH — сразу этот размер (превью YouTube: aspect 16:9, outW 1280, outH 720)', undoable: true, args: obj({ x: INT(-20000, 20000), y: INT(-20000, 20000), w: INT(1, 20000), h: INT(1, 20000), aspect: { type: 'string', enum: ASPECTS },
+        outW: INT(16, 8192, 'итоговая ширина'), outH: INT(16, 8192, 'итоговая высота') }),
+      check: a => (a.aspect ? (a.x != null || a.w != null ? 'или aspect, или x/y/w/h' : '') : (a.w == null || a.h == null ? 'нужна рамка w и h (и x, y) или aspect' : '')) || ((a.outW == null) !== (a.outH == null) ? 'outW и outH — вместе' : '') },
     resize:     { title: 'Размер изображения (пересчитать пиксели); одно из w / h — пропорционально', undoable: true, args: obj({ w: INT(16, 16384), h: INT(16, 16384), scale: NUM(0.02, 8, 'во сколько раз') }),
       check: a => (a.w == null && a.h == null && a.scale == null ? 'нужно w, h или scale' : '') },
     rotate:     { title: 'Повернуть всё изображение на 90/180°', undoable: true, args: obj({ deg: { type: 'integer', enum: [90, -90, 180, 270] } }, ['deg']) },
@@ -314,7 +319,8 @@
     layer:      { title: 'Свойства слоя: имя, видимость, прозрачность, наложение, место, масштаб, поворот', undoable: true,
       args: obj({ layer: LAYER, name: { type: 'string', minLength: 1, maxLength: 60 }, visible: { type: 'boolean' }, locked: { type: 'boolean', description: 'закреплён: рукой не сдвинуть' }, opacity: INT(0, 100, 'непрозрачность, %'),
         blend: { type: 'string', enum: Object.keys(BLENDS) }, x: NUM(-20000, 20000, 'центр по X'), y: NUM(-20000, 20000, 'центр по Y'), scale: NUM(0.01, 20), angle: NUM(-360, 360) }) },
-    layerOrder: { title: 'Переставить слой', undoable: true, args: obj({ layer: LAYER, to: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] } }, ['to']) },
+    layerOrder: { title: 'Переставить слой: to — на шаг или к краю, ИЛИ index — место снизу (0 — самый нижний)', undoable: true, args: obj({ layer: LAYER, to: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, index: INT(0, 199) }),
+      check: a => ((a.to == null) === (a.index == null) ? 'нужно to или index' : '') },
     layerDup:   { title: 'Копия слоя', undoable: true, args: obj({ layer: LAYER }) },
     layerDelete:{ title: 'Удалить слой', undoable: true, args: obj({ layer: LAYER }) },
     layerMerge: { title: 'Объединить слой с нижним', undoable: true, args: obj({ layer: LAYER }) },
@@ -336,7 +342,7 @@
 
   if (!CUT_BG) delete SCHEMAS.cutBg;
   const api = { NAMED, color, COLOR_RE, FONTS, FONT_NAMES, isGoogleFont, hasBold, BLENDS, BLEND_RU, ADJ, ADJ_KEYS, PRESETS, PRESET_CLASS, filterSpecs,
-    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
+    budget, fitSize, CUT_BG, PRO_MOVE, PRO_TEXT, PRO_LAYERS, CROP_SIZES, TEXT_PRESETS, presetArgs, arcPath, cleanFx, ASPECTS, aspectRect, clipRect, autoParams, SCHEMAS, DESCRIBE, clamp,
     PROJ_MAGIC, PROJ_MAX_LAYERS, packProject, readProject, isProject, cleanProps };
   root.D37PhotoCmds = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
