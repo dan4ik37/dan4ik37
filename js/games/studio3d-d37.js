@@ -24,7 +24,7 @@
   const S = { gate: null, gateSig: '', side: false, play: null, stage: null, ui: null, ready: null, readyRes: null, loadedSig: '', camSig: '', timer: 0, changed: 0, warned: new Set() };
 
   // ── что из мира движку пока не по силам — по-русски (ключи — из отчёта движка, needs) ──
-  const NEED_RU = { 'mat.glass': 'стекло (прозрачное)', 'mat.ice': 'лёд (прозрачный)', 'part.alpha': 'полупрозрачные детали', mesh: 'свои 3D-модели',
+  const NEED_RU = { 'mat.glass': 'стекло (прозрачное)', 'mat.ice': 'лёд (прозрачный)', 'part.alpha': 'полупрозрачные детали', 'light.night': 'ночь (на нашем движке пока слишком темно)', 'game.survival': 'режим «Выживание» (зомби пока без своей внешности)', mesh: 'свои 3D-модели',
     'terrain.relief': 'холмы и ямы на земле', 'terrain.water': 'вода', 'gfx.custom': 'свои настройки графики', weather: 'погода', support: 'прочность', 'view.first': 'вид от 1-го лица',
     'view.shoulder': 'вид из-за плеча', 'view.fixed': 'камеры в мире',
     'part.loose.rigid': 'детали, которые падают и кувыркаются', 'script.click': 'клики по деталям (ClickDetector, Clicked) в скриптах',
