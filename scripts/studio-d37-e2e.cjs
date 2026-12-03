@@ -6,7 +6,7 @@
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,modes,s8,adv,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,modes,oldshots,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -142,6 +142,8 @@ async function play(B, tag, frames = true){
   ok(await B.ev(`JSON.stringify(window.__s3.ed.SC.toJSON().objects)`) === before, `${tag}: мир в редакторе тот же (игра на движке его не трогает)`);
 }
 
+const FXW = [{"cls": "Effect", "p": {"kind": "magic", "pos": [-9, 1.2, 10], "color": "#d9ff8a"}}, {"cls": "Effect", "p": {"kind": "fountain", "pos": [-4.5, 0.2, 10]}}, {"cls": "Effect", "p": {"kind": "bubbles", "pos": [0, 0.2, 10]}}, {"cls": "Effect", "p": {"kind": "confetti", "pos": [4.5, 0.5, 10]}}, {"cls": "Effect", "p": {"kind": "rain", "pos": [16, 0, 24], "scale": 0.5}}, {"cls": "Effect", "p": {"kind": "snow", "pos": [-16, 0, 24], "scale": 0.5}}, {"cls": "Part", "p": {"pos": [-9, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [-4.5, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [0, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [4.5, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}];
+const GLW = [{"cls": "Part", "p": {"pos": [0, 2, 16], "size": [24, 4, 1], "color": "#c4281c", "mat": "brick"}}, {"cls": "Prefab", "p": {"kind": "tree", "pos": [-7, 0, 13]}}, {"cls": "Prefab", "p": {"kind": "bench", "pos": [6, 0, 13]}}, {"cls": "Part", "p": {"name": "Стекло", "pos": [-6, 2, 9], "size": [4, 4, 0.4], "color": "#b4d2e4", "mat": "glass"}}, {"cls": "Part", "p": {"name": "Лёд", "pos": [-1, 1, 9], "size": [3, 2, 3], "color": "#bfe9ff", "mat": "ice"}}, {"cls": "Part", "p": {"name": "Зона", "pos": [4.5, 1.5, 9], "size": [5, 3, 5], "color": "#22c55e", "mat": "neon", "alpha": 0.6, "collide": false}}, {"cls": "Part", "p": {"name": "Красное", "pos": [10, 2, 9], "size": [3, 4, 0.6], "color": "#ff0000", "alpha": 0.5}}, {"cls": "Part", "p": {"shape": "ball", "pos": [4.5, 1.2, 9], "size": [1.6, 1.6, 1.6], "color": "#f5cd30", "mat": "metal"}}];
 async function run(port){
   const B = await chrome();
   try {
@@ -253,6 +255,21 @@ async function run(port){
       ok(await B.until(`/кнопка нажата/.test(document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '')`, 8000), 'клик: по детали на линии взгляда — скрипт Clicked сработал');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await B.until(`${ST}?.playing === false`, 15000);
+    }
+    if (want('oldshots')) {
+      // lane S: снимки СТАРОГО движка для пар «старый | наш» (наши — d37 play scenarios/studio-camp|fx|glass.ron движка): те же миры
+      const r0 = async (tag, hash, objs) => {
+        await open(B, hash, 'старый движок: ' + tag);
+        if (objs) await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of ${JSON.stringify(objs)}) SC.add(o.cls, o.p); a.refresh?.(); return 1; })()`);
+        await B.ev(`localStorage.setItem('d37_s3_r0_' + (window.__s3.ed.placeId || ''), '1'); document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`!!window.__s3.ed.playing && !${ST}?.playing`, 30000), `старый движок: «${tag}» играется`);
+        await sleep(3500); await B.shot('old-' + tag);
+        await B.ev(`document.querySelector('.s3-play').click(); 1`); await sleep(900);
+      };
+      await r0('camp', '#/games/studio3d/new/camp');
+      await r0('fx', '#/games/studio3d/new/empty', FXW);
+      await r0('glass', '#/games/studio3d/new/empty', GLW);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race']) await r0(k, '#/games/studio3d/new/' + k);
     }
     if (want('s8')) {
       // S8: незакреплённые детали (падают), огонь, зомби (догоняет и кусает) — на нашем движке
