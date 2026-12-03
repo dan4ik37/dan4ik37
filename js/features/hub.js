@@ -647,7 +647,7 @@
   function debugLine(){
     const g = st.game; if (!g) return '';
     // lane N (N0): строка последней попытки войти в комнату (политика, TURN, ICE, сборки, причина) — в F3
-    let net = ''; try { net = ROOMS[st.opt] && root.D37JoinP2P && root.D37JoinP2P.diagLine ? root.D37JoinP2P.diagLine() : ''; } catch (e) {}
+    let net = ''; try { net = (ROOMS[st.opt] || st.join) && root.D37JoinP2P && root.D37JoinP2P.diagLine ? root.D37JoinP2P.diagLine() : ''; } catch (e) {}
     return 'игра ' + g.id + ' · движок ' + (g.build || '?') + ' · ' + g.channel + (g.note ? ' (' + g.note + ')' : '') + (g.config ? ' · ' + g.config : '') + (net ? ' · ' + net : '');
   }
   const touchDev = () => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
