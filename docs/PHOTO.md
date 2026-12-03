@@ -105,6 +105,26 @@ to put the release into our repo (needs owner permission). Exact files (`photocr
 - Next candidates (same rules): MODNet (Apache-2.0, 6.6 MB, people), SlimSAM (Apache-2.0, click-to-select), BiRefNet-lite (MIT,
   115 MB — PC only). Do NOT use: briaai RMBG-1.4/2.0 (CC BY-NC), ISNet-ONNX (AGPL-3.0), `@imgly/background-removal` (AGPL).
 
+## 4a. Photoshop basics (03.12.2026, branch photo-pro)
+
+Owner 03.12: «Фотошоп доработать и вывести отдельно… удобные настройки, перемещение. До обычного фотошопа адобе не дотягивает».
+Findable: menu item «🖼 Фоторедактор» (index.html nav), full-width card on the home «Сегодня» grid (games.js renderToday), hero marquee,
+footer site links; SEO page /tools/photo (already existed, api/_lib/routes/photo.js; feature list updated), sitemap, share image.
+
+Gap list (what exists vs Photoshop essentials, ordered by value for a streamer making thumbnails and memes):
+| Photoshop essential | Before 03.12 | Now |
+|---|---|---|
+| Move / free transform | fabric handles only | snapping to canvas centre/edges and other layers' edges/centres with magenta guides (Alt — off, 🧲 toggle), rotation sticks to 45°, phone: finger on the layer + second finger = scale + rotate that layer (one undo step «Трансформация»), pinch elsewhere = view; align buttons; phone action bar over the canvas top edge; Ctrl+T |
+| Layers panel | ⬆ ⬇, opacity, blend, eye, lock, dup, merge | + drag to reorder by «⠿» (finger/mouse), command `layerOrder {index}`, Ctrl+J/E/[ ]/Shift+N, 1…0 = opacity |
+| Selections | none | rect, ellipse, lasso, magic wand (edge-aware D37PhotoCut.fill on a ≤1024 copy), feather, new/add/subtract, invert, all/none; brush, eraser, fill clipped to it; «В новый слой» (Ctrl+J), «Стереть» (Delete), «Обрезать»; commands `selection*` |
+| Text for thumbnails | font, colour, stroke ≤40, shadow | 7 one-tap styles (Ютуб, Жёлтый, Огонь gradient, Неон glow, Мем, Плашка, Чисто), gradient, glow, plate, arc (text on path); stored in history and .d37photo (`fx`) |
+| Crop presets | aspect only | + exact sizes in one step: YouTube 1280×720, 1920×1080, 1080×1920, 1080×1080 (`crop {outW,outH}`) |
+| Shortcuts | V C B E T H [ ] Ctrl+Z/Y | + M (again = ellipse) L W, Ctrl+T/J/E/A/D/Shift+I/S, Ctrl+[ ], Delete with selection, Esc |
+| Known issues | «🧹 Фон» «Готово» froze ~0.5 s; 🎄 pill over ☰ | apply runs in the worker (spinner; commands/undo/save wait — `cutSettle`); pill hidden in the editor |
+| Not done (next) | | adjustment layers (levels/curves, non-destructive over all layers), layer masks, layer styles for pictures (outline/drop shadow around a cut-out), shapes/arrows, eyedropper, gradient tool, clone/heal, history panel, adjustments limited by a selection (now: Ctrl+J then adjust the copy) |
+
+Flags (photo-cmds.js, one-line rollback each): `PRO_MOVE`, `PRO_TEXT`, `PRO_LAYERS`, `PRO_SEL` (`CUT_BG` as before).
+
 ## 5. Numbers (22.10.2026) and tests
 
 Headless Chrome 155 on the owner's PC (RTX 5060 Ti), phone profile 412×915 DPR 2.6, CPU ×4 unless noted; memory = private bytes of
