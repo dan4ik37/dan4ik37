@@ -27,7 +27,10 @@ const DROPS = `(() => { try { const b = D37Hub._st.h.save(); const t = new TextD
   const i = t.indexOf('drops:'); const seg = i < 0 ? '' : t.slice(i, t.indexOf(']', i) + 1);
   const list = [...seg.matchAll(/\\("([^"]+)",\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)\\)\\)/g)].map(m => m[1] + '@' + Math.round(+m[2]) + ',' + Math.round(+m[4])).sort();
   const pl = /player:\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)/.exec(t);
-  return { n: list.length, list: list.slice(0, 40), player: pl ? [Math.round(+pl[1]), Math.round(+pl[3])] : null, regions: (t.match(/key:/g) || []).length }; } catch (e) { return { err: String(e).slice(0, 120) }; } })()`;
+  const all = [...t.matchAll(/\("([a-z0-9_]+)",\s*\(([-\d.e]+),\s*([-\d.e]+),\s*([-\d.e]+)\)\)/g)].map(m => m[1] + '@' + Math.round(+m[2]) + ',' + Math.round(+m[4])).sort();
+  const byItem = {}; for (const a of all) { const k = a.split('@')[0]; byItem[k] = (byItem[k] || 0) + 1; }
+  let me = null; try { me = JSON.parse(D37Hub._st.h.state.app.stats()).pos.map(Math.round); } catch (e) {}
+  return { n: list.length, list: list.slice(0, 40), allN: all.length, byItem, player: pl ? [Math.round(+pl[1]), Math.round(+pl[3])] : null, pos: me, regions: (t.match(/key:/g) || []).length }; } catch (e) { return { err: String(e).slice(0, 120) }; } })()`;
 const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
 
 (async () => {
@@ -48,7 +51,13 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     const enter = async (p, who) => {
       await p.send('Page.navigate', { url });
       ok(await p.until(READY, 120000), who + ': сайт загрузился');
-      ok(await p.until(LOADED, 240000), who + ': мир загрузился');
+      const t0 = Date.now(), loaded = await p.until(LOADED, 240000);
+      // lane M 04.12 (release check: «page C not loading»): when a page does not load, say where it stands
+      const why = loaded ? { ms: Date.now() - t0 } : await p.ev(`(() => { try { const st = D37Hub._st, h = st.h, s = h && h.state; return { route: location.pathname + location.search,
+        hub: !!h, frames: s && s.frames, loaded: s && s.loaded, error: s && s.error && String(s.error).slice(0, 300), errors: (st.errors || []).slice(-4), log: s && s.log && s.log.slice(-10),
+        p2p: (window.D37JoinP2P && D37JoinP2P.diag && D37JoinP2P.diag()) || null, mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+        errs: (window.__errs || []).slice(-4) }; } catch (e) { return { x: String(e).slice(0, 200) }; } })()`).catch(e => ({ evalFail: String(e).slice(0, 200) }));
+      ok(loaded, who + ': мир загрузился', why);
       ok(await p.ev('!!(D37Hub._st.h.net && D37Hub._st.h.net.worldOk && D37Hub._st.h.net.worldOk())'), who + ': движок умеет хозяина мира (worldOk)');
     };
 
@@ -69,7 +78,7 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     await sleep(10000);
     const mA = await A.ev(MARKS), mB = await B.ev(MARKS);
     const sameAB = mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops;
-    if (!sameAB) console.log('    drops A ' + JSON.stringify(await A.ev(DROPS)) + ' | drops B ' + JSON.stringify(await B.ev(DROPS)));
+    console.log('    drops A ' + JSON.stringify(await A.ev(DROPS)) + ' | drops B ' + JSON.stringify(await B.ev(DROPS)));
     ok(sameAB, 'A и B: один мир — та же планета, те же постройки и предметы на земле', sameAB ? { a: mA, b: mB } : { a: mA, b: mB, dropsA: await A.ev(DROPS), dropsB: await B.ev(DROPS) });
     ok(await B.until(`(() => { const d = ${DIAG}; return !d.cause && (D37JoinP2P.state() || {}).links >= 1; })()`, 2000), 'B: через 10 с всё ещё в мире A');
 

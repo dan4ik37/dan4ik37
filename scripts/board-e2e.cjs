@@ -61,7 +61,8 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     await B.send('Page.navigate', { url: site.base + '/hub/lobby/board' });
     ok(await B.until(READY, 90000), 'B: сайт загрузился');
     await B.ev(FRIENDS(UIDS[1]));
-    ok(await B.until(`[...document.querySelectorAll('.jn-row')].some(r => r.dataset.code === ${JSON.stringify(CODE)})`, 40000), 'B: стол A в списке сразу', await B.ev(`document.querySelector('.jn')?.innerText.slice(0, 300)`));
+    const tList = Date.now(), listed = await B.until(`[...document.querySelectorAll('.jn-row')].some(r => r.dataset.code === ${JSON.stringify(CODE)})`, 40000);
+    ok(listed, 'B: стол A в списке через ' + (Date.now() - tList) + ' мс после загрузки страницы списка', await B.ev(`document.querySelector('.jn')?.innerText.slice(0, 300)`));
     ok(await B.ev(NOSCROLL), 'B: телефон 390 — без прокрутки вбок');
     await B.ev(`[...document.querySelectorAll('.jn-row')].find(r => r.dataset.code === ${JSON.stringify(CODE)}).querySelector('.jn-go').click(), 1`);
     ok(await B.until(`location.pathname === ${JSON.stringify('/hub/play/board/' + CODE)}`, 5000), 'B: «Войти» → этот стол');
@@ -91,6 +92,12 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     // ═══ 4. старая игра — на месте, с кнопкой нового стола ═══
     await A.send('Page.navigate', { url: site.base + '/games/ttt' });
     ok(await A.until(`!!document.querySelector('#tStart') && !!document.querySelector('#tEngine')`, 40000), 'старые «Крестики-нолики»: меню на месте, кнопка «На движке D37» (ENGINE_BOARD)');
+    // the hub lane's words (R-LATE-1204-01): «Играть с людьми» (the servers), «Один, с ботами», and the shared screen
+    const words = await A.ev(`[...document.querySelectorAll('#tEngineRooms, #tEngine, #tEngineDuo')].map(a => a.textContent.trim() + ' → ' + a.getAttribute('href'))`);
+    ok(words.length === 3 && /Играть с людьми/.test(words[0]) && /Один, с ботами/.test(words[1]) && /Вдвоём на одном экране/.test(words[2]), 'меню: слова хаба — «Играть с людьми», «Один, с ботами», «Вдвоём на одном экране»', words);
+    await A.send('Page.navigate', { url: site.base + '/hub/mode/e-board' });
+    ok(await A.until(`/Крестики-нолики/.test(document.body.innerText) && /Играть с людьми/.test(document.body.innerText)`, 40000), 'страница режима /hub/mode/e-board: название и «Играть с людьми»', await A.ev(`document.body.innerText.slice(0, 300)`));
+    await A.shot('board_mode_page_pc_dark.png');
     for (const [p, who] of [[A, 'A'], [B, 'B']]) ok(p.errs.filter(e => !/WebSocket|realtime|supabase|Failed to fetch|net::|AbortError/i.test(e)).length === 0, who + ': нет ошибок страницы', p.errs.slice(0, 3));
   } catch (e) {
     ok(false, 'прогон дошёл до конца', String(e && e.stack || e).slice(0, 600));
