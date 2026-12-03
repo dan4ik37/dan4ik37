@@ -1521,7 +1521,7 @@
       const c = cut; if (!c) return cutJob || Promise.resolve(null);
       if (c.stroke) cutStrokeEnd();
       if (!c.ops.length) { cutEnd(); return Promise.resolve(null); }
-      const t0 = performance.now(), L = c.L, W = c.W, H = c.H, before = L.canvas, ops = c.ops.slice(), edge = cutOpts.edge, srcC = c.src, seq = c.seq, prev = c.prev;
+      const t0 = performance.now(), L = c.L, CW = c.W, CH = c.H,   /* не W: W — поток */ before = L.canvas, ops = c.ops.slice(), edge = cutOpts.edge, srcC = c.src, seq = c.seq, prev = c.prev;
       const job = { sw: c.S.w, sh: c.S.h, lab: c.S.lab.slice(), seeds: c.S.seeds.slice(), ops, edge };
       cutEnd(true);
       busy(true, 'Убираю фон…');
@@ -1532,10 +1532,10 @@
           catch (e) { console.warn('photo: cut worker', e); r = await W.local('cutApply', Object.assign({ bitmap: await createImageBitmap(srcC) }, job)); }
         } finally { busy(false); if (phone) W.recycle(); }
         if (disposed || L.dead) { r && r.bitmap && r.bitmap.close && r.bitmap.close(); zeroC(prev); return null; }
-        const out = canvasOf(W, H); out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close && r.bitmap.close();
+        const out = canvasOf(CW, CH); out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close && r.bitmap.close();
         swapCanvas(L, out); zeroC(prev);
         L.cut = { src: srcC, out, ops, edge, seq, rev: L.pxRev };
-        push({ label: 'Убрать фон', bytes: W * H * 8,
+        push({ label: 'Убрать фон', bytes: CW * CH * 8,
           undo(){ swapCanvas(L, before); },
           redo(){ swapCanvas(L, out); if (L.cut && L.cut.out === out) L.cut.rev = L.pxRev; },
           // шаг ушёл из истории: исходник больше не нужен (и правка «Фона» начнётся с нынешней картинки); отменённый шаг затёрт новым
@@ -1545,7 +1545,7 @@
           } });
         afterChange();
         cutMs.full = Math.round(performance.now() - t0);
-        return { layer: L.id, removed: Math.round((r.removed || 0) * 1000) / 1000, w: W, h: H };
+        return { layer: L.id, removed: Math.round((r.removed || 0) * 1000) / 1000, w: CW, h: CH };
       })();
       cutJob = p;
       const done = () => { if (cutJob === p) cutJob = null; };
