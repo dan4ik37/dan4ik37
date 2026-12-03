@@ -167,6 +167,26 @@ const GAME_TAGS = {
   zigzag: 'new mini friends action',
   // ⟦/arcade⟧
 };
+// Сколько человек играет (R-LATE-1204-01, владелец 04.12: «где один — писать, что режим для одного игрока»). Поле GAMES[].players —
+// { max, via, bots, note } — ставится из этой таблицы; страница игры /hub/mode/<id> (js/features/modepage.js) по нему решает, что показать.
+//   via: 'table' — стол на 2–4 (js/games/table.js), 'room' — комната на двоих (js/games/room.js; «Крокодил» — до 10): у обоих сервер
+//        открывается адресом #/games/<игра>/<код> — на странице «Играть с людьми», «Создать сервер», список серверов (hub-rooms.js);
+//        'duel' — игра на одного, но можно соревноваться с другом по ссылке (js/games/versus.js: одна и та же партия, у кого больше);
+//        'own'  — свой онлайн внутри игры (note говорит какой); 'solo' — только один игрок.
+//   bots: 1 — в игре есть соперник-бот («Один, с ботами»). Мини-игры js/games/arcade (поле unit) — 'duel' сами, в таблицу не пишутся.
+const GAME_PLAYERS = {
+  chess: { max: 2, via: 'table', bots: 1 }, nardy: { max: 2, via: 'table', bots: 1 }, domino: { max: 4, via: 'table', bots: 1 }, uno: { max: 4, via: 'table', bots: 1 },
+  durak: { max: 4, via: 'table', bots: 1 }, ludo: { max: 4, via: 'table', bots: 1 },
+  checkers: { max: 2, via: 'room', bots: 1 }, sea: { max: 2, via: 'room', bots: 1 }, ttt: { max: 2, via: 'room', bots: 1 }, pool: { max: 2, via: 'room', bots: 1 },
+  balda: { max: 2, via: 'room', bots: 1 }, arena: { max: 2, via: 'room', bots: 1 }, horde: { max: 2, via: 'room' }, td: { max: 2, via: 'room' }, cities: { max: 2, via: 'room' },
+  krokodil: { max: 10, via: 'room' },
+  world: { via: 'own', note: 'Онлайн-мир: сервер выбирается в игре' }, kletochki: { via: 'own', note: 'Онлайн-арена: люди и боты' }, chervyachki: { via: 'own', note: 'Онлайн-арена: люди и боты' },
+  kubomir: { via: 'own', note: 'Один или с друзьями — «Играть вместе» в игре' }, unity: { via: 'own', note: 'Зависит от игры игрока' }, studio3d: { via: 'own', note: 'Свои миры; в гости — по ссылке' },
+  fillword: { max: 2, via: 'duel' }, sudoku: { max: 2, via: 'duel' }, mahjong: { max: 2, via: 'duel' }, miner: { max: 2, via: 'duel' }, kosynka: { max: 2, via: 'duel' }, freecell: { max: 2, via: 'duel' },
+  pauk: { max: 2, via: 'duel' }, blocks: { max: 2, via: 'duel' }, words: { max: 2, via: 'duel' }, guess: { max: 2, via: 'duel' }, '2048': { max: 2, via: 'duel' }, catch: { max: 2, via: 'duel' },
+  snake: { max: 2, via: 'duel' }, memory: { max: 2, via: 'duel' }, reaction: { max: 2, via: 'duel' }, emoji: { max: 2, via: 'duel' },
+};
+for (const g of GAMES) g.players = GAME_PLAYERS[g.id] || (g.unit ? { max: 2, via: 'duel' } : { max: 1, via: 'solo' });
 let gamesCat = 'all';
 try { gamesCat = localStorage.getItem('d37_games_cat') || 'all'; } catch (e) {}
 function setGamesCat(c){

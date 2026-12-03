@@ -418,7 +418,6 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .jn-slim .jn-codef{flex:1 1 auto}
 .jn-slim .jn-codei{font-size:14px;padding:9px 10px}
 .jn-slim .jn-codef .hub-btn{padding:10px 12px;font-size:13.5px}
-.jn-hint{color:var(--muted);font-size:12px;line-height:1.35}
 /* ряды карточек */
 .hv-sec{margin:18px 0 0}
 .hv-sh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 8px}
@@ -435,8 +434,6 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .hv-cov.has .hv-emo{display:none}
 .hv-cov img{position:absolute;max-width:none;display:block}
 .hv-shot{inset:0;width:100%;height:100%;object-fit:cover}
-/* открытка 1200×630: рисунок справа (x 740–1200, y 142–487) — в карточке виден только он */
-.hv-art{width:260.9%;height:182.6%;left:-160.9%;top:-41.2%}
 .hv-age,.hv-on{position:absolute;font:800 10.5px/1 'Montserrat',system-ui,sans-serif;font-style:normal;padding:4px 6px;border-radius:7px;color:#fff;background:rgba(0,0,0,.62)}
 .hv-age{left:6px;top:6px}
 .hv-on{left:6px;bottom:6px;background:rgba(21,128,61,.92)}
@@ -523,16 +520,6 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .md2 .md-rooms .jn-list{min-height:0}
 .md-stat-mp{background:rgba(34,197,94,.16)}
 .md-stat-solo{background:rgba(var(--fg-rgb),.12)}
-.md-coop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px;border-radius:14px;background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.16)}
-.md-coop-h{font:800 13.5px/1.2 'Montserrat',system-ui,sans-serif;flex:1 1 100%}
-.md-coop-f{display:flex;gap:6px;flex:0 1 260px;min-width:0}
-.md-coop-i{flex:1 1 auto;min-width:0;width:8ch;font:700 14px/1.2 'Montserrat',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff}
-.md-coop-i::placeholder{letter-spacing:normal;text-transform:none;color:rgba(255,255,255,.7);font-weight:600}
-.md-coop-made{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.md-coop-code{font:900 20px/1 'Montserrat',system-ui,sans-serif;letter-spacing:.14em;padding:0 4px}
-.md-coop-go{text-decoration:none;background:rgba(253,230,138,.95);color:#1f2937;border-color:transparent}
-.md-coop-go:hover{background:#fde68a}
-.md-coop-n{flex:1 1 100%;font-size:12px;line-height:1.35;opacity:.85}
 /* друзья: кто во что играет */
 .hv-frs{display:flex;flex-direction:column;gap:6px}
 .hv-fr{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 6px 6px 10px;border-radius:12px;background:rgba(var(--fg-rgb),.04);border:1px solid var(--line)}
@@ -543,7 +530,80 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .hv-fr-more{color:var(--muted);font-size:12.5px}
 .hv-friends[hidden]{display:none}
 @media (min-width:900px){.hv-friends .hv-frs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}}
-/* открытка 1200×630 на странице игры: правая половина с рисунком (x 600–1200, y 146–484) */
-.md2 .md-pic img.md-art{inset:auto;width:200%;height:186.4%;left:-100%;top:-43.2%;max-width:none;object-fit:fill}
 .md2 .md-variants .md-acts{gap:6px}
 .md2 .md-variants .md-btn{flex:0 1 auto;width:auto;min-height:38px;padding:0 12px;font-size:13px;border-radius:999px}
+
+/* ── HUB V2, проход критика (04.12) ── */
+/* рисунок открытки в рамке: вписан целиком, по центру (js/features/hub2.js art) */
+.hv-spr{position:relative;display:block;overflow:hidden;max-width:84%;max-height:84%;border-radius:6px;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 5%,#000 95%,transparent),linear-gradient(to bottom,transparent,#000 5%,#000 95%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent,#000 5%,#000 95%,transparent),linear-gradient(to bottom,transparent,#000 5%,#000 95%,transparent);mask-composite:intersect}
+.hv-spr img{position:absolute;max-width:none;display:block}
+.md2 .md-pic .hv-spr img{inset:auto;object-fit:fill}
+.md2 .md-pic.md-pic-art{border-color:var(--line)}
+/* место под плавающую плашку сайта (счётчик в левом верхнем углу): меню и страница игры начинаются ниже неё */
+@media (max-width:1560px){#hub-page .hub.wrap.hv,#hub-page .hub.wrap.md2,#hub-page .hub.wrap.hub-lobby{padding-top:34px}}
+/* телефон: шапка в две строки, кнопки-настройки — сеткой 3×2 (ничего не обрезано), ряд «Продолжить» — столбиком */
+@media (max-width:899px){
+  .hv-head{flex-wrap:wrap;gap:8px}
+  .hv-me{flex:1 1 100%}
+  .hv-me-fr{max-width:none;white-space:normal}
+  .hv-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;overflow:visible;margin:0;padding:0 0 4px}
+  .hv-util{justify-content:center;min-width:0;padding:0 6px;gap:4px;font-size:12px;white-space:nowrap;overflow:hidden}
+  .hv-util-t{overflow:hidden;text-overflow:ellipsis}
+  .hv-util-v{display:none}
+  .hv-strip.hv-strip-cont{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);overflow:visible;margin:0;padding:0;gap:6px}
+}
+.hv-util-v{max-width:none}
+.jn-slim .jn-all{white-space:nowrap}
+/* друзья: ник и занятие столбиком, короткая кнопка */
+.hv-fr-tx{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
+.hv-fr-n{max-width:100%;min-height:0;text-align:left}
+.hv-fr-a{flex:none}
+.hv-fr-more{align-self:flex-start;padding:8px 12px;border-radius:999px;border:1px solid var(--line-hi);background:rgba(var(--fg-rgb),.05);color:var(--text);font:700 12.5px/1 'Montserrat',system-ui,sans-serif;cursor:pointer}
+/* «Игры игроков», пока игр нет: одна строка с двумя кнопками */
+.hc-mk-line{display:flex;flex-wrap:wrap;gap:8px}
+.hc-mk-line .hc-mkb{flex:0 0 auto}
+/* ПК: каждый ряд — ровно одна полная строка карточек (что не влезло — по «Все →»), без одиноких хвостов */
+@media (min-width:900px){
+  .hv-strip:not(.hv-strip-cont){grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden;padding:4px 2px 2px;margin:-2px -2px 0}
+  .hv-strip.hv-strip-cont{grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden}
+}
+/* страница игры: кнопки */
+.md-play-mp:disabled{opacity:.55;cursor:default}
+.md-play-mp.md-wait{background:linear-gradient(135deg,#22c55e,#0ea5a3);animation:md-wait 1.2s ease-in-out infinite}
+@keyframes md-wait{50%{opacity:.4}}
+.md-mk:disabled{opacity:.55;cursor:default}
+.md2 .md-info>.md-acts>.md-play.md-play-2{flex:1 1 220px;background:linear-gradient(135deg,#6366f1,#8b5cf6)}
+.md2 .md-info>.md-acts:has(.md-play-2)>a.md-play{flex:1 1 220px}
+.md2 .md-info>.md-acts>.md-btn{flex:1 1 auto;justify-content:center}
+.md-minis{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}
+.md-mini{padding:6px 0;border:0;background:none;cursor:pointer;color:var(--muted);font:700 13px/1.2 'Montserrat',system-ui,sans-serif;text-decoration:none}
+.md-mini:hover{color:var(--text-hi);text-decoration:underline}
+.md-mini:focus-visible,.md-more:focus-visible,.hv-fr-more:focus-visible,.hv-fr-j:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.md-stat-duel{background:rgba(245,158,11,.16)}
+.md-more{font-weight:800}
+@media (prefers-reduced-motion:reduce){.md-play-mp.md-wait{animation:none}}
+/* страница игры на ПК: картинка не шире половины, «Серверы» — самый широкий блок, остальное — колонкой справа */
+@media (min-width:900px){
+  .md2 .md-hero{grid-template-columns:minmax(0,520px) minmax(0,1fr)}
+  .md2 .md-grid:has(.md-rooms){grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);grid-auto-flow:row dense}
+  .md2 .md-grid:has(.md-rooms) .md-rooms{grid-column:1;grid-row:1 / span 4}
+  .md2 .md-grid:has(.md-rooms)>:not(.md-rooms){grid-column:2}
+}
+.md2 .md-rooms .jn-gsel{display:none}   /* игра на её странице одна — выбирать не из чего */
+.md2 .md-rooms .jn-filt{flex-wrap:nowrap}
+.md-srv{display:flex;flex-direction:column;gap:10px}
+.md-srv .md-h2{margin:0}
+.md-srv .jn-codef{flex:0 0 auto}
+.md-srv .jn-list{min-height:0}
+.md-wcode{user-select:all}
+/* настройки мира — плотно: строка сохранения и кнопки в одну линию, ниже — место появления и путь */
+.md-opts{gap:8px;padding:12px}
+.md-opts-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.md-opts .md-util{padding:8px 11px;font-size:12.5px}
+.md-opts .hub-path{padding:8px}
+.md-opts .hub-path-s{flex-direction:row;justify-content:center;gap:5px;padding:6px 4px}
+@media (max-width:640px){.md-opts .hub-path-s{flex-direction:column;gap:3px}}
+.hv-cov>*,.md2 .md-pic>*{grid-area:1 / 1}
+@media (max-width:899px){.hv-strip-cont>.hv-cont:nth-child(n+4){display:none}}

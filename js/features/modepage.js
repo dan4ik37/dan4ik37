@@ -30,9 +30,9 @@
   // ролики и дополнительные картинки по режимам: { '<id>': { video: '<id ролика YouTube>', shots: ['img/…'] } } — заполняется по мере появления
   const MEDIA = {};
   const ENGINE = {
-    'e-play': { tile: 'play', join: '', rules: '', img2: 'img/news/ep7-camp.webp' },   // img2 — картинка страницы при HUB_V2 (настоящий кадр игры)
-    'e-creative': { tile: 'creative', join: '', rules: '', img2: 'img/news/ep9-meteor.webp' },
-    'e-klet': { tile: 'klet', join: 'klet2', rules: '/games/kletochki', img2: 'img/games/kletochki.png' },
+    'e-play': { tile: 'play', join: '', rules: '' },
+    'e-creative': { tile: 'creative', join: '', rules: '' },
+    'e-klet': { tile: 'klet', join: 'klet2', rules: '/games/kletochki' },
     'e-hole2': { tile: 'hole2', join: 'hole2', rules: '/games/hole', img: 'img/games/hole.png' },   // T-176 S3: «Чёрная дыра 2» движка, комнаты — как у klet2
   };
   M.href = id => '/hub/mode/' + encodeURIComponent(id);
@@ -45,7 +45,8 @@
     if (ENGINE[id]) {
       const t = (window.D37Hub?.TILES || []).find(x => x.id === ENGINE[id].tile); if (!t) return null;
       const v2 = V2(), t2 = v2 && window.D37Hub2.ENGINE[id] || null;
-      return { id, kind: 'engine', title: t2 ? t2.title : t.title, icon: t.icon, desc: t.sub, play: t.href, join: ENGINE[id].join, rules: ENGINE[id].rules, age: t.age || '', img: ENGINE[id].img || (v2 && ENGINE[id].img2) || '', lead: 'Режим нового движка D37' };
+      // HUB_V2: название, картинка страницы (pic: чистый кадр игры или открытка — из неё берётся только рисунок) и цвет без картинки — js/features/hub2.js ENGINE
+      return { id, kind: 'engine', title: t2 ? t2.title : t.title, icon: t.icon, desc: t.sub, play: t.href, join: ENGINE[id].join, rules: ENGINE[id].rules, age: t.age || '', img: t2 ? (t2.pic || '') : (ENGINE[id].img || ''), cover: t2 && !t2.pic ? t2.g : '', lead: 'Режим нового движка D37' };
     }
     const ug = /^(ugc|unity)-(.{1,36})$/.exec(id);
     if (ug) {
@@ -123,7 +124,11 @@
     const pic = el('a', 'md-pic'); pic.href = safeHref(m.play); pic.dataset.nomini = '1'; pic.setAttribute('aria-label', 'Играть: ' + m.title);
     if (m.color) pic.style.setProperty('--gc', m.color);
     const big = el('span', 'md-pic-ic', m.icon); pic.append(big);
-    if (m.img) { const im = new Image(); im.alt = 'Картинка игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); if (v2 && /^img\/games\//.test(m.img)) im.className = 'md-art';   /* открытка для соцсетей: на странице — только рисунок (без нарисованной кнопки и названия) */ im.src = m.img; pic.append(im); }
+    // HUB_V2: открытка для соцсетей — только рисунок (без нарисованной кнопки и названия; js/features/hub2.js art); у режима без картинки — свой цвет
+    const artId = v2 && window.D37Hub2.art ? (/^img\/games\/([a-z0-9]+)\.png$/.exec(m.img || '') || [])[1] : '';
+    if (v2 && m.cover) pic.style.background = m.cover;
+    if (artId && window.D37Hub2.art(pic, artId, 16 / 9, false)) pic.classList.add('has', 'md-pic-art');
+    else if (m.img) { const im = new Image(); im.alt = 'Картинка игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); im.src = m.img; pic.append(im); }
     const info = el('div', 'md-info');
     const kick = el('div', 'md-kick', m.lead);
     const h1 = el('h1', 'md-h1'); h1.append(el('span', 'md-ic', m.icon), document.createTextNode(' ' + m.title));
@@ -131,45 +136,71 @@
     const desc = el('p', 'md-desc', m.desc || 'Описания пока нет.');
     const acts = el('div', 'md-acts');
     const play = el('a', 'md-play', '▶ Играть'); play.href = safeHref(m.play); play.dataset.nomini = '1';
-    // HUB_V2 (владелец 04.12: «при заходе преимущественно кидало в мультиплеер или был выбор сразу; игрок создаёт сервер… с ботами»):
-    // у режима с комнатами главная кнопка — «Играть с людьми» (комната, где есть люди; никого — свой сервер с ботами, он сразу в списке),
-    // рядом «Создать сервер» и «Один, с ботами». Нет моста движка или комнат — кнопки сами возвращаются к простому «Играть».
-    const JN = v2 && m.join && window.D37Join && D37Join.ON() && D37Join.quickPlay ? window.D37Join : null;
-    if (JN) {
-      const mp = el('button', 'md-play md-play-mp', '👥 Играть с людьми'); mp.type = 'button'; mp.hidden = true;
-      mp.title = 'Зайдёшь на сервер, где есть люди и место. Никого нет — создастся твой сервер, боты поиграют с тобой';
-      const mk = el('button', 'md-btn md-mk', '＋ Создать сервер'); mk.type = 'button'; mk.hidden = true;
-      const quick = ev => { if (mp.hidden) return; ev.preventDefault(); JN.quickPlay(m.join, mp); };
-      mp.addEventListener('click', quick);
-      mk.addEventListener('click', () => JN.createSheet(m.join));
-      pic.addEventListener('click', quick);   // картинка — то же, что главная кнопка
-      acts.append(mp, mk);
-      play.className = 'md-btn md-solo';
-      JN.bridge().then(ok => { if (!acts.isConnected) return; if (ok && JN.avail()) { mp.hidden = false; mk.hidden = false; play.textContent = '🤖 Один, с ботами'; } else play.className = 'md-play'; });
-    }
-    acts.append(play);
-    if (m.join && window.D37Join && !JN) { const r = el('a', 'md-btn', '👥 Комнаты'); r.href = '/hub/lobby/' + m.join; acts.append(r); }
-    if (m.rules) { const r = el('a', 'md-btn', '📖 Правила и советы'); r.href = safeHref(m.rules); acts.append(r); }
     const share = el('button', 'md-btn', '🔗 Поделиться'); share.type = 'button';
     share.onclick = async () => { const url = (window.D37Ref?.wrap || (u => u))(location.origin + M.href(m.id)); let okc = false; try { await navigator.clipboard.writeText(url); okc = true; } catch (e) {} share.textContent = okc ? '✅ Ссылка скопирована' : '⚠️ Не скопировалось'; setTimeout(() => { share.textContent = '🔗 Поделиться'; }, 1800); };
-    acts.append(share);
-    // HUB_V2: строка под названием — сколько играют сейчас (обновляется), у игр игроков — запуски и лайки, у игр сайта — сколько раз играл сам
+    // сколько человек играет: GAMES[].players (js/features/games.js) у игр сайта, таблица комнат движка — у режимов
+    const pl = m.kind === 'site' && typeof GAMES !== 'undefined' ? ((GAMES.find(x => x.id === m.id) || {}).players || null) : null;
+    const SR = v2 && pl && (pl.via === 'room' || pl.via === 'table') && window.D37SiteRooms && window.D37Hub?._ui ? window.D37SiteRooms : null;
+    const JN = v2 && m.join && window.D37Join && D37Join.ON() && D37Join.quickPlay ? window.D37Join : null;
+    let soloLink = null;
     const stats = el('div', 'md-stats'), statNow = el('span', 'md-stat md-stat-now', '');
-    if (v2) {
+    if (!v2) {
+      acts.append(play);
+      if (m.join && window.D37Join) { const r = el('a', 'md-btn', '👥 Комнаты'); r.href = '/hub/lobby/' + m.join; acts.append(r); }
+      if (m.rules) { const r = el('a', 'md-btn', '📖 Правила и советы'); r.href = safeHref(m.rules); acts.append(r); }
+      acts.append(share);
+      info.append(kick, h1, desc, acts);
+    } else {
+      // HUB_V2 (владелец 04.12: «при заходе преимущественно кидало в мультиплеер или был выбор сразу; игрок создаёт сервер… с ботами»).
+      // Главная кнопка там, где есть серверы, — «Играть с людьми»; рядом «Создать сервер» и игра одному. Кнопки стоят сразу (пока мост
+      // движка проверяется — неактивные, без подмены одной кнопки другой).
+      const mpBtn = (title) => { const b = el('button', 'md-play md-play-mp', '👥 Играть с людьми'); b.type = 'button'; b.title = title; return b; };
+      const mkBtn = () => { const b = el('button', 'md-btn md-mk', '＋ Создать сервер'); b.type = 'button'; return b; };
+      if (JN) {   // режим движка с комнатами
+        const mp = mpBtn('Зайдёшь на сервер, где есть люди и место. Никого нет — создастся твой сервер, боты поиграют с тобой'), mk = mkBtn();
+        mp.disabled = mk.disabled = true; mp.classList.add('md-wait');
+        const quick = ev => { ev.preventDefault(); if (!mp.disabled && mp.isConnected) JN.quickPlay(m.join, mp, { srv: true }); };
+        mp.addEventListener('click', quick); pic.addEventListener('click', quick);   // картинка — то же, что главная кнопка
+        mk.addEventListener('click', () => JN.createSheet(m.join, { srv: true }));
+        play.className = 'md-btn md-solo'; play.textContent = '🤖 Один, с ботами'; soloLink = play;
+        acts.append(mp, mk, play);
+        JN.bridge().then(ok => { if (!acts.isConnected) return; mp.classList.remove('md-wait'); if (ok && JN.avail()) { mp.disabled = mk.disabled = false; return; } mp.remove(); mk.remove(); play.className = 'md-play'; play.textContent = '▶ Играть'; soloLink = null; });
+      } else if (SR) {   // игра сайта с комнатой или столом
+        const mp = mpBtn('Есть открытый сервер — зайдёшь на него. Нет — создастся твой, он сразу виден в списке'), mk = mkBtn();
+        const quick = ev => { ev.preventDefault(); if (!SR.avail()) { window.D37Hub._ui.toast('Нет связи с сайтом — попробуй позже'); return; } SR.quick(m.id); };
+        mp.addEventListener('click', quick); pic.addEventListener('click', quick);
+        mk.addEventListener('click', () => siteServerSheet(m, pl));
+        play.className = 'md-btn md-solo'; play.textContent = pl.bots ? '🤖 Один, с ботом' : '▶ Открыть игру';
+        acts.append(mp, mk, play);
+      } else if (m.id === 'e-play') {   // главный мир: свой мир и рядом — «Играть с людьми» (сервер для друзей или для всех)
+        const mp = mpBtn('Создай сервер из своего мира или войди к другу по коду'); mp.classList.add('md-play-2');
+        mp.addEventListener('click', worldSheet);
+        acts.append(play, mp);
+      } else if (pl && pl.via === 'duel' && window.D37SiteRooms) {   // игра на одного, но можно соревноваться с другом
+        const du = el('button', 'md-btn md-duel', '⚔️ Соревнование с другом'); du.type = 'button'; du.title = 'Одна и та же партия у обоих — у кого больше очков. Ссылку для друга покажет игра';
+        du.addEventListener('click', () => go('#/games/' + m.id + '/' + window.D37SiteRooms.newCode()));
+        acts.append(play, du);
+      } else acts.append(play);
+      // мелкие ссылки под кнопками: правила, поделиться
+      const minis = el('div', 'md-minis');
+      if (m.rules) { const r = el('a', 'md-mini', '📖 Правила и советы'); r.href = safeHref(m.rules); minis.append(r); }
+      share.className = 'md-mini'; minis.append(share);
+      // строка под названием: сколько играют сейчас (обновляется) и сколько человек в игре (владелец 04.12: «где один — писать, что режим для одного игрока»)
       stats.appendChild(statNow);
-      // сколько человек: режим с комнатами — «до N игроков»; игра на одного — так и пишем (владелец 04.12: «где один — писать, что режим для одного игрока»)
-      const maxN = m.join && window.D37Join && D37Join.GAMES[m.join] ? D37Join.GAMES[m.join].max : 0;
-      if (maxN) stats.appendChild(el('span', 'md-stat md-stat-mp', '👥 До ' + maxN + ' игроков · с ботами'));
-      else if (m.id === 'e-play') stats.appendChild(el('span', 'md-stat md-stat-mp', '👥 Один или с друзьями (до 4)'));
-      else if (solo(m)) stats.appendChild(el('span', 'md-stat md-stat-solo', '👤 Для одного игрока'));
+      const pill = (cls, t) => stats.appendChild(el('span', 'md-stat ' + cls, t));
+      if (JN) pill('md-stat-mp', '👥 До ' + ((D37Join.GAMES[m.join] || {}).max || 8) + ' игроков · с ботами');
+      else if (SR) pill('md-stat-mp', '👥 До ' + (pl.max || 2) + ' игроков' + (pl.bots ? ' · есть бот' : ''));
+      else if (m.id === 'e-play') pill('md-stat-mp', '👥 Один или с людьми (до 4)');
+      else if (m.id === 'e-creative' || (pl && pl.via === 'solo')) pill('md-stat-solo', '👤 Для одного игрока');
+      else if (pl && pl.via === 'duel') { pill('md-stat-solo', '👤 Для одного игрока'); pill('md-stat-duel', '⚔️ Можно соревноваться с другом'); }
+      else if (pl && pl.via === 'own') pill('md-stat-mp', '👥 ' + (pl.note || 'Можно играть вместе'));
       if (m.kind === 'player') stats.append(el('span', 'md-stat', '▶ ' + m.plays), el('span', 'md-stat', '👍 ' + m.likes));
       if (m.kind === 'site') { let n = 0; try { n = +(typeof gameLocalStats === 'function' && gameLocalStats(m.id).plays) || 0; } catch (e) {} if (n) stats.appendChild(el('span', 'md-stat', 'Ты играл: ' + n + ' ' + plural(n, 'раз', 'раза', 'раз'))); }
-      info.append(kick, h1, stats, desc, acts);
-    } else info.append(kick, h1, desc, acts);
+      info.append(kick, h1, stats, desc, acts, minis);
+    }
     if (m.ageWhy) info.append(el('p', 'md-why', m.age + ': ' + m.ageWhy));
     hero.append(pic, info);
     wrap.append(hero);
-    if (v2 && (m.id === 'e-play' || m.id === 'e-creative')) worldOpts(wrap, m, play, pic, acts);
 
     if (m.join) {
       const choices = el('section', 'md-card md-variants');
@@ -180,6 +211,7 @@
       window.D37Hub.resolveGame(m.join).then(game => {
         if (!row.isConnected) return;
         for (const variant of game.variants) {
+          if (v2 && variant.id === 'practice' && soloLink) { soloLink.href = safeHref(m.play + '/v-practice'); continue; }   // это и есть «Один, с ботами» наверху
           const link = el('a', 'md-btn', variant.title);
           link.href = safeHref(m.play + '/v-' + variant.id);
           row.append(link);
@@ -197,6 +229,7 @@
 
     const grid = el('div', 'md-grid');
     wrap.append(grid);
+    if (v2 && (m.id === 'e-play' || m.id === 'e-creative')) worldOpts(wrap, m, play, pic, grid);
     // ── кто играет сейчас ──
     const now = el('section', 'md-card md-now');
     const nowH = el('h2', 'md-h2', '🟢 Сейчас играют'), nowB = el('div', 'md-people');
@@ -209,11 +242,12 @@
       statNow.textContent = L.length ? '🟢 Сейчас играют: ' + L.length : '⚪ Сейчас никого не видно';
       nowB.textContent = '';
       if (!L.length) { nowB.append(el('p', 'md-dim', 'Прямо сейчас никого не видно — зайди первым. Здесь видно только тех, кто сам показывает, чем занят.')); return; }
-      for (const u of L.slice(0, 24)) {
+      const cap = v2 && now.dataset.all ? 200 : 24;
+      for (const u of L.slice(0, cap)) {
         const a = el('button', 'md-user', u.nick); a.type = 'button'; a.dataset.miniUid = u.id; a.dataset.miniNick = u.nick; a.title = 'Открыть карточку игрока';
         nowB.append(a);
       }
-      if (L.length > 24) nowB.append(el('span', 'md-dim', `и ещё ${L.length - 24}`));
+      if (L.length > cap) { if (v2) { const more = el('button', 'md-user md-more', 'все ' + L.length); more.type = 'button'; more.addEventListener('click', () => { now.dataset.all = '1'; paintNow(); }); nowB.append(more); } else nowB.append(el('span', 'md-dim', `и ещё ${L.length - 24}`)); }
       // «Присоединиться» прямо в этом списке не ставим: рядом с ником нет проверки возраста. Ник открывает карточку — там кнопка есть
       // только тем, кому можно (правило: адресное «Присоединиться» между детьми и взрослыми скрыто).
     };
@@ -227,7 +261,11 @@
       try { window.D37Join.lobby(box, { game: m.join, srv: v2 }); } catch (e) {}
       const all = el('a', 'md-link', v2 ? 'Все серверы и «Идём вместе» →' : 'Все комнаты →'); all.href = '/hub/lobby/' + m.join; rooms.append(all);
       grid.append(rooms);
-    } else if (m.kind === 'site' && !(v2 && solo(m))) {
+    } else if (v2) {
+      // игры сайта с комнатой или столом — свой список серверов; главный мир — открытые миры; остальным блок не нужен (метка под названием)
+      if (SR) siteServers(grid, m, pl);
+      else if (m.id === 'e-play') worldServers(grid);
+    } else if (m.kind === 'site') {
       const rooms = el('section', 'md-card md-rooms');
       rooms.append(el('h2', 'md-h2', '👥 Играть с людьми'), el('p', 'md-dim', 'Комната создаётся в самой игре: нажми «▶ Играть», потом «Позвать» — и скинь ссылку другу. Комнаты игр нового движка — в общем списке.'));
       const all = el('a', 'md-link', 'Список комнат →'); all.href = '/hub/lobby'; rooms.append(all);
@@ -304,61 +342,127 @@
 
   // ═══ HUB_V2: настройки главного мира на его странице — то, что было в большой плитке «Играть» меню: «Где появиться» (и другие
   // планеты), «Твой путь», сохранение; плюс графика, «Как играть», снимки, «Позвать друга». Творческий мир — своё сохранение и те же кнопки.
-  // игра на одного: мини-игры с рекордом (GAMES[].unit — js/games/arcade), инструменты (свой адрес href) и творческий мир движка
-  function solo(m){
-    if (m.id === 'e-creative') return true;
-    if (m.kind !== 'site') return false;
-    const g = typeof GAMES !== 'undefined' ? GAMES.find(x => x.id === m.id) : null;
-    return !!(g && (g.unit || g.href));
-  }
-  async function worldOpts(wrap, m, play, pic, acts){
+  // настройки мира на его странице: сохранение, «Где появиться», «Твой путь», графика / как играть / снимки (плотный блок)
+  async function worldOpts(wrap, m, play, pic, before){
     const h = window.D37Hub, U = h && h._ui; if (!U) return;
     const main = m.id === 'e-play';
     const sec = el('section', 'md-card md-opts');
-    wrap.append(sec);
+    wrap.insertBefore(sec, before || null);
     let rec = null;
     try { rec = await h._idb.get(main ? U.WORLD : 'creative'); } catch (e) {}
     if (!sec.isConnected) return;
     const has = !!(rec && rec.bytes && rec.bytes.length);
     if (main && !has) { play.href = '/hub/play/new'; pic.href = '/hub/play/new'; play.textContent = '▶ Новый мир'; }
     else if (has) play.textContent = '▶ Продолжить';
-    const saved = el('p', 'md-saved', has ? '💾 ' + h.fmtMin(rec.gt) + ' в игре · ' + (rec.cloud && rec.cloud.on && !rec.cloud.dirty ? 'сохранён в облаке ☁️' : 'сохранён в этом браузере')
-      : main ? 'Новый мир начнётся клеткой в приливной луже. Всё сохраняется само.' : 'Мир ещё не начат. Всё сохраняется само — отдельно от главного мира.');
-    sec.append(saved);
+    const top = el('div', 'md-opts-top');
+    top.append(el('p', 'md-saved', has ? '💾 ' + h.fmtMin(rec.gt) + ' в игре · ' + (rec.cloud && rec.cloud.on && !rec.cloud.dirty ? 'в облаке ☁️' : 'в этом браузере')
+      : main ? 'Новый мир начнётся клеткой в приливной луже. Всё сохраняется само.' : 'Мир ещё не начат. Всё сохраняется само — отдельно от главного мира.'));
+    const row = el('div', 'md-utils');
+    const b = (id, text, fn) => { const x = el('button', 'md-util', text); x.type = 'button'; x.dataset.tile = id; x.addEventListener('click', fn); row.appendChild(x); return x; };
+    if (main) b('save', '💾 Сохранение', U.saveSheet);
+    const g = b('gfx', '✨ Графика: ', () => { U.gfxPick(null); g.querySelector('.md-gfx').textContent = U.gfxNow().label; }); g.appendChild(el('span', 'md-gfx', U.gfxNow().label));
+    b('howto', '🎓 Как играть', U.howto);
+    b('shots', '📸 Снимки', () => U.shotsSheet());
+    top.append(row);
+    sec.append(top);
     if (main) {
       const sp = el('div', 'hub-spawn'); U.fillSpawn(sp, has ? rec : null);
       sec.append(sp, U.pathPanel(h.pathStep(has ? rec : null)));
     }
-    if (main) {   // общий мир (lane N: /hub/play?join=<КОД> — хозяин тот, кто открыл первым; до 4 человек, вход по ссылке или коду)
-      const co = el('div', 'md-coop');
-      co.append(el('b', 'md-coop-h', '👥 Играть вместе'));
-      const mk = el('button', 'md-util md-coop-mk', '＋ Создать сервер для друзей'); mk.type = 'button';
-      mk.addEventListener('click', () => {   // код сервера: показать, дать скопировать ссылку, потом запустить
-        const code = h.newJoinCode(), url = location.origin + '/hub/play?join=' + code;
-        const made = el('div', 'md-coop-made');
-        const cp = el('button', 'md-util', '🔗 Скопировать ссылку'); cp.type = 'button';
-        cp.addEventListener('click', async () => { let okc = false; try { await navigator.clipboard.writeText(url); okc = true; } catch (e) {} cp.textContent = okc ? '✅ Скопировано' : '⚠️ Не скопировалось'; setTimeout(() => { cp.textContent = '🔗 Скопировать ссылку'; }, 1800); });
-        const start = el('a', 'md-util md-coop-go', '▶ Запустить сервер'); start.href = '/hub/play?join=' + code; start.dataset.nomini = '1';
-        made.append(el('span', 'md-coop-code', code), cp, start);
-        mk.replaceWith(made);
-      });
-      const form = el('form', 'md-coop-f');
-      const inp = el('input', 'md-coop-i'); inp.type = 'text'; inp.maxLength = 6; inp.placeholder = 'Код друга'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Код сервера друга, 6 знаков'); inp.setAttribute('autocapitalize', 'characters');
-      const ib = el('button', 'md-util', 'Войти'); ib.type = 'submit';
-      inp.addEventListener('input', () => { const v = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); if (v !== inp.value) inp.value = v; });
-      form.addEventListener('submit', e => { e.preventDefault(); const v = inp.value.trim().toUpperCase(); if (!/^[A-HJKMNP-Z2-9]{6}$/.test(v)) { U.toast('Код — 6 знаков: буквы и цифры (без O, I, L, 0, 1)'); inp.focus(); return; } go('/hub/play?join=' + v); });
-      form.append(inp, ib);
-      co.append(mk, form, el('small', 'md-coop-n', 'Общий мир до 4 человек. Дай другу код или ссылку и запусти сервер — друг войдёт к тебе. В общем списке серверов его пока нет.'));
-      sec.append(co);
-    }
-    const row = el('div', 'md-utils');
-    const b = (id, text, fn) => { const x = el('button', 'md-util', text); x.type = 'button'; x.dataset.tile = id; x.addEventListener('click', fn); row.appendChild(x); return x; };
-    if (main) b('save', '💾 Сохранение', U.saveSheet);
-    const g = b('gfx', '✨ Графика: ', () => U.gfxPick(g)); g.appendChild(el('span', 'hub-ts', U.gfxNow().label));
-    b('howto', '🎓 Как играть', U.howto);
-    b('shots', '📸 Снимки', () => U.shotsSheet());
-    if (main) b('invite', '📍 Позвать друга', e => h.invite(e));
-    sec.append(row);
+  }
+
+  // ═══ HUB_V2: кнопки страницы — сначала мультиплеер (владелец 04.12) ═══
+  const seg = (label, opts, cur, on) => {   // выбор одного из вариантов (вид — как у листа сервера в join.js)
+    const box = el('div', 'jn-seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+    for (const [v, t] of opts) { const x = el('button', v === cur ? 'on' : '', t); x.type = 'button'; x.setAttribute('aria-pressed', String(v === cur)); x.addEventListener('click', () => { for (const y of box.children) { y.classList.toggle('on', y === x); y.setAttribute('aria-pressed', String(y === x)); } on(v); }); box.appendChild(x); }
+    return box;
+  };
+  const copyBtn = (cls, url) => { const cp = el('button', cls, '🔗 Скопировать ссылку'); cp.type = 'button'; cp.addEventListener('click', async () => { let okc = false; try { await navigator.clipboard.writeText(url); okc = true; } catch (e) {} cp.textContent = okc ? '✅ Скопировано' : '⚠️ Не скопировалось'; setTimeout(() => { cp.textContent = '🔗 Скопировать ссылку'; }, 1800); }); return cp; };
+  const codeForm = (cls, re, upper, placeholder, onCode, bad) => {
+    const form = el('form', cls);
+    const inp = el('input', 'jn-codei'); inp.type = 'text'; inp.maxLength = 12; inp.placeholder = placeholder; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', placeholder);
+    if (upper) inp.setAttribute('autocapitalize', 'characters');
+    const ib = el('button', 'hub-btn hub-btn3', 'Войти'); ib.type = 'submit';
+    const norm = v => { v = String(v || '').trim(); return upper ? v.toUpperCase() : v.toLowerCase(); };
+    form.addEventListener('submit', e => { e.preventDefault(); const v = norm(inp.value); if (!re.test(v)) { bad(); inp.focus(); return; } onCode(v); });
+    form.append(inp, ib);
+    return form;
+  };
+  // игра сайта с комнатой или столом: лист «Новый сервер» — виден всем или только по ссылке
+  function siteServerSheet(m, pl){
+    const U = window.D37Hub._ui, SR = window.D37SiteRooms; let pub = true;
+    U.sheet('＋ Новый сервер', (box, close) => {
+      box.appendChild(el('p', 'hub-sheet-p jn-muted', m.icon + ' ' + m.title + ' · до ' + (pl.max || 2) + ' игроков'));
+      box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['pub', '🌍 Все — сервер виден в списке'], ['link', '🔒 Только по ссылке']], 'pub', v => { pub = v === 'pub'; }));
+      box.appendChild(el('p', 'hub-sheet-p jn-muted', 'Игра начнётся, когда зайдёт ' + ((pl.max || 2) > 2 ? 'хотя бы ещё один игрок' : 'второй игрок') + '. Ссылку для друга покажет сама игра.'));
+      const goB = el('button', 'hub-btn jn-mk', '▶ Создать и играть'); goB.type = 'button';
+      goB.addEventListener('click', () => { close(); SR.create(m.id, pub); });
+      box.appendChild(goB);
+    });
+  }
+  // главный мир: лист «Играть с людьми» — свой сервер (код и ссылка, по ссылке или виден всем) или вход по коду друга
+  const WORLD_CODE = /^[A-HJKMNP-Z2-9]{6}$/;
+  function worldSheet(){
+    const h = window.D37Hub, U = h._ui, code = h.newJoinCode(), path = '/hub/play?join=' + code; let pub = false;
+    U.sheet('👥 Играть с людьми', (box, close) => {
+      box.appendChild(el('p', 'hub-sheet-p', 'Твой мир станет сервером — до 4 человек. Дай другу код или ссылку и запусти сервер.'));
+      const cr = el('div', 'jn-code'); cr.append(el('span', 'jn-codel', 'Код сервера'), el('b', 'jn-codev md-wcode', code), copyBtn('hub-btn hub-btn3', location.origin + path));
+      box.appendChild(cr);
+      const warn = el('p', 'hub-sheet-p jn-muted', 'Войдут только те, кому ты дал код или ссылку.');
+      box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['code', '🔒 По коду и ссылке'], ['pub', '🌍 Все — сервер виден в списке']], 'code', v => { pub = v === 'pub'; warn.textContent = pub ? 'Сервер будет в общем списке: зайти и менять твой мир сможет любой.' : 'Войдут только те, кому ты дал код или ссылку.'; }), warn);
+      const goB = el('button', 'hub-btn jn-mk md-wgo', '▶ Запустить сервер'); goB.type = 'button';
+      goB.addEventListener('click', () => { try { if (pub) sessionStorage.setItem('d37_world_pub', JSON.stringify({ code, t: Date.now() })); else sessionStorage.removeItem('d37_world_pub'); } catch (e) {} close(); go(path); });
+      box.appendChild(goB);
+      box.append(el('small', 'jn-muted', 'Или войди к другу'), codeForm('jn-codef md-wjoin', WORLD_CODE, true, 'Код друга', v => { close(); go('/hub/play?join=' + v); }, () => U.toast('Код — 6 знаков: буквы и цифры (без O, I, L, 0, 1)')));
+    });
+  }
+  // строка сервера в списке (вид — как у комнат движка: .jn-row)
+  function serverRow(icon, name, sub, count, onJoin){
+    const d = el('div', 'jn-row');
+    const main = el('span', 'jn-main'); main.append(el('b', 'jn-name', name), el('small', 'jn-sub', sub));
+    const b = el('button', 'hub-btn jn-go', 'Войти'); b.type = 'button'; b.addEventListener('click', onJoin);
+    d.append(el('span', 'jn-ic', icon), main, el('span', 'jn-n', count), b);
+    return d;
+  }
+  // «Серверы» игры сайта: вход по коду и открытые серверы (js/features/hub-rooms.js)
+  function siteServers(grid, m, pl){
+    const SR = window.D37SiteRooms, U = window.D37Hub._ui;
+    const sec = el('section', 'md-card md-rooms md-srv');
+    sec.append(el('h2', 'md-h2', '🖥 Серверы'));
+    sec.append(codeForm('jn-codef', SR.CODE_RE, false, 'Код сервера', v => SR.join(m.id, v), () => U.toast('Код — от 4 до 12 знаков: латинские буквы и цифры')));
+    const box = el('div', 'jn-list'); box.setAttribute('aria-live', 'polite'); sec.append(box);
+    const paint = () => {
+      if (!sec.isConnected) { off(); return; }
+      const rows = SR.list(m.id);
+      box.textContent = '';
+      if (!rows.length) { box.appendChild(el('div', 'jn-empty', SR.avail() ? 'Серверов пока нет. Нажми «Играть с людьми» или «Создать сервер» — твой сервер сразу появится в этом списке.' : 'Нет связи с сайтом — список серверов не виден. Попробуй позже.')); return; }
+      for (const r of rows.slice(0, 30)) box.appendChild(serverRow(m.icon, 'Сервер ' + r.nick + (r.mine ? ' (твой)' : ''), m.title + ' · ждёт игроков', 'до ' + r.max, () => SR.join(m.id, r.code)));
+    };
+    const off = SR.watch(paint);
+    paint();
+    grid.append(sec);
+  }
+  // «Серверы» главного мира: открытые миры игроков (lane N: прямое соединение, список — join-p2p.js) и вход по коду
+  function worldServers(grid){
+    const P = window.D37JoinP2P, U = window.D37Hub._ui;
+    const sec = el('section', 'md-card md-rooms md-srv');
+    sec.append(el('h2', 'md-h2', '🖥 Серверы'));
+    sec.append(codeForm('jn-codef', WORLD_CODE, true, 'Код сервера', v => go('/hub/play?join=' + v), () => U.toast('Код — 6 знаков: буквы и цифры (без O, I, L, 0, 1)')));
+    const box = el('div', 'jn-list'); box.setAttribute('aria-live', 'polite'); sec.append(box);
+    const empty = t => { box.textContent = ''; box.appendChild(el('div', 'jn-empty', t)); };
+    empty('Ищем серверы…');
+    const tick = async () => {
+      if (!sec.isConnected) { clearInterval(t); return; }
+      if (document.hidden) return;
+      let rows = null; try { rows = P && P.on() ? await P.list('world') : null; } catch (e) {}
+      if (!sec.isConnected) return;
+      if (!rows) { empty('Список серверов сейчас недоступен. Войти к другу можно по коду.'); return; }
+      if (!rows.length) { empty('Открытых серверов пока нет. Нажми «Играть с людьми» — создай свой и выбери «Все», чтобы он появился здесь.'); return; }
+      box.textContent = '';
+      for (const r of rows.slice(0, 30)) { const row = serverRow('🌍', String(r.name || 'Мир игрока').slice(0, 40), 'Твой мир · общий', r.players + ' / ' + r.max, () => go('/hub/play?join=' + r.code)); if (r.full) row.querySelector('.jn-go').disabled = true; box.appendChild(row); }
+    };
+    const t = setInterval(tick, 10000); tick();
+    grid.append(sec);
   }
 
   // ═══ Ссылки «ⓘ» на карточках игр и плитках (внутри ссылки на игру — поэтому не <a>, а .md-dot[data-md] + обработчик; имя data-md своё: data-mode уже есть у чата) ═══

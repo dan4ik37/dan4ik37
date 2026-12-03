@@ -123,9 +123,13 @@
       sub.textContent = 'Игры и миры, которые сделали игроки сайта. Прошли проверку модератора.';
       for (const g of list.slice(0, 12)) strip.appendChild(card(g, false));
       strip.appendChild(makeCard(false));
-    } else if (slim) {
+    } else if (slim) {   // пока игр нет — одна строка с двумя кнопками, без полупустого ряда
       sub.textContent = 'Здесь будут игры и миры, которые сделают игроки. Пока никто не выложил — стань первым!';
-      strip.appendChild(makeCard(true));
+      strip.remove();
+      const r = el('div', 'hc-mk hc-mk-line');
+      const g = el('a', 'hc-mkb', '🕹 Сделать игру'); g.href = href('#/games/studio');
+      const w = el('a', 'hc-mkb', '🧱 Сделать 3D-мир'); w.href = '/play/studio3d';
+      r.append(g, w); sec.appendChild(r);
     } else {
       sub.textContent = 'Здесь будут игры и миры, которые сделают игроки. Пока никто не выложил — стань первым! А пока — игры от Денчика:';
       strip.appendChild(makeCard(true));

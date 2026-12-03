@@ -3018,6 +3018,16 @@
    ]
   },
   {
+   "f": "js/features/hub-catalog.js",
+   "fn": "row",
+   "k": "sink:href [g]",
+   "c": "const",
+   "n": "HUB_V2: константы кода — кадр режима из таблицы ENGINE (img/hub/…), адрес студии #/games/studio",
+   "xs": [
+    "href('#/games/studio')"
+   ]
+  },
+  {
    "f": "js/features/hub.js",
    "fn": "open",
    "k": "sink:import() [import(game.base + 'engine-host.js' + v ]",
@@ -3065,6 +3075,16 @@
    "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
    "xs": [
     "src"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "cover",
+   "k": "sink:src [im]",
+   "c": "const",
+   "n": "HUB_V2: константы кода — кадр режима из таблицы ENGINE (img/hub/…), адрес студии #/games/studio",
+   "xs": [
+    "it.shot"
    ]
   },
   {
@@ -3468,6 +3488,16 @@
   },
   {
    "f": "js/features/modepage.js",
+   "fn": "dotHtml",
+   "k": "markup:attr",
+   "c": "url-checked",
+   "n": "HUB_V2: адрес «Один, с ботами» — свой путь режима + /v-practice через safeHref (только /… или #/… без схем)",
+   "xs": [
+    "String(id)"
+   ]
+  },
+  {
+   "f": "js/features/modepage.js",
    "fn": "page",
    "k": "sink:href [link]",
    "c": "url-checked",
@@ -3504,6 +3534,16 @@
    "n": "T-171: адрес проходит safeHref() — только «/…» или «#/…» своего сайта",
    "xs": [
     "safeHref(m.rules)"
+   ]
+  },
+  {
+   "f": "js/features/modepage.js",
+   "fn": "page",
+   "k": "sink:href [soloLink]",
+   "c": "url-checked",
+   "n": "HUB_V2: адрес «Один, с ботами» — свой путь режима + /v-practice через safeHref (только /… или #/… без схем)",
+   "xs": [
+    "safeHref(m.play + '/v-practice')"
    ]
   },
   {
