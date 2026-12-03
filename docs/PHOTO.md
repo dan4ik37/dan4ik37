@@ -91,6 +91,17 @@ to put the release into our repo (needs owner permission). Exact files (`photocr
   platform MIT); `ort.wasm.min.js` + `ort-wasm-simd-threaded.wasm` (13.6 MB raw) from jsDelivr. First use ≈ 8 MB / 9 s on PC
   (headless), single-thread WASM in the worker; undo restores the pixels. Quality: salient object (people, products, pets) —
   rough edges on busy backgrounds.
+- Done 03.12.2026: «🧹 Фон» — background removal **without a model** (owner: «у нас есть свой фотошоп надо доработать», no downloads).
+  `js/apps/photo/photo-cut.js` (`D37PhotoCut`, pure typed-array code, node-tested) + session `cut*` in photo-core.js + tool `cut` in
+  photo-ui.js. Tap = edge-aware flood fill (scanline; weighted-RGB distance to the tapped colour AND Sobel gradient below a threshold,
+  one «Допуск» slider drives both) on a ≤1024 px (phone) / ≤1600 px (PC) copy; brushes «Стереть» / «Вернуть» = separate mask that
+  wins over fills (fills also stop at «Вернуть»); soft edge = erode e/2 + box blur ×2, computed only on 64-px tiles near an edge.
+  During the session the layer pixels are untouched (the screen shows the copy with alpha); ↶/↷ walk the session steps. «Готово»
+  (or another tool / command / export / leaving) = full-res apply: cells far from the boundary copy the copy's decision, the band of
+  boundary cells is re-filled from the real pixels, then the soft edge — one history step «Убрать фон». The original stays while that
+  step is in history, so reopening «Фон» on the layer resumes the old taps. Command `cutBg {points, tolerance, edge}` for the AI.
+  Rollback: `CUT_BG = false` in photo-cmds.js. «Авто» (GrabCut-lite) not built: a colour-model guess from the border is no better
+  than one tap on a plain wall and worse on a busy room; the existing 🪄 model button covers the «one click» case.
 - Next candidates (same rules): MODNet (Apache-2.0, 6.6 MB, people), SlimSAM (Apache-2.0, click-to-select), BiRefNet-lite (MIT,
   115 MB — PC only). Do NOT use: briaai RMBG-1.4/2.0 (CC BY-NC), ISNet-ONNX (AGPL-3.0), `@imgly/background-removal` (AGPL).
 
@@ -107,10 +118,11 @@ all processes of that Chrome **over the home page** (min of 3 after GC), page (r
 | Idle editor (`idle`, phone profile, CPU ×4) | main thread busy 1.0 % with the editor open, 0.6 % with a photo (home page: 0.8 %) — no loops while nothing happens |
 | 20 and 48 open/close (`leak [48]`, desktop profile, 1600×1200 photo + adjust + draft each time) | page **−3.9 / −1.0 MB per cycle**, JS heap +0.8 / +0.7 MB total, DOM nodes flat, canvases 2 → 2; the GPU process wanders 400–830 MB, and after a «low memory» signal (`Memory.simulatePressureNotification`, what phones send) it drops to **266–488 MB, at or below its level after warm-up** → Chrome's cache, not a leak |
 | Touch UI on the phone profile (`ui`) | finger brush draws a line = one undo step; two-finger pinch zooms ×1.5+ and leaves no stroke; tap with «Текст» → caption, text from the field; crop 9:16 by buttons; layers panel; «↶» twice removes caption with its text |
+| «🧹 Фон» (`cut`, phone profile 412×915, CPU ×4, 1920×1080 photo, 5 runs) | open the tool (copy 1024×576 + gradient) 165–275 ms; first tap (removes ~60 % of the frame, cold JIT) 132–212 ms, next taps ≈ 2 ms; «Готово» full-res apply 418–525 ms; exported PNG: 4 corners alpha 0, face and shirt 255; pinch zooms without a tap; «Вернуть» stroke + ↶; reopen resumes taps; leaving mid-session applies and saves the draft. Node (PC): 1-tap leak into the subject < 0.2 %, bg left < 1 % |
 | «🪄 Убрать фон» (`ai`, PC) | first use ≈ 9 s including ≈ 8 MB download (U²-Netp + ORT wasm), undo restores pixels |
 | Project and draft (`proj`, phone profile) | save → open gives identical layers, pixels, text, adjustments, blend; undo returns the previous work; leave with edits → draft → «↩ Продолжить» restores all layers; leave and return at once → same editor; broken file → clear error, work intact |
 
-Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
-`E:\claude-tmp\photo`), `node scripts/photo-test.cjs` (166, no browser: D37Tools, D37Assets with a fake IndexedDB, D37AI,
-D37PhotoCmds incl. the project format and hostile files, wiring of routes/sitemap/sw/index/games/age). Not done on real devices
+Reproduce: `node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|load|big|idle|leak [N]|soak [min]|shot|all` (Chrome; temp files in
+`E:\claude-tmp\photo`), `node scripts/photo-test.cjs` (182, no browser: D37Tools, D37Assets with a fake IndexedDB, D37AI,
+D37PhotoCmds incl. the project format and hostile files, D37PhotoCut on a drawn webcam frame, wiring of routes/sitemap/sw/index/games/age). Not done on real devices
 (iPhone/Android) — only emulation.

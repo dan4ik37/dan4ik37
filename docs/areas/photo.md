@@ -16,8 +16,11 @@
   «↩ Продолжить»; вернулся, пока пишется, — тот же редактор (apps.js away / photo-ui leave·resume); не записалось — редактор ждёт скрытым.
   ИИ — js/core/ai-bridge.js (D37AI: задание для ИИ без ключей,
   ответ JSON выполняется по шагам) и «🪄 Убрать фон» (U²-Netp Apache-2.0 + ONNX Runtime Web MIT, ~8 МБ при первом нажатии).
+- 03.12: «🧹 Фон» — remove background without AI/downloads (tool `cut`; js/apps/photo/photo-cut.js + session `cut*` in photo-core.js;
+  command `cutBg`; rollback `CUT_BG = false` in photo-cmds.js). Tap = edge-aware fill on a ≤1024 px copy, brushes «Стереть»/«Вернуть»,
+  soft-edge slider, «Готово» = full-res apply as one undo step; reopening resumes the taps. Design and numbers: docs/PHOTO.md §4–5.
 - Реклама: только loading при загрузке редактора и столбик rail справа на ПК ≥ 1400 px, не поверх холста. 0+.
-- Тесты: node scripts/photo-test.cjs (166), node scripts/photo-e2e.cjs smoke|ui|proj|ai|load|big|idle|leak|soak|shot (Chrome, профиль
+- Тесты: node scripts/photo-test.cjs (182), node scripts/photo-e2e.cjs smoke|ui|proj|ai|cut|load|big|idle|leak|soak|shot (Chrome, профиль
   телефона; ui — настоящими касаниями: кисть, щипок, надпись, обрезка 9:16, слои, «↶»; proj — проект и черновик).
 - Исправлено попутно: js/features/fx.js placeIndicator вызывал сам себя каждый кадр на всех страницах (classList.add/remove без изменений
   пишет атрибут → MutationObserver) — теперь toggle(…, вкл).
