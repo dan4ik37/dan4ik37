@@ -440,6 +440,17 @@ async function cutBg(base){
     const lum = s => { const m = String(s).match(/\d+(\.\d+)?/g).map(Number); return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
     ok(lum(th.bg) < 0.2 && lum(th.hint) > 0.45 && lum(th.btn) > 0.6, 'светлая тема: панель «Фона» тёмная, текст светлый (читается)', th);
     await C.ev(`document.documentElement.removeAttribute('data-theme'); 1`);
+    // ушёл из редактора посреди «Фона» (нажатие сделано, «Готово» не нажато): сделанное применяется и уходит в черновик, редактор закрывается
+    const lid = await C.ev('D37Photo.E.activeLayer().id');
+    await J(`JSON.stringify(D37Photo.E.cut.begin() && 1)`);
+    const tp = await J(`JSON.stringify(D37Photo.E.layerById(${lid}) && 1)`);
+    V = await view(); const q = S(V, 5, 5);
+    await C.touch('touchStart', [{ x: q.x, y: q.y, id: 1 }]); await C.touch('touchEnd', []);
+    await C.until('D37Photo.E.cut.state().steps >= 1', 10000);
+    await C.ev(`D37Route.go('/'); 1`);
+    const closed = await C.until('!document.querySelector("#photoRoot .pe")', 60000);
+    const dm = await C.ev(`D37Assets.meta(localStorage.getItem('d37_pe_draft') || '-').then(m => m ? m.type : 'none')`);
+    ok(tp && closed >= 0 && dm === 'project', 'ушёл посреди «Фона» — применилось, черновик сохранён, редактор закрылся', { closed, dm });
     ok(realErrors(C.errors).length === 0, 'без ошибок', realErrors(C.errors));
   } finally { await C.close(); }
 }
