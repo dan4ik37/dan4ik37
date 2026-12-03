@@ -48,6 +48,30 @@
     });
     links.insertBefore(wrap, $('.nav-vip', links) || $('.nav-donate', links));
 
+    // Узкий ПК (владелец 03.12 «да» — переносить в «Ещё»): если шапка не влезает, пункты по очереди уезжают в «Ещё ▾»
+    // и возвращаются на место, когда окно шире. Переносим САМИ <a>, на месте оставляем метку-комментарий. Откат: NAV_FIT = false
+    const NAV_FIT = true;
+    const nav = links.closest('nav') || links.parentElement;
+    const spill = ['games', 'ideas', 'forum', 'world', 'shorts'].map(r => {
+      const a = $('a[data-route="' + r + '"]', links);
+      if (!a || panel.contains(a)) return null;
+      const ph = document.createComment('nav-fit ' + r);
+      a.parentNode.insertBefore(ph, a);
+      return { a, ph };
+    }).filter(Boolean);
+    const navOver = () => nav.scrollWidth > nav.clientWidth + 1 || document.documentElement.scrollWidth > window.innerWidth + 1;
+    function fitNav() {
+      if (!NAV_FIT) return;
+      spill.forEach(s => { if (s.a.parentNode !== links) s.ph.parentNode.insertBefore(s.a, s.ph.nextSibling); });
+      if (window.innerWidth <= 1180) return;            // телефон/планшет: меню — выпадающий столбец, всё на месте
+      for (const s of spill) { if (!navOver()) break; panel.insertBefore(s.a, panel.firstChild); }
+    }
+    let fitRaf = 0;
+    const fitSoon = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fitNav); };
+    window.addEventListener('resize', fitSoon);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
+    fitNav();
+
     const ind = document.createElement('span');
     ind.className = 'nav-ind';
     ind.setAttribute('aria-hidden', 'true');
