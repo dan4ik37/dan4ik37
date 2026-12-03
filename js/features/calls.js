@@ -948,12 +948,8 @@
     pillRemember({ mini: on });
   }
   function pillDragOn(){
-    pillEl.addEventListener('pointerdown', ev => {
-      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-      const r = pillEl.getBoundingClientRect();
-      PD.drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, ox: r.left, oy: r.top, moved: false };
-    });
-    pillEl.addEventListener('pointermove', ev => {
+    // движение слушаем на window: быстрая мышь уходит с маленькой кнопки раньше, чем начнётся перетаскивание
+    const move = ev => {
       const d = PD.drag; if (!d || d.id !== ev.pointerId) return;
       const dx = ev.clientX - d.sx, dy = ev.clientY - d.sy;
       if (!d.moved) {
@@ -963,14 +959,20 @@
       }
       ev.preventDefault();
       pillAt(d.ox + dx, d.oy + dy);
-    });
+    };
     const end = ev => {
       const d = PD.drag; if (!d || d.id !== ev.pointerId) return;
       PD.drag = null; pillEl.classList.toggle('cp-drag', false);
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
       try { pillEl.releasePointerCapture(ev.pointerId); } catch (er) {}
       if (d.moved) { PD.eat = Date.now(); pillRemember(); }
     };
-    pillEl.addEventListener('pointerup', end); pillEl.addEventListener('pointercancel', end);
+    pillEl.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+      const r = pillEl.getBoundingClientRect();
+      PD.drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, ox: r.left, oy: r.top, moved: false };
+      addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    });
     // перетащили — это не нажатие (ни кнопка, ни «свернуть»)
     pillEl.addEventListener('click', ev => { if (Date.now() - PD.eat < 400) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
     addEventListener('resize', () => { if (pillEl && !pillEl.hidden) pillPlace(); });
