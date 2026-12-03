@@ -131,6 +131,7 @@ const STUB = (fake, uid, nick) => `(async () => {
   const FAKE = /^(cv_pass|cv_check|cv_ping|cv_ping2|cv_leave|cv_who|site_voice_list|cam_me)$/;
   const READ = /^(cm_list_public|cm_server_get|cm_layout|cm_events|cm_catalog|ds2_info|ds3_info|dsm_info|cf_server_get|ds_people_meta|cm_notif_get|chat_info|nick17_info)$/;
   window.__rpcLog = [];
+  const FX = { cm_my: [], ds_me: { ok: true, status: 'online' }, ds_friends: { ok: true, friends: [], incoming: [], outgoing: [], blocked: [], ignored: [] }, comm_ping: { ok: true }, cm_notif_get: [] };
   D37Phone.rpc = async (n, a) => {
     window.__rpcLog.push(n);
     if (FAKE.test(n)) {
@@ -138,6 +139,7 @@ const STUB = (fake, uid, nick) => `(async () => {
       const j = await r.json();
       return j && j.__err ? { data: null, error: j.__err, missing: false } : { data: j, error: null };
     }
+    if (n in FX) return { data: FX[n], error: null };   // own data of the faked account (as t169-e2e): no servers of my own, no friends
     if (READ.test(n)) return real(n, a);
     return { data: { ok: false, reason: 'auth' }, error: null };
   };
