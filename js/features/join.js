@@ -454,11 +454,12 @@
   }
 
   // ═══ Список комнат: в меню /hub (коротко) и /hub/lobby[/игра] (целиком) ═══
-  // o: { game, full, map (только комнаты этой карты — арена), codeOnly (черновик / по ссылке: только по коду), before() — перед переходом в комнату }
+  // o: { game, full, map (только комнаты этой карты — арена), codeOnly (черновик / по ссылке: только по коду), before() — перед переходом в комнату,
+  //      slim (HUB_V2, меню /hub: одна строка «Быстрая игра + код», список комнат — на страницах игр и в «Комнаты →») }
   const mapOk = m => (typeof m === 'string' && /^[a-z0-9_-]{1,16}$/.test(m)) ? m : '';
   function lobby(host, o){
     o = o || {};
-    const sec = el('section', 'jn' + (o.full ? ' jn-full' : ''));
+    const sec = el('section', 'jn' + (o.full ? ' jn-full' : '') + (o.slim ? ' jn-slim' : ''));
     sec.setAttribute('aria-label', 'Комнаты');
     sec.hidden = true;   // покажем, когда узнаем, что мост движка есть
     host.appendChild(sec);
@@ -470,14 +471,17 @@
     const x = { map: mapOk(o.map), codeOnly: !!o.codeOnly, before: typeof o.before === 'function' ? o.before : null };
     const pre = () => { try { x.before && x.before(); } catch (e) {} };
     const head = el('div', 'jn-head');
-    head.append(el('h2', 'jn-h', o.full ? '🟢 Открытые комнаты' : '👥 Играть с людьми'));
+    head.append(el('h2', 'jn-h', o.full ? '🟢 Открытые комнаты' : o.slim ? '👥 С людьми' : '👥 Играть с людьми'));
     const reg = el('span', 'jn-reg', '');
     head.appendChild(reg);
-    if (!o.full) { const a = el('a', 'jn-all', 'Все комнаты →'); a.href = '/hub/lobby' + (f.game ? '/' + f.game : ''); head.appendChild(a); }
+    let allLink = null;
+    if (!o.full) { const a = allLink = el('a', 'jn-all', 'Все комнаты →'); a.href = '/hub/lobby' + (f.game ? '/' + f.game : ''); head.appendChild(a); }
     sec.appendChild(head);
     const back = el('div', 'jn-back'); back.hidden = true; sec.appendChild(back);
     const acts = el('div', 'jn-acts');
-    const qb = btn('hub-btn jn-quick', '⚡ Быстрая игра', () => { pre(); quickPlay(f.game || 'klet2', qb, x); });
+    // slim (меню): игра не выбрана — «Быстрая игра» ведёт туда, где сейчас больше людей и есть место (никого нет — «Клеточки»)
+    const busiest = () => { const n = {}; for (const r of rows || []) if (!r.full && gameOk(r.game) && r.game !== 'umode') n[r.game] = (n[r.game] || 0) + (+r.players || 0); return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || 'klet2'; };
+    const qb = btn('hub-btn jn-quick', '⚡ Быстрая игра', () => { pre(); quickPlay(f.game || (o.slim ? busiest() : 'klet2'), qb, x); });
     const cb = btn('hub-btn hub-btn3 jn-create', '＋ Создать комнату', () => createSheet(f.game || 'klet2', x));
     if (x.codeOnly) qb.hidden = true;   // черновик / по ссылке: в общие комнаты не попадает
     const form = el('form', 'jn-codef');
@@ -494,6 +498,7 @@
     });
     acts.append(qb, cb, form);
     sec.appendChild(acts);
+    if (o.slim) { qb.title = 'Сразу в комнату, где есть люди и место. Никого нет — комната создастся сама, поиграют боты'; sec.appendChild(el('small', 'jn-hint', '⚡ — сразу в комнату, где есть люди. Код дал друг — впиши его. Список комнат и «Создать комнату» — на странице игры.')); }
     // T-175: прямое соединение без сервера-посредника — только с друзьями (правило адреса), говорим честно
     const relayNote = el('div', 'jn-note'); relayNote.hidden = true; sec.appendChild(relayNote);
     const filt = el('div', 'jn-filt');
@@ -546,6 +551,7 @@
       if (x.codeOnly) show = [];   // черновик / по ссылке: списка нет, только код
       show.sort((a, b) => (fr.has(b.code) ? 1 : 0) - (fr.has(a.code) ? 1 : 0) || b.players - a.players);
       const limit = o.full ? 100 : 5;
+      if (o.slim && allLink) allLink.textContent = show.length ? 'Комнаты: ' + show.length + ' →' : 'Все комнаты →';
       box.textContent = '';
       if (!show.length) {
         state(x.codeOnly ? 'Арена ещё не выложена — комнаты только по коду: создай комнату и дай другу код.' : all.length ? 'Под фильтр ничего не подошло — сними галочки.' : 'Пока никто не играет. Нажми «Быстрая игра» — комната создастся сама, а боты поиграют с тобой, пока не придут люди.');

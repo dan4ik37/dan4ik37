@@ -21,6 +21,8 @@
   const root = typeof window !== 'undefined' ? window : globalThis;
   if (root.D37Hub) return;
   const ON = () => { try { return typeof HUB_ON === 'undefined' || !!HUB_ON; } catch (e) { return true; } };
+  // R-LATE-1203-09: меню «как в Роблоксе» (js/features/hub2.js). На своём компьютере (localhost) тест может закрепить вид: localStorage d37_hub_v2 = '0' / '1'
+  const V2 = () => { try { if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const o = localStorage.getItem('d37_hub_v2'); if (o === '0' || o === '1') return o === '1'; } } catch (e) {} try { return typeof HUB_V2 !== 'undefined' && !!HUB_V2; } catch (e) { return false; } };
   const BASE = () => { try { return typeof HUB_ENGINE === 'string' && /^\/[a-z0-9/_-]*\/$/i.test(HUB_ENGINE) ? HUB_ENGINE : '/d37/'; } catch (e) { return '/d37/'; } };
   const $ = id => document.getElementById(id);
   const me = () => { try { return typeof currentUser !== 'undefined' && currentUser ? currentUser : null; } catch (e) { return null; } };
@@ -317,6 +319,7 @@
   }
   async function renderMenu(){
     const page = $('hub-page'); if (!page) return;
+    if (ON() && V2() && root.D37Hub2) { root.D37Hub2.menu(page); return; }   // R-LATE-1203-09: меню рядами; откат — HUB_V2 = false
     page.textContent = '';
     const wrap = el('div', 'hub wrap hub-menu');   // hub-menu: на телефоне порядок другой (css/hub.css — «Играть» на первом экране)
     const head = el('div', 'hub-head');
@@ -387,27 +390,34 @@
   function fillPlayCard(card, rec){
     if (!card) return;
     const main = card.querySelector('.hub-play-main'), c = card.querySelector('.hub-cont'), sp = card.querySelector('.hub-spawn'), tt = card.querySelector('.hub-tt');
-    sp.textContent = '';
     if (rec) {
       main.href = '/hub/play';
       tt.textContent = 'Играть';
       c.textContent = '▶ Продолжить мой мир · ' + fmtMin(rec.gt) + ' в игре';
+    } else {
+      main.href = '/hub/play/new';
+      tt.textContent = 'Новый мир';
+      c.textContent = '▶ Начать с клетки в приливной луже';
+    }
+    fillSpawn(sp, rec);
+    const old = card.querySelector('.hub-path');
+    if (old) old.replaceWith(pathPanel(pathStep(rec)));
+  }
+  // «Где появиться»: кнопки места появления (и другие планеты) — в плитке «Играть» и на странице главного мира (HUB_V2)
+  function fillSpawn(sp, rec){
+    sp.textContent = '';
+    if (rec) {
       sp.appendChild(el('span', 'hub-spawn-h', 'Где появиться:'));
       sp.append(chip('📍 Где я был', '/hub/play', 'on'), chip('🏕 Домой в лагерь', '/hub/play/home'), chip('🚀 С орбиты', '/hub/play/orbit'));
       const fresh = el('button', 'hub-chip hub-chip-x', 'Новый мир…'); fresh.type = 'button';
       fresh.addEventListener('click', saveSheet);
       sp.appendChild(fresh);
     } else {
-      main.href = '/hub/play/new';
-      tt.textContent = 'Новый мир';
-      c.textContent = '▶ Начать с клетки в приливной луже';
       sp.append(chip('🔥 Пропустить к племени', '/hub/play/tribe', 'hub-chip-x'));
     }
     for (const [route, world] of Object.entries(EXTRA_WORLDS)) {
       sp.append(chip('🌍 ' + world.label, '/hub/play/' + route));
     }
-    const old = card.querySelector('.hub-path');
-    if (old) old.replaceWith(pathPanel(pathStep(rec)));
   }
   const fmtMin = s => { const m = Math.max(1, Math.round((+s || 0) / 60)); return m >= 60 ? Math.floor(m / 60) + ' ч ' + (m % 60) + ' мин' : m + ' мин'; };
   // лист поверх меню (как играть, сохранение): заголовок, строки, кнопки; закрывается кнопкой, фоном и Esc
@@ -471,7 +481,7 @@
           if (!confirm('Начать заново? Долина, вещи и постройки ' + (rec.cloud && rec.cloud.on ? '(и в облаке) ' : '') + 'удалятся, вернуть их будет нельзя.')) return;
           await idbPut(WORLD, null);
           if (me() && rec.cloud && rec.cloud.on) { const C = await cloud(); try { C && C.available() && await C.del(GAME, WORLD); } catch (e) {} }
-          close(); renderMenu(); toastMenu('Готово — нажми «Новый мир», он начнётся с клетки');
+          close(); redraw(); toastMenu('Готово — нажми «Новый мир», он начнётся с клетки');
         });
         row.appendChild(fresh);
       }
@@ -541,6 +551,8 @@
     try { if (navigator.share) { await navigator.share({ title: 'Планета D37', text, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(url); toastMenu('Ссылка скопирована — отправь другу'); } catch (er) { toastMenu(url); }
   }
+  // перерисовать то, что открыто в /hub: меню или страницу игры (лист «Сохранение» открывается и там, и там)
+  function redraw(){ const prm = typeof currentRouteParam === 'function' ? String(currentRouteParam() || '') : ''; if (/^mode\//.test(prm) && !st.active) render(prm); else renderMenu(); }
   function toastMenu(t){ const page = $('hub-page'); if (!page) return; const x = el('div', 'hub-toast', t); page.appendChild(x); setTimeout(() => x.remove(), 3500); }
 
   // ═══ Игра поверх сайта ═══
@@ -912,5 +924,6 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', navOn); else navOn();
   }
   root.renderHubPage = render;
-  root.D37Hub = { TILES, PATH, open, close, render, invite, newJoinCode, joinCode, saveWorld, pickSave, lookNow, fmtMin, pathStep, debugLine, okSave, resolveGame, get active(){ return st.active; }, _st: st, _idb: { get: idbGet, put: idbPut } };
+  root.D37Hub = { TILES, PATH, open, close, render, invite, newJoinCode, joinCode, saveWorld, pickSave, lookNow, fmtMin, pathStep, debugLine, okSave, resolveGame, get active(){ return st.active; }, _st: st, _idb: { get: idbGet, put: idbPut },
+    v2: V2, _ui: { howto, gfxPick, gfxNow, saveSheet, shotsSheet, pathPanel, fillSpawn, toast: toastMenu, WORLD, EXTRA_WORLDS, join: J } };
 })();

@@ -550,6 +550,36 @@
   },
   {
    "f": "js/apps/photo/photo-ui.js",
+   "fn": "moveTools",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "привязка вкл/выкл (true/false)",
+   "xs": [
+    "E.snap"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintCtx",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "номер слоя (число редактора)",
+   "xs": [
+    "L.id"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintCtx",
+   "k": "markup:attr",
+   "c": "num-local",
+   "n": "привязка вкл/выкл (true/false)",
+   "xs": [
+    "E.snap"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
    "fn": "paintPanel",
    "k": "markup:attr",
    "c": "const",
@@ -580,6 +610,16 @@
    "n": "название шрифта из PC.FONT_NAMES",
    "xs": [
     "esc(f)"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-ui.js",
+   "fn": "paintPanel",
+   "k": "markup:text",
+   "c": "const",
+   "n": "готовый размер обрезки — числа из PC.CROP_SIZES",
+   "xs": [
+    "out ? ` → станет ${out[2]} × ${out[3]}` : ''"
    ]
   },
   {
@@ -632,6 +672,16 @@
    "n": "число ползунка (кисть, коррекции слоя)",
    "xs": [
     "val"
+   ]
+  },
+  {
+   "f": "js/apps/photo/photo-worker.js",
+   "fn": "cutApply",
+   "k": "sink:importScripts [importScripts]",
+   "c": "const",
+   "n": "адрес photo-cut.js — из адреса потока (константа apps.js), поток получает его только от своей страницы",
+   "xs": [
+    "d.cutUrl"
    ]
   },
   {
@@ -2975,6 +3025,56 @@
    "n": "T-166: папка движка — одна из своих: HUB_ENGINE (проверен регуляркой), /d37-preview/ или /d37-builds/<hex>/ (id сборки проверен регуляркой hex); v — ?v=<hex id>",
    "xs": [
     "game.base + 'engine-host.js' + v + (v ? '&' : '?') + 'k=3'"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "card",
+   "k": "sink:href [a]",
+   "c": "const",
+   "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
+   "xs": [
+    "it.href"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "contCard",
+   "k": "sink:href [a]",
+   "c": "const",
+   "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
+   "xs": [
+    "it.href"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "contCard",
+   "k": "sink:href [go]",
+   "c": "const",
+   "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
+   "xs": [
+    "playHref"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "cover",
+   "k": "sink:src [im]",
+   "c": "const",
+   "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
+   "xs": [
+    "src"
+   ]
+  },
+  {
+   "f": "js/features/hub2.js",
+   "fn": "tool",
+   "k": "sink:href [a]",
+   "c": "const",
+   "n": "R-LATE-1203-09 (HUB_V2): адреса и картинки карточек меню — из таблиц кода: id из ROWS / ENGINE / GAMES (недавние из localStorage проходят ID_RE и должны найтись в этих таблицах), адрес страницы — /hub/mode/ + encodeURIComponent(id), «▶» — свой путь игры (проверен шаблоном), картинка — img/games/<id>.png или кадр из ENGINE",
+   "xs": [
+    "href"
    ]
   },
   {
@@ -8346,56 +8446,6 @@
    "n": "адреса библиотек jsDelivr и Worker-ы, которые выдаёт сама библиотека потоков",
    "xs": [
     "t.workerUrl"
-   ]
-  },
-  {
-   "f": "js/apps/photo/photo-ui.js",
-   "fn": "paintPanel",
-   "k": "markup:text",
-   "c": "const",
-   "n": "готовый размер обрезки — числа из PC.CROP_SIZES",
-   "xs": [
-    "out ? ` → станет ${out[2]} × ${out[3]}` : ''"
-   ]
-  },
-  {
-   "f": "js/apps/photo/photo-ui.js",
-   "fn": "paintCtx",
-   "k": "markup:attr",
-   "c": "num-local",
-   "n": "номер слоя (число редактора)",
-   "xs": [
-    "L.id"
-   ]
-  },
-  {
-   "f": "js/apps/photo/photo-ui.js",
-   "fn": "paintCtx",
-   "k": "markup:attr",
-   "c": "num-local",
-   "n": "привязка вкл/выкл (true/false)",
-   "xs": [
-    "E.snap"
-   ]
-  },
-  {
-   "f": "js/apps/photo/photo-ui.js",
-   "fn": "moveTools",
-   "k": "markup:attr",
-   "c": "num-local",
-   "n": "привязка вкл/выкл (true/false)",
-   "xs": [
-    "E.snap"
-   ]
-  },
-  {
-   "f": "js/apps/photo/photo-worker.js",
-   "fn": "cutApply",
-   "k": "sink:importScripts [importScripts]",
-   "c": "const",
-   "n": "адрес photo-cut.js — из адреса потока (константа apps.js), поток получает его только от своей страницы",
-   "xs": [
-    "d.cutUrl"
    ]
   }
  ]

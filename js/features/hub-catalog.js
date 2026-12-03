@@ -104,7 +104,8 @@
   }
 
   // ═══ Строка на /hub ═══
-  async function row(wrap){
+  async function row(wrap, o){
+    const slim = !!(o && o.slim);   // HUB_V2: игры Денчика уже стоят рядами выше — здесь только игры игроков и «Создать свою»
     const sec = el('section', 'hc-sec'); sec.dataset.row = 'people';
     const head = el('div', 'hc-head');
     head.appendChild(el('h2', 'hc-h', 'Игры игроков'));
@@ -122,6 +123,9 @@
       sub.textContent = 'Игры и миры, которые сделали игроки сайта. Прошли проверку модератора.';
       for (const g of list.slice(0, 12)) strip.appendChild(card(g, false));
       strip.appendChild(makeCard(false));
+    } else if (slim) {
+      sub.textContent = 'Здесь будут игры и миры, которые сделают игроки. Пока никто не выложил — стань первым!';
+      strip.appendChild(makeCard(true));
     } else {
       sub.textContent = 'Здесь будут игры и миры, которые сделают игроки. Пока никто не выложил — стань первым! А пока — игры от Денчика:';
       strip.appendChild(makeCard(true));
@@ -235,5 +239,5 @@
     if (here.length > 8) box.append(' +' + (here.length - 8));
   }
 
-  root.D37HubCat = { row, page, me: wrap => { meCard(wrap).catch(() => {}); }, load, SHOW, _reset(){ cache = null; cacheAt = 0; } };
+  root.D37HubCat = { row, page, friends, me: wrap => { meCard(wrap).catch(() => {}); }, load, SHOW, _reset(){ cache = null; cacheAt = 0; } };
 })();
