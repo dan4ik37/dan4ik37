@@ -131,7 +131,7 @@ const STUB = (fake, uid, nick) => `(async () => {
   const FAKE = /^(cv_pass|cv_check|cv_ping|cv_ping2|cv_leave|cv_who|site_voice_list|cam_me)$/;
   const READ = /^(cm_list_public|cm_server_get|cm_layout|cm_events|cm_catalog|ds2_info|ds3_info|dsm_info|cf_server_get|ds_people_meta|cm_notif_get|chat_info|nick17_info)$/;
   window.__rpcLog = [];
-  const FX = { cm_my: [], ds_me: { ok: true, status: 'online' }, ds_friends: { ok: true, friends: [], incoming: [], outgoing: [], blocked: [], ignored: [] }, comm_ping: { ok: true }, cm_notif_get: [] };
+  const FX = { cm_my: [], ds_me: { ok: true, status: 'online' }, ds_friends: { ok: true, friends: [], incoming: [], outgoing: [], blocked: [], ignored: [] }, comm_ping: { ok: true } };
   D37Phone.rpc = async (n, a) => {
     window.__rpcLog.push(n);
     if (FAKE.test(n)) {
