@@ -10,6 +10,7 @@
 //  text  — 🔤 стили надписи (Ютуб, Огонь), дуга, свечение, PNG, проект, «↶»;
 //  layers — 🗂️ перетащить слой пальцем за «⠿», ✂️ обрезка «Превью YouTube 1280×720» одним шагом;
 //  sel   — ⬚ выделение: рамка пальцем, кисть внутри, палочка + «Стереть», инверсия + Ctrl+J, растушёвка, «Обрезать»;
+//  nav   — пункт «🖼 Фоторедактор» в меню ПК 1200/1440/1920 (одна строка), карточка на главной, меню телефона;
 //  cut   — «🧹 Фон» (убрать фон без ИИ) касаниями на телефоне, ЦП ×4: нажатие, щипок, «Вернуть», «Готово», PNG с прозрачными углами;
 //  shot  — снимки телефона и компьютера (D37_TMP/shots).
 // Chrome — переменная CHROME; профиль и временное — D37_TMP (по умолчанию M:\d37\claude-tmp\photo, диск C у владельца полный).
@@ -944,6 +945,30 @@ async function selTool(base){
   } finally { await C.close(); }
 }
 
+// Фоторедактор виден на сайте: пункт меню помещается на ПК 1200 и 1440 px (меню в одну строку), карточка на главной ведёт в /photo
+async function navCheck(base){
+  const C = await chrome('nav');
+  try {
+    for (const w of [1200, 1440, 1920]) {
+      await C.desktop(w, 860);
+      await C.load(base + '/');
+      await C.until('!!document.querySelector("#navLinks a[data-route=photo]")', 20000);
+      await sleep(1500);
+      const r = JSON.parse(await C.ev(`JSON.stringify((() => { const n = document.getElementById('nav'), a = document.querySelector('#navLinks a[data-route=photo]'), b = a.getBoundingClientRect(), nb = n.getBoundingClientRect();
+        const links = [...document.querySelectorAll('#navLinks > a, #navLinks > .nav-more')].filter(x => x.offsetParent), tops = new Set(links.map(x => Math.round(x.getBoundingClientRect().top)));
+        const right = Math.max(...[...n.children].filter(x => x.offsetParent).map(x => x.getBoundingClientRect().right));
+        return { visible: !!a.offsetParent && b.width > 0, rows: tops.size, navH: Math.round(nb.height), overflow: right > innerWidth + 1, card: !!document.querySelector('#today a.today-card[href="/photo"]') }; })())`));
+      ok(r.visible && r.rows === 1 && !r.overflow && r.card, `ПК ${w}px: «🖼 Фоторедактор» в меню (одна строка, без вылезания), карточка на главной`, r);
+      await C.shot(path.join(TMP, `shots/nav-${w}.jpg`));
+    }
+    await C.phone(1);
+    await C.load(base + '/'); await sleep(1500);
+    const m = await C.ev(`(() => { const a = document.querySelector('#navLinks a[data-route=photo]'); return !!a && a.getAttribute('href') === '/photo'; })()`);
+    ok(m, 'телефон: пункт в меню ☰');
+    ok(realErrors(C.errors).length === 0, 'без ошибок', realErrors(C.errors));
+  } finally { await C.close(); }
+}
+
 (async () => {
   const port = await pickPort();
   const srv = startServe(port);
@@ -960,6 +985,7 @@ async function selTool(base){
     if (MODE === 'text' || MODE === 'all') await textFx(base);
     if (MODE === 'layers' || MODE === 'all') await layersCrop(base);
     if (MODE === 'sel' || MODE === 'all') await selTool(base);
+    if (MODE === 'nav' || MODE === 'all') await navCheck(base);
     if (MODE === 'load' || MODE === 'all') await load(base);
     if (MODE === 'big' || MODE === 'all') await big(base);
     if (MODE === 'idle' || MODE === 'all') await idle(base);
