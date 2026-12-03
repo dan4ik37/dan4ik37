@@ -26,6 +26,17 @@ html.gs-full .call-pill{top:calc(env(safe-area-inset-top) + 56px)}
 html.gs-compact .call-pill{top:calc(env(safe-area-inset-top) + 6px)}
 html.gs-compact:has(#gamesStage.gm-own-bar.gs-fs) .call-pill{left:max(10px,env(safe-area-inset-left));transform:none}
 html.s3-open .call-pill{top:calc(env(safe-area-inset-top) + 48px)}
+/* site-voice (VOICE_PILL_DRAG): плашку тянут мышью и пальцем (своё место — инлайн left/top), круглая кнопка вместо плашки */
+.call-pill.cp-drg{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.call-pill.cp-free{transform:none;right:auto;bottom:auto}
+.call-pill.cp-drag{cursor:grabbing;opacity:.94;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.call-pill.cp-mini{width:46px;height:46px;padding:0;gap:0;justify-content:center;border-radius:50%;max-width:none}
+.call-pill.cp-mini .cp-dot{position:absolute;top:3px;right:3px;width:10px;height:10px;box-shadow:0 0 0 2px rgba(22,101,52,.95)}
+.call-pill.cp-mini .cp-dot.spk{box-shadow:0 0 0 2px rgba(22,101,52,.95),0 0 0 5px rgba(255,255,255,.4)}
+.call-pill.cp-mini .cp-ic{font-size:20px;line-height:1}
+.call-pill.cp-mini .cp-mm{position:absolute;bottom:-3px;right:-3px;font-size:13px;line-height:1}
+[data-theme="light"] .call-pill{box-shadow:0 6px 18px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.6)}
+@media (pointer:coarse){.call-pill button{width:34px;height:34px}.call-pill.cp-mini{width:50px;height:50px}}
 .mv-call .mv-cbtn{background:#16a34a}
 /* мир: кнопка телефона в панели и переключатель чата «🏠 сервер / 🌍 весь мир» */
 .mir-phone{position:relative}

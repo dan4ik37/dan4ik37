@@ -312,38 +312,76 @@
     DS.x?.membersDecor?.(box, srv);   // ds-people: статусы, ники на сервере, значки ролей
   }
   // Голосовой канал: кто сейчас в нём (под названием канала) — calls.js сообщает
+  // site-voice (владелец 03.12 «Не видно, кто в войсе сидит, хотя есть»; флаг VOICE_LIVE_LIST в js/core/config.js): свой канал — сразу
+  // из комнаты (кольцо «говорит», 🔇); чужие — с сервера (cv_who): раз в 15 с, пока список каналов виден, и сразу по сигналу «кто-то
+  // вошёл / вышел» (calls.js → общий канал «кто на сайте», без имён); гостю (cv_who только вошедшим) — сколько человек внутри.
+  const VLIVE = typeof VOICE_LIVE_LIST === 'undefined' ? true : !!VOICE_LIVE_LIST;
+  const vpRow = (uid, nick, spk, mute) => `<span class="ds-vp${spk ? ' spk' : ''}"${uid ? ` data-mini-uid="${e(uid)}" data-mini-nick="${e(nick || 'игрок')}" role="button" tabindex="0" title="Карточка игрока"` : ''}>${P.avatar(P.prof(uid) || null, nick, 20)}<b>${e(nick || 'игрок')}</b>${mute ? '<i title="Микрофон выключен">🔇</i>' : ''}</span>`;
   function voicePeople(root){
+    if (VLIVE) vHook();
+    const v = window.D37Calls?.voiceInfo?.();
     root.querySelectorAll('.ds-vppl').forEach(b => {
-      const v = window.D37Calls?.voiceInfo?.();
       const key = b.dataset.vch;
       const here = v && (key[0] === 'o' ? v.kind === 'official' && String(+v.channel || 0) === key.slice(1) : v.kind !== 'official' && String(v.channel) === key);   // T-169: несколько голосовых сайта
-      if (here) { b.innerHTML = v.people.map(p => `<span class="${p.speaking ? 'spk' : ''}">${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick)}${p.mute ? ' 🔇' : ''}</span>`).join(''); return; }
+      let h = '';
+      if (here) h = v.people.map(p => vpRow(p.uid, p.nick, p.speaking, p.mute)).join('');
       // 02.12 «я в войсе, меня не видно»: кто внутри канала, где меня нет — с сервера (cv_who, voice_here), как в Дискорде
-      if (!VWHO_ON || !P.me()) { b.innerHTML = ''; return; }
-      const w = vwho(key);
-      b.innerHTML = (w?.ppl || []).slice(0, 12).map(p => `<span>${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick || 'игрок')}</span>`).join('');
+      else if (VWHO_ON && P.me()) {
+        const ppl = vwho(key)?.ppl || [];
+        h = ppl.slice(0, 12).map(p => vpRow(p.uid, p.nick)).join('') + (ppl.length > 12 ? `<span class="ds-vn">ещё ${ppl.length - 12}</span>` : '');
+      } else if (VLIVE && key[0] === 'o') {
+        const n = +(SV.list?.find(x => +x.id === (+key.slice(1) || 0))?.n) || 0;
+        if (n > 0) h = `<span class="ds-vn" title="Войди, чтобы увидеть, кто внутри">👥 ${n} ${n % 10 === 1 && n % 100 !== 11 ? 'человек' : 'человека'} в канале</span>`;
+      }
+      if (b._h !== h) { b._h = h; b.innerHTML = h; }
+      b.classList.toggle('on', !!h);
     });
   }
-  // кэш «кто внутри» по каналу: не чаще раза в 20 с на канал; пустой голосовой сайта (site_voice_list n = 0) не спрашиваем. Откат: VWHO_ON = false
+  // кэш «кто внутри» по каналу. Голосовой сайта: пусто по site_voice_list (n = 0) — не спрашиваем; число людей изменилось — спрашиваем
+  // сразу, иначе — не чаще раза в 30 с (было: раз в 20 с и только раз в 25–75 с). Канал сообщества — раз в 30 с. Откат: VWHO_ON = false
   const VWHO_ON = true, VW = new Map();
   function vwho(key){
-    const c = VW.get(key) || { at: 0, ppl: [], busy: false };
+    const c = VW.get(key) || { at: 0, ppl: [], busy: false, n: -1 };
     VW.set(key, c);
     const num = key[0] === 'o' ? +key.slice(1) || 0 : +key;
     const sv = key[0] === 'o' ? SV.list?.find(x => +x.id === num) : null;
-    if (sv && !(+sv.n > 0) && !c.ppl.length) return c;
-    if (c.busy || Date.now() - c.at < 20000 || !Number.isFinite(num)) return c;
+    if (sv && !(+sv.n > 0)) { if (VLIVE && c.ppl.length) { c.ppl = []; c.n = 0; } if (!c.ppl.length) return c; }
+    const age = Date.now() - c.at, changed = VLIVE && sv && +sv.n !== c.n;
+    if (c.busy || !Number.isFinite(num) || (changed ? age < 1500 : age < (VLIVE ? 30000 : 20000))) return c;
     c.busy = true;
     P.rpc('cv_who', { p_channel: num }).then(r => {
       c.busy = false; c.at = Date.now();
       const ppl = r.data?.ok && Array.isArray(r.data.people) ? r.data.people.filter(p => p && typeof p.uid === 'string').map(p => ({ uid: p.uid, nick: String(p.nick || 'игрок').slice(0, 24) })) : [];
+      c.n = sv ? +sv.n : ppl.length;
       const was = JSON.stringify(c.ppl); c.ppl = ppl;
+      if (ppl.length) P.profiles?.(ppl.map(p => p.uid))?.then?.(() => document.querySelectorAll('.ds-chans').forEach(box => { box.querySelectorAll('.ds-vppl').forEach(x => { x._h = null; }); voicePeople(box); }));   // аватары
       if (was !== JSON.stringify(ppl)) document.querySelectorAll('.ds-chans').forEach(box => voicePeople(box));
     }, () => { c.busy = false; c.at = Date.now(); });
     return c;
   }
-  // пока открыт #/chat и вкладка видна — раз в 25 с обновить счётчики голосовых и «кто внутри»
-  if (VWHO_ON) setInterval(() => { if (document.hidden || !page?.root?.isConnected) return; svLoad(); voicePeople(page.root); }, 25000);
+  const vAll = () => document.querySelectorAll('.ds-chans').forEach(box => voicePeople(box));
+  const vShown = () => !document.hidden && !!document.querySelector('.ds-chans .ds-vppl');
+  // сигнал «кто-то вошёл / вышел» (свой — d37:vhint из calls.js, чужой — broadcast 'vh' в канале online-users из chat.js): сразу спросить
+  // сервер заново, не чаще раза в 2 с. В сигнале нет ни имён, ни id — подделка даёт только лишний запрос.
+  let vkT = 0, vkAt = 0;
+  function vKick(){
+    if (!VLIVE || !vShown()) return;
+    clearTimeout(vkT);
+    vkT = setTimeout(() => { vkAt = Date.now(); VW.forEach(c => { c.at = 0; c.n = -1; }); svLoad(true).then(vAll); }, Math.max(250, 2000 - (Date.now() - vkAt)));
+  }
+  function vHook(){
+    try { const oc = typeof onlineChannel !== 'undefined' ? onlineChannel : null; if (oc && !oc.__d37vh) { oc.__d37vh = 1; oc.on('broadcast', { event: 'vh' }, () => vKick()); } } catch (er) {}
+  }
+  if (VLIVE) {
+    window.addEventListener('d37:vhint', vKick);
+    window.addEventListener('d37:voice', vAll);   // свой канал: кольцо «говорит» и 🔇 — сразу, без перерисовки всей колонки
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) vKick(); });
+  }
+  // пока список каналов виден (страница #/chat или 📱 «Сообщества») и вкладка видна — раз в 15 с обновить счётчики голосовых и «кто внутри»
+  if (VWHO_ON) setInterval(() => {
+    if (VLIVE) { vHook(); if (!vShown()) return; svLoad(true).then(vAll); return; }
+    if (document.hidden || !page?.root?.isConnected) return; svLoad(); voicePeople(page.root);
+  }, VLIVE ? 15000 : 25000);
   // Внизу списка каналов: я (ник, роль) и голосовой, если подключён
   function meHtml(){
     const me = P.me(), nick = (typeof chatNick !== 'undefined' && chatNick) || P.myNick();
