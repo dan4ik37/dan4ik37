@@ -525,7 +525,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .md-stat-solo{background:rgba(var(--fg-rgb),.12)}
 .md-coop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px;border-radius:14px;background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.16)}
 .md-coop-h{font:800 13.5px/1.2 'Montserrat',system-ui,sans-serif;flex:1 1 100%}
-.md-coop-f{display:flex;gap:6px;flex:1 1 180px;min-width:0}
+.md-coop-f{display:flex;gap:6px;flex:0 1 260px;min-width:0}
 .md-coop-i{flex:1 1 auto;min-width:0;width:8ch;font:700 14px/1.2 'Montserrat',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.3);color:#fff}
 .md-coop-i::placeholder{letter-spacing:normal;text-transform:none;color:rgba(255,255,255,.7);font-weight:600}
 .md-coop-made{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -545,3 +545,5 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 @media (min-width:900px){.hv-friends .hv-frs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}}
 /* открытка 1200×630 на странице игры: правая половина с рисунком (x 600–1200, y 146–484) */
 .md2 .md-pic img.md-art{inset:auto;width:200%;height:186.4%;left:-100%;top:-43.2%;max-width:none;object-fit:fill}
+.md2 .md-variants .md-acts{gap:6px}
+.md2 .md-variants .md-btn{flex:0 1 auto;width:auto;min-height:38px;padding:0 12px;font-size:13px;border-radius:999px}

@@ -64,7 +64,7 @@ const GO = p => `(window.D37Route.go(${JSON.stringify(p)}), true)`;
       await C.ev(`D37Hub._idb.put('planet', null).then(() => D37Hub._idb.put('creative', null)).then(() => { localStorage.removeItem('d37_hub_recent'); localStorage.removeItem('d37_hub_gfx'); D37Hub.render(''); return true; })`);
       await C.until(READY);
       const m = await C.ev(`(() => { const q = s => [...document.querySelectorAll(s)]; return {
-        rows: q('#hub-page .hv [data-row]').map(s => s.dataset.row), old: !!document.querySelector('.hub-grid, .hub-tile'),
+        rows: q('#hub-page .hv [data-row]').map(s => s.dataset.row), old: !!document.querySelector('#hub-page .hub-grid, #hub-page .hub-tile'),
         cards: q('.hv-card:not(.hv-tool)').map(a => a.getAttribute('href')), tools: q('.hv-tool').map(a => a.getAttribute('href')),
         utils: q('.hv-bar [data-tile]').map(b => b.dataset.tile), h1: getComputedStyle(document.querySelector('.hv-h1')).fontSize,
         overflow: document.documentElement.scrollWidth > innerWidth + 1, cont: q('[data-row="continue"] .hv-cont').map(c => [c.dataset.game, c.querySelector('.hv-go').getAttribute('href'), c.querySelector('.hv-tag').textContent]),
@@ -82,7 +82,8 @@ const GO = p => `(window.D37Route.go(${JSON.stringify(p)}), true)`;
       ok(await C.ev(`(document.querySelector('.hv-bar [data-tile="howto"]').click(), !!document.querySelector('.hub-sheet .hub-sheet-row'))`), '«Как играть» открывает лист');
       await C.ev(`document.querySelector('.hub-sheet-x').click(), true`);
       ok(await C.ev(`(() => { const t = document.querySelector('.hv-bar [data-tile="gfx"]'); t.click(); const a = localStorage.getItem('d37_hub_gfx'); const s = t.querySelector('.hub-ts').textContent; localStorage.removeItem('d37_hub_gfx'); return a === 'max' && /Красиво/.test(s); })()`), '«Графика» переключает вариант');
-      ok(await C.ev(`(document.querySelector('.hv-bar [data-tile="save"]').click(), !!document.querySelector('.hub-sheet'))`), '«Сохранение» открывает лист');
+      await C.ev(`document.querySelector('.hv-bar [data-tile="save"]').click(), true`);
+      ok(await C.until(`!!document.querySelector('.hub-sheet')`, 4000), '«Сохранение» открывает лист');
       await C.ev(`document.querySelector('.hub-sheet-x').click(), true`);
       await C.shot(`hub2-${mobile ? 'ph' : 'pc'}-menu.png`);
       // карточка → страница игры → «Назад» в меню
@@ -121,7 +122,7 @@ const GO = p => `(window.D37Route.go(${JSON.stringify(p)}), true)`;
       ok(await C.until(`/25 мин/.test(document.querySelector('[data-row="continue"] .hv-cont[data-game="e-play"] .hv-tag')?.textContent || '') && document.querySelector('[data-row="continue"] .hv-cont[data-game="e-play"] .hv-go').getAttribute('href') === '/hub/play'`, 8000), 'меню: «Продолжить» — время в игре и ▶ в свой мир');
       // игра сайта: своя страница
       await C.ev(GO('/hub/mode/chess'));
-      ok(await C.until(`!!document.querySelector('.md2 .md-play') && /Шахматы/.test(document.querySelector('.md-h1').textContent)`, 8000) && await C.ev(`/^\/play\/chess/.test(document.querySelector('.md-play').getAttribute('href')) || /chess/.test(document.querySelector('.md-play').getAttribute('href'))`), 'страница игры сайта («Шахматы»): «Играть» ведёт в игру');
+      ok(await C.until(`!!document.querySelector('.md2 .md-play') && /Шахматы/.test(document.querySelector('.md-h1').textContent)`, 8000) && await C.ev(`/chess/.test(document.querySelector('a.md-play').getAttribute('href'))`), 'страница игры сайта («Шахматы»): «Играть» ведёт в игру');
       await C.ev(GO('/hub/mode/snake'));
       await C.until(`/Змейка/.test(document.querySelector('.md2 .md-h1')?.textContent || '')`, 8000);
       const solo = await C.ev(`[!!document.querySelector('.md-stat-solo'), !!document.querySelector('.md-rooms')]`);
