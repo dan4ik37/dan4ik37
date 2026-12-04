@@ -405,7 +405,8 @@
     const wait = Math.max(local === true ? 300 : 300 + Math.random() * 2700, 5000 - (Date.now() - vkAt));
     vkT = setTimeout(() => { vkT = 0; if (!vShown()) return; vkAt = Date.now(); svLoad(true).then(vAll); }, wait);
   }
-  DS._vtest = () => ({ timer: !!vT, kick: !!vkT, shown: vShown() });   // voice-e2e
+  // voice-e2e: состояние таймеров; hint() — как будто пришёл чужой сигнал 'vh' (тест не шлёт сигналы настоящим зрителям сайта)
+  DS._vtest = () => ({ timer: !!vT, kick: !!vkT, shown: vShown(), bound: (() => { try { return !!onlineChannel?.__d37vh; } catch (er) { return false; } })(), hint: () => vKick(false) });
   function vHook(){
     try { const oc = typeof onlineChannel !== 'undefined' ? onlineChannel : null; if (oc && !oc.__d37vh) { oc.__d37vh = 1; oc.on('broadcast', { event: 'vh' }, () => vKick(false)); } } catch (er) {}
   }

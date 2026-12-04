@@ -170,7 +170,8 @@ const pillBox = X => X.ev(`(() => { const p = document.querySelector('.call-pill
 const over = (X, sel) => X.ev(`(() => { const pe = document.querySelector('.call-pill'); if (!pe || pe.hidden) return ['no bar']; const p = pe.getBoundingClientRect(); return [...document.querySelectorAll(${JSON.stringify(sel)})].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !(p.right <= r.left || p.left >= r.right || p.bottom <= r.top || p.top >= r.bottom); }).map(e => (e.getAttribute('data-ds') || e.className || e.tagName).toString().slice(0, 30)); })()`);
 const CHAT_KEEP = '.ds-top, .ds-ttl, .ds-topic, textarea.mv-in, .ds-top [data-ds]';
 const GO = p => `(D37Route.go(${JSON.stringify(p)}), true)`;
-const TRIGGER_VH = `(typeof onlineChannel !== 'undefined' && onlineChannel && typeof onlineChannel._trigger === 'function' ? (onlineChannel._trigger('broadcast', { type: 'broadcast', event: 'vh', payload: {} }), 1) : 0)`;
+// a received 'vh' hint, as the online-users channel would deliver it (D37DS._vtest().hint() = the same handler the channel binding calls)
+const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37DS._vtest().hint(), 1) : 0)`;
 
 (async () => {
   const tag = 'sve2e' + Math.random().toString(36).slice(2, 9).replace(/[^a-z0-9]/g, 'a');
@@ -324,7 +325,7 @@ const TRIGGER_VH = `(typeof onlineChannel !== 'undefined' && onlineChannel && ty
         ok(p5 && !p5.mini, 'A: Enter on the round button opens the bar again', p5);
       }
       // phone, site: default place off the chat header and the composer, the channel name readable; long press collapses
-      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} location.hash = '#/chat/general'; return 1; })()`); await sleep(400);
+      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} location.hash = '#/chat/general'; return 1; })()`); await sleep(400);
       await B.ev(`D37Calls.pill(), 1`); await sleep(1200);
       const s0 = await pillBox(B), hitB0 = await over(B, CHAT_KEEP);
       const nm = await B.ev(`(() => { const b = document.querySelector('.call-pill b'); return b ? { text: b.textContent, cut: b.scrollWidth > b.clientWidth + 1 } : null; })()`);
@@ -349,7 +350,7 @@ const TRIGGER_VH = `(typeof onlineChannel !== 'undefined' && onlineChannel && ty
         document.body.appendChild(h); return 1; })()`;
       const overHud = X => over(X, '#fakeHud [data-h]');
       await B.ev(HUD);
-      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
+      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
       const g0 = await pillBox(B), hit0 = await overHud(B);
       ok(g0 && g0.mini && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts as a round button at a screen edge, over none of the game HUD', { g0, hit0 });
       await B.shot('B-pill-game-phone-light');
@@ -377,7 +378,7 @@ const TRIGGER_VH = `(typeof onlineChannel !== 'undefined' && onlineChannel && ty
       if (process.env.NO_ENGINE !== '1') {
         await B.resize(844, 390, true);
         let sa = true; try { await B.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 44, right: 44, bottom: 21 } }); } catch (e) { sa = String(e.message || e).slice(0, 80); }
-        await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} return 1; })()`);
+        await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} return 1; })()`);
         await B.ev(GO('/hub/play'));
         const tE = Date.now();
         const eng = await B.until(`!!(window.D37Hub && D37Hub._st.h && D37Hub._st.h.state.loaded)`, 150000);

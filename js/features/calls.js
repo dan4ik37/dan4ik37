@@ -945,9 +945,10 @@
       const low = y1 - (W < 760 ? 132 : 104);
       cand = [[x1, low], [x0, low], [x1, H * 0.5], [x0, H * 0.5], [(W - w) / 2, 66]];
     } else if (canvasGame()) {
-      // игра движка: кнопки и полоски нарисованы на холсте. Телефон лёжа: сверху — полоски и меню, снизу слева — стик, снизу справа —
-      // кнопки действий; свободно у левого края чуть выше середины. ПК: левый край под верхней полоской.
-      cand = [[x0, W > H && H < 520 ? H * 0.34 : Math.min(H * 0.22, 140)]];
+      // игра движка: кнопки и полоски нарисованы на холсте (их не проверить). Снимок /hub/play лёжа (844×390): слева сверху — кольцо,
+      // счёт и задание («ЕШЬ КРОШКИ И РАСТИ»), сверху по центру — подсказки, справа сверху — ДНК и пауза, справа снизу — кнопка действия,
+      // слева снизу — палец ведёт клетку. Свободно — правый край посередине (между паузой и кнопкой действия).
+      cand = [[x1, Math.max(y0, Math.min(y1, H * 0.45 - h / 2))]];
     } else {
       // игры сайта (кнопки — элементы страницы): слева под верхней полоской игры → справа → слева посередине → справа посередине
       const top = Math.round(Math.min(H * 0.22, 140));
@@ -998,6 +999,8 @@
     }
     pillRemember({ mini: on });
     if (on) pillEl.focus?.({ preventScroll: true });
+    // ширина плашки окончательно известна после раскладки — ещё раз удержать в границах экрана
+    requestAnimationFrame(() => { if (!pillEl || pillEl.hidden || PD.drag || !pillEl.classList.contains('cp-free')) return; const r = pillEl.getBoundingClientRect(); const [cx, cy] = pillClamp(r.left, r.top); if (Math.abs(cx - r.left) > 1 || Math.abs(cy - r.top) > 1) { pillAt(cx, cy); pillRemember(); } });
   }
   function pillDragOn(){
     // движение слушаем на window: быстрая мышь уходит с маленькой кнопки раньше, чем начнётся перетаскивание
@@ -1078,6 +1081,8 @@
       pillEl.setAttribute('aria-label', mini ? `Голосовой «${ttl}»: развернуть плашку` : `Разговор «${ttl}»: открыть экран разговора`);
     }
   }
+  // забыть свои места плашки на этом устройстве (сайт и игра) — снова места по умолчанию
+  C.pillForget = () => { PD.pos = {}; pillSave(); if (pillEl && !pillEl.hidden) pillPlace(); };
   function pill(){
     const show = S && ['out', 'joining', 'live'].includes(S.state) && !(P.isOpen() && P.path() === 'incall');
     if (!pillEl) {
