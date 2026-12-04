@@ -68,16 +68,6 @@ async function startSite(rt){
       fs.createReadStream(f).pipe(res);
       return;
     }
-    // lane port 04.12: the engine's wasm under /d37/ streamed from disk too — scripts/serve.py reads it whole and sends it in ~20 s,
-    // so three pages loading at once took minutes (a page «not loading» in n4-e2e); the live site serves it from a CDN
-    if (/^\/d37\/[^/]+\.wasm$/.test(url.pathname)) {
-      const f = path.normalize(path.join(SITE, decodeURIComponent(url.pathname)));
-      if (f.startsWith(SITE) && fs.existsSync(f) && fs.statSync(f).isFile()) {
-        res.writeHead(200, { 'Content-Type': 'application/wasm', 'Content-Length': fs.statSync(f).size, 'Cache-Control': 'no-store' });
-        fs.createReadStream(f).pipe(res);
-        return;
-      }
-    }
     const p = http.request({ host: '127.0.0.1', port: pyPort, path: req.url, method: req.method, headers: Object.assign({}, req.headers, { host: `127.0.0.1:${pyPort}` }) }, r => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
     p.on('error', () => { try { res.writeHead(502); res.end(); } catch (e) {} });
     req.pipe(p);
