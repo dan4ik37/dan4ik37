@@ -50,7 +50,8 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     };
     const enter = async (p, who) => {
       await p.send('Page.navigate', { url });
-      ok(await p.until(READY, 120000), who + ': сайт загрузился');
+      const tr = Date.now(), ready = await p.until(READY, 120000);
+      ok(ready, who + ': сайт загрузился', ready ? { ms: Date.now() - tr } : await p.ev(`({ route: location.pathname + location.search, state: document.readyState, Route: !!window.D37Route, Hub: !!window.D37Hub, Join: !!window.D37Join, P2P: !!window.D37JoinP2P, Phone: !!window.D37Phone, pending: performance.getEntriesByType('resource').filter(r => !r.responseEnd).map(r => r.name).slice(0, 5) })`).catch(e => ({ evalFail: String(e).slice(0, 200) })));
       const t0 = Date.now(), loaded = await p.until(LOADED, 240000);
       // lane M 04.12 (release check: «page C not loading»): when a page does not load, say where it stands
       const why = loaded ? { ms: Date.now() - t0 } : await p.ev(`(() => { try { const st = D37Hub._st, h = st.h, s = h && h.state; return { route: location.pathname + location.search,
@@ -88,7 +89,7 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     const MS = `(() => { try { return JSON.parse(D37Hub._st.h.state.app.mode_state() || '{}'); } catch (e) { return { err: String(e) }; } })()`;
     const sA = await A.ev(MS), sB = await B.ev(MS);
     ok(sA.game === 'world' && sA.p2p && sA.p2p.role === 'host' && sA.p2p.auth === true, 'A: mode_state — общий мир, хозяин, власть включена', sA);
-    ok(sB.game === 'world' && sB.p2p && sB.p2p.role === 'member' && sB.p2p.host === sA.p2p.me && sB.authority && sB.authority.on === true, 'B: mode_state — участник, хозяин = A, власть включена', sB);
+    ok(sB.game === 'world' && sB.p2p && sB.p2p.role === 'member' && sB.p2p.host === (sA.p2p || {}).me && sB.authority && sB.authority.on === true, 'B: mode_state — участник, хозяин = A, власть включена', sB);
     const PL = `(() => { const g = D37Hub._st.h.gameStats() || {}; return g.items | 0; })()`;
     const items0 = await B.ev(PL), fix0 = (sB.authority || {}).pocketFixes | 0;
     const said = await B.ev(`String(D37Hub._st.h.state.app.admin('game give plank 50'))`).catch(e => 'throw ' + e.message);
