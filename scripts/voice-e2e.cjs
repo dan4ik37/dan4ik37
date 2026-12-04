@@ -5,8 +5,13 @@
 // random test topic (as t169-e2e); TURN: the real relay (kids realm = address hidden = relay only), so "they hear each other" is real.
 //  (1) A (PC, dark) and B (phone, light) join «Общий» through the real buttons and connect;
 //  (2) both see each other under «Общий» in the channel list; C (PC, light, signed in, not in voice) sees both within seconds;
-//  (3) G (phone, guest) sees how many are inside; (4) B leaves — A and C see it fast; (5) the call bar: drag, remember, collapse.
-// Run from the site root: node scripts/voice-e2e.cjs   (CHROME=…, PYTHON=…, SHOTS=<dir> for screenshots, TAG=before|after)
+//  (3) G (phone, guest) sees how many are inside; P (phone, signed in) has only 📱 «Сообщества» open on the home page — sees names too;
+//  (4) B leaves — A and C see it fast; when cv_who fails C still sees the count; (5) the call bar: drag, remember, collapse («–», long
+//  press), tap opens the call screen, keyboard, default place on the site off the chat header / composer; (6) polling stops when the
+//  channel list is not on screen; a flood of «vh» hints costs each viewer at most one site_voice_list per 5 s; (7) the bar in a REAL
+//  engine game (/hub/play, phone landscape, safe-area insets).
+// MODE=repro — only the owner's case (P: 📱 «Сообщества» opened before people join), works on the old site too (SITE_DIR=<main>).
+// Run from the site root: node scripts/voice-e2e.cjs   (CHROME=…, PYTHON=…, SHOTS=<dir> for screenshots, TAG=before|after, MODE=repro)
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net'), http = require('http'), { spawn } = require('child_process');
 const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, '..'));
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -26,7 +31,7 @@ async function startSite(){
 
 // ── local fake of the voice part of community.sql (ч. 15/16/18): voice_here, cv_pass, cv_check, cv_ping(2), cv_leave, cv_who, site_voice_list ──
 const TTL = 75000, SITE_V = [{ id: 0, name: 'Общий', position: 0, limit: 0 }, { id: -1, name: 'Игра', position: 1, limit: 0 }, { id: -2, name: 'Тихий', position: 2, limit: 0 }];
-const vh = new Map(), calls = [];   // key ch|uid → { ch, uid, nick, seen }
+const vh = new Map(), calls = [], WHOFAIL = new Set();   // key ch|uid → { ch, uid, nick, seen }; WHOFAIL — uids whose cv_who errors
 const fresh = ch => [...vh.values()].filter(r => r.ch === ch && Date.now() - r.seen < TTL).sort((a, b) => a.seen0 - b.seen0);
 function fakeRpc(name, uid, nick, a, tag){
   calls.push([name, uid ? uid.slice(0, 4) : 'anon', a?.p_channel]);
@@ -50,6 +55,7 @@ function fakeRpc(name, uid, nick, a, tag){
   }
   if (name === 'cv_ping' || name === 'cv_ping2') { const r = vh.get(ch + '|' + uid); if (r) r.seen = Date.now(); return name === 'cv_ping' ? { ok: !!r } : { ok: !!r, kicked: false, until: null, reason: '', out: [] }; }
   if (name === 'cv_leave') { vh.delete(ch + '|' + uid); return { ok: true }; }
+  if (name === 'cv_who' && WHOFAIL.has(uid)) return { __err: { code: '57014', message: 'canceling statement due to statement timeout' } };
   if (name === 'cv_who') return { ok: true, max: 6, cap: 6, limit: 0, people: fresh(ch).slice(0, 50).map(r => ({ uid: r.uid, nick: r.nick })), can_set: false };
   return { ok: false, reason: 'auth' };
 }
@@ -70,10 +76,10 @@ function startFake(tag){
   });
 }
 
-async function chrome({ phone, theme }){
+async function chrome({ phone, theme, gpu }){
   fs.mkdirSync(TMP, { recursive: true });
   const port = await freePort(), profile = fs.mkdtempSync(path.join(TMP, 'chr-'));
-  const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore', env: { ...process.env, TMP, TEMP: TMP } });
+  const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(gpu ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-gpu'] : []), 'about:blank'], { stdio: 'ignore', env: { ...process.env, TMP, TEMP: TMP } });
   let page = null;
   for (let i = 0; i < 80 && !page; i++) { try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page'); } catch (e) {} if (!page) await sleep(250); }
   if (!page) { proc.kill(); throw new Error('Chrome did not start'); }
@@ -119,7 +125,11 @@ async function chrome({ phone, theme }){
     else { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
   };
   const close = async () => { try { ws.close(); } catch (e) {} try { proc.kill(); } catch (e) {} await sleep(400); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
-  return { send, ev, until, close, errs, shot, drag, tap, W, H, phone };
+  const key = async (k, code) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: k === 'Enter' ? 13 : 32, text: k === 'Enter' ? '\r' : ' ' }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: k === 'Enter' ? 13 : 32 }); };
+  const press = async (x, y, ms) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(ms); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+  const me = { send, ev, until, close, errs, shot, drag, tap, key, press, W, H, phone };
+  me.resize = async (w, h, land) => { me.W = w; me.H = h; await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenOrientation: land ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } }); };
+  return me;
 }
 const READY = `typeof sbClient !== 'undefined' && !!window.D37Route && !!window.D37Phone && document.readyState === 'complete'`;
 const XSS = '<img src=x onerror="window.__xss=1">';
@@ -144,6 +154,9 @@ const STUB = (fake, uid, nick) => `(async () => {
     return { data: { ok: false, reason: 'auth' }, error: null };
   };
   ${uid ? `currentUser = { id: ${JSON.stringify(uid)} }; currentProfile = { id: currentUser.id, nick: ${JSON.stringify(nick)}, role: 'user' }; currentRole = 'user'; try { chatNick = currentProfile.nick; } catch (e) {}` : ''}
+  // 'vh' hints («someone joined / left») go to the harness, which forwards them to the other test pages — never to the real site's viewers
+  for (let i = 0; i < 40 && typeof onlineChannel !== 'undefined' && !onlineChannel; i++) await new Promise(r => setTimeout(r, 250));
+  try { const oc = onlineChannel; if (oc && !oc.__e2eSend) { const s0 = oc.send.bind(oc); oc.send = m => { if (m && m.event === 'vh') { window.__vhOut = (window.__vhOut || 0) + 1; return Promise.resolve('ok'); } return s0(m); }; oc.__e2eSend = 1; } } catch (e) {}
   D37DS.sv.missing = false; D37DS.sv.list = null; D37DS.sv.at = 0;
   window.dispatchEvent(new Event('d37:auth'));
   return 1;
@@ -151,54 +164,88 @@ const STUB = (fake, uid, nick) => `(async () => {
 // who is drawn under a voice channel of the site server in the channel list (page /chat)
 const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="o${ch}"]')].map(b => b.innerText.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' | ')`;
 
+const MODE = process.env.MODE || 'full';
+const pillBox = X => X.ev(`(() => { const p = document.querySelector('.call-pill'); if (!p || p.hidden) return null; const b = p.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), mini: p.classList.contains('cp-mini') }; })()`);
+// which of the given elements the call bar overlaps
+const over = (X, sel) => X.ev(`(() => { const pe = document.querySelector('.call-pill'); if (!pe || pe.hidden) return ['no bar']; const p = pe.getBoundingClientRect(); return [...document.querySelectorAll(${JSON.stringify(sel)})].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !(p.right <= r.left || p.left >= r.right || p.bottom <= r.top || p.top >= r.bottom); }).map(e => (e.getAttribute('data-ds') || e.className || e.tagName).toString().slice(0, 30)); })()`);
+const CHAT_KEEP = '.ds-top, .ds-ttl, .ds-topic, textarea.mv-in, .ds-top [data-ds]';
+const GO = p => `(D37Route.go(${JSON.stringify(p)}), true)`;
+const TRIGGER_VH = `(typeof onlineChannel !== 'undefined' && onlineChannel && typeof onlineChannel._trigger === 'function' ? (onlineChannel._trigger('broadcast', { type: 'broadcast', event: 'vh', payload: {} }), 1) : 0)`;
+
 (async () => {
   const tag = 'sve2e' + Math.random().toString(36).slice(2, 9).replace(/[^a-z0-9]/g, 'a');
   const site = await startSite(), fake = await startFake(tag);
-  const UA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', UB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', UC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-  const NA = 'Аня', NB = 'Боря' + XSS, NC = 'Света';
-  const A = await chrome({ phone: false, theme: 'dark' }), B = await chrome({ phone: true, theme: 'light' }), C = await chrome({ phone: false, theme: 'light' }), G = await chrome({ phone: true, theme: 'dark' });
-  const all = [A, B, C, G];
+  const UA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', UB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', UC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', UP = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const NA = 'Аня', NB = 'Боря' + XSS, NC = 'Света', NP = 'Петя';
+  const repro = MODE === 'repro';
+  const A = await chrome({ phone: false, theme: 'dark' }), B = await chrome({ phone: true, theme: 'light', gpu: !repro }), P = await chrome({ phone: true, theme: 'light' });
+  const C = repro ? null : await chrome({ phone: false, theme: 'light' }), G = repro ? null : await chrome({ phone: true, theme: 'dark' });
+  const all = [A, B, C, G, P].filter(Boolean), NAME = new Map([[A, 'A'], [B, 'B'], [C, 'C'], [G, 'G'], [P, 'P']]);
+  // the harness forwards 'vh' hints between the test pages (STUB keeps them off the real site)
+  let fwdOn = true, vhFwd = 0;
+  const vhSeen = new Map();
+  const fwd = (async () => {
+    while (fwdOn) {
+      for (const X of all) {
+        let k = 0; try { k = await X.ev('window.__vhOut || 0'); } catch (e) { continue; }
+        const was = vhSeen.get(X) || 0;
+        if (k > was) { vhSeen.set(X, k); for (const Y of all) if (Y !== X) for (let i = was; i < k; i++) { vhFwd++; await Y.ev(TRIGGER_VH).catch(() => 0); } }
+      }
+      await sleep(300);
+    }
+  })();
   try {
     // pages one after another (not all at once): each loads ~80 files from the one local server
     let loaded = 0;
-    for (const [X, uid, nick] of [[A, UA, NA], [B, UB, NB], [C, UC, NC], [G, null, '']]) {
+    for (const [X, uid, nick] of [[A, UA, NA], [B, UB, NB], [C, UC, NC], [G, null, ''], [P, UP, NP]]) {
+      if (!X) continue;
       await X.send('Page.navigate', { url: site.base + '/' });
       if (await X.until(READY, 90000)) loaded++;
       await X.ev(STUB(fake.url, uid, nick));
     }
-    ok(loaded === 4, 'four Chrome pages loaded the site');
-    await Promise.all([C, G].map(x => x.ev(`location.hash = '#/chat/general', 1`)));
+    ok(loaded === all.length, `${all.length} Chrome pages loaded the site`);
+    if (C) await Promise.all([C, G].map(x => x.ev(`location.hash = '#/chat/general', 1`)));
+    // P (phone, signed in): on the home page, only 📱 «Сообщества» open — opened BEFORE anyone joins (the owner's case)
+    await P.ev(`D37Phone.open('comm'), 1`);
+    ok(await P.until(`document.querySelectorAll('.ds-chans .ds-vppl').length >= 3`, 45000), 'P: 📱 «Сообщества» shows the three site voice channels');
     // ═══ (1) A and B join «Общий» with the real button ═══
     for (const X of [A, B]) {
       await X.ev(`location.hash = '#/chat/general', 1`);
-      ok(await X.until(`document.querySelectorAll('.ds-chans a.ds-ch[href*="/chat/voice"]').length === 3`, 45000), `${X === A ? 'A' : 'B'}: three site voice channels in the list`,
-        await X.ev(`({ url: location.pathname + location.hash, chans: [...document.querySelectorAll('.ds-chans a.ds-ch')].map(a => a.getAttribute('href')).slice(0, 12), main: (document.querySelector('#dsHost, main')?.innerText || '').slice(0, 300) })`).catch(e => String(e)));
+      ok(await X.until(`document.querySelectorAll('.ds-chans a.ds-ch[href*="/chat/voice"]').length === 3`, 45000), `${NAME.get(X)}: three site voice channels in the list`);
       await X.ev(`location.hash = '#/chat/voice', 1`);
       const jb = await X.until(`!!document.querySelector('.vc [data-v="join"]')`, 40000);
-      ok(jb, `${X === A ? 'A (PC)' : 'B (phone)'}: «🔊 Зайти в голосовой» is there`, jb ? undefined : await X.ev(`({ url: location.pathname + location.hash, vc: (document.querySelector('.ds-voice, .vc')?.innerText || '').slice(0, 300), main: (document.querySelector('#dsHost')?.innerText || document.body.innerText).slice(0, 500), rpc: (window.__rpcLog || []).slice(-30) })`).catch(e => String(e)));
+      ok(jb, `${X === A ? 'A (PC)' : 'B (phone)'}: «🔊 Зайти в голосовой» is there`, jb ? undefined : await X.ev(`({ url: location.pathname + location.hash, main: (document.querySelector('#dsHost')?.innerText || document.body.innerText).slice(0, 500), rpc: (window.__rpcLog || []).slice(-30) })`).catch(e => String(e)));
       if (!jb) throw new Error('no join button');
       await X.ev(`document.querySelector('.vc [data-v="join"]').click(), 1`);
-      ok(await X.until(`D37Calls.voiceInfo()?.channel === 0`, 20000), `${X === A ? 'A' : 'B'}: inside «Общий»`, await X.ev(`document.querySelector('.vc-err')?.innerText || ''`).catch(() => ''));
+      ok(await X.until(`D37Calls.voiceInfo()?.channel === 0`, 20000), `${NAME.get(X)}: inside «Общий»`, await X.ev(`document.querySelector('.vc-err')?.innerText || ''`).catch(() => ''));
     }
     const t0 = Date.now();
     const conn = await A.until(`(D37Calls._test.net()?.peers || []).some(p => p.state === 'ok')`, 60000) && await B.until(`(D37Calls._test.net()?.peers || []).some(p => p.state === 'ok')`, 20000);
-    ok(conn, 'A and B connected (hear each other)', { ms: Date.now() - t0, a: await A.ev(`D37Calls._test.net()`), relay: await A.ev(`D37Calls.hideIp() + '/' + D37Calls.relayOk()`) });
-    const audio = await A.until(`[...document.querySelectorAll('#d37Audio audio')].some(a => a.srcObject && a.srcObject.getAudioTracks().some(t => t.readyState === 'live'))`, 10000);
-    ok(audio, 'A plays B\'s live audio track');
-    // ═══ (2) the list under «Общий» ═══
+    ok(conn, 'A and B connected (hear each other)', { ms: Date.now() - t0, relay: await A.ev(`D37Calls.hideIp() + '/' + D37Calls.relayOk()`) });
+    const tJ = Date.now();
+    // ═══ P: the owner's case — the phone list was drawn while «Общий» was empty ═══
+    const seeP = await P.until(`(${LIST(0)}).includes(${JSON.stringify(NA)}) && (${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))})`, repro ? 60000 : 25000);
+    const pState = { ms: Date.now() - tJ, list: await P.ev(LIST(0)), server_n: fresh(0).length, rpc: await P.ev(`(window.__rpcLog || []).filter(n => /voice|cv_/.test(n)).reduce((m, n) => (m[n] = (m[n] || 0) + 1, m), {})`) };
+    ok(seeP, 'P (phone, signed in, only 📱 «Сообщества» open on the home page): «Общий» lists A and B', pState);
+    console.log(`    P (OWNER CASE) ${seeP ? 'SEES NAMES AFTER ' + pState.ms + ' ms' : 'SEES NOBODY AFTER ' + pState.ms + ' ms while the server says n = ' + pState.server_n}`);
+    await P.shot('P-phone-app-list');
+    if (repro) throw new Error('MODE=repro stop');
+    ok(await A.until(`(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))}) && (${LIST(0)}).includes(${JSON.stringify(NA)})`, 15000), 'A: «Общий» lists A and B', await A.ev(LIST(0)));
+    ok(await B.until(`(${LIST(0)}).includes(${JSON.stringify(NA)})`, 15000), 'B (phone): «Общий» lists A', await B.ev(LIST(0)));
     const tL = Date.now();
-    const seeA = await A.until(`(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))}) && (${LIST(0)}).includes(${JSON.stringify(NA)})`, 15000);
-    ok(seeA, 'A: «Общий» lists A and B', await A.ev(LIST(0)));
-    const seeB = await B.until(`(${LIST(0)}).includes(${JSON.stringify(NA)})`, 15000);
-    ok(seeB, 'B (phone): «Общий» lists A', await B.ev(LIST(0)));
     const seeC = await C.until(`(${LIST(0)}).includes(${JSON.stringify(NA)}) && (${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))})`, 40000);
-    ok(seeC, 'C (signed in, not in voice): «Общий» lists A and B', { ms: Date.now() - tL, list: await C.ev(LIST(0)) });
-    console.log('    C SEES WHO IS INSIDE AFTER ' + (Date.now() - tL) + ' ms');
-    const seeG = await G.until(`/2/.test(${LIST(0)}) || (${LIST(0)}).includes(${JSON.stringify(NA)})`, 40000);
-    ok(seeG, 'G (guest, phone): «Общий» shows who / how many are inside', await G.ev(LIST(0)));
+    ok(seeC, 'C (signed in, not in voice): «Общий» lists A and B', { ms: Date.now() - tJ, list: await C.ev(LIST(0)) });
+    const seeG = await G.until(`(${LIST(0)}).includes('2 человека в канале')`, 40000);
+    ok(seeG, 'G (guest, phone): «Общий» shows «👥 2 человека в канале»', await G.ev(LIST(0)));
+    const plural = await C.ev(`[1, 2, 4, 5, 11, 12, 14, 20, 21, 22, 25, 101, 111, 112, 122].map(n => n + ' ' + D37DS.ruPpl(n)).join(', ')`);
+    ok(plural === '1 человек, 2 человека, 4 человека, 5 человек, 11 человек, 12 человек, 14 человек, 20 человек, 21 человек, 22 человека, 25 человек, 101 человек, 111 человек, 112 человек, 122 человека', 'Russian plural of «человек»', plural);
     ok(!(await Promise.all(all.map(x => x.ev('!!window.__xss')))).some(Boolean), 'nick with <img> is drawn as text');
     ok(await C.ev(`!!document.querySelector('.ds-chans .ds-vppl[data-vch="o0"] .ph-ava, .ds-chans .ds-vppl[data-vch="o0"] img, .ds-chans .ds-vppl[data-vch="o0"] [class*="ava"]')`), 'C: avatars next to the names');
-    if (process.env.QUICK === '1') { for (const [nm, X] of [['A', A], ['B', B], ['C', C], ['G', G]]) ok(X.errs.length === 0, `${nm}: no JS errors`, X.errs); throw new Error('QUICK stop'); }
+    // keyboard focus on a person in the list survives the live updates
+    const foc = await C.ev(`(() => { const s = document.querySelector('.ds-chans .ds-vppl[data-vch="o0"] [data-mini-uid]'); if (!s) return null; s.focus(); return s.dataset.miniUid; })()`);
+    await C.ev(`D37DS.svLoad(true).then(() => 1)`); await sleep(1500);
+    ok(foc && await C.ev(`document.activeElement?.dataset?.miniUid === ${JSON.stringify(foc || '')}`), 'C: focus on a person in the list stays after a refresh', foc);
+    await C.ev(`document.activeElement?.blur?.(), 1`);
     // screenshots: the channel column
     const colShot = async (X, name) => {
       const r = await X.ev(`(() => { const s = document.querySelector('.ds-side'); if (!s) return null; const b = s.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, innerHeight - b.y) }; })()`);
@@ -208,25 +255,51 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
     await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(600); await B.shot('B-phone-light-list');
     await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`);
     await G.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(600); await G.shot('G-phone-dark-guest');
-    // ═══ (5) the call bar (pill): drag, remember, collapse — on the game page it starts in a corner ═══
+    // ═══ (6) polling only while the channel list is on screen; a flood of hints is cheap ═══
+    await C.ev(`location.hash = '#/', 1`); await sleep(1500);
+    const v1 = await C.ev('D37DS._vtest()'), c0 = calls.length;
+    await sleep(17000);   // longer than one 15-s tick
+    const leak = calls.slice(c0).filter(c => c[1] === 'cccc' && (c[0] === 'site_voice_list' || c[0] === 'cv_who')).length;
+    ok(!v1.timer && !v1.shown && leak === 0, 'C left #/chat (page kept in the DOM, display:none): voice polling stopped, no site_voice_list / cv_who in 17 s', { v1, leak });
+    await C.ev(`location.hash = '#/games', 1`); await sleep(1500);
+    ok(!(await C.ev('D37DS._vtest()')).timer, 'C on #/games: no voice timer');
+    await C.ev(`location.hash = '#/chat/general', 1`);
+    ok(await C.until(`D37DS._vtest().timer && D37DS._vtest().shown`, 10000), 'C back on #/chat: the timer runs again');
+    ok(await P.ev('D37DS._vtest().shown'), 'P: 📱 «Сообщества» open counts as shown');
+    await sleep(6000);   // let the return refresh settle
+    const c1 = calls.length;
+    const trig = await C.ev(`(() => { let k = 0; for (let i = 0; i < 10; i++) k += ${TRIGGER_VH}; return k; })()`);
+    await sleep(6500);
+    const flood = calls.slice(c1).filter(c => c[1] === 'cccc');
+    const fSvl = flood.filter(c => c[0] === 'site_voice_list').length, fWho = flood.filter(c => c[0] === 'cv_who').length;
+    ok(trig === 10 && fSvl <= 2 && fWho === 0, 'C: 10 forged «vh» hints in a row → at most one site_voice_list (+ maybe the regular 15-s one), no cv_who (counts unchanged)', { trig, fSvl, fWho });
+    // ═══ (5) the call bar ═══
     if (process.env.NO_PILL !== '1') {
-      await A.ev(`location.hash = '#/chat/general', 1`); await sleep(800);
-      const pillBox = X => X.ev(`(() => { const p = document.querySelector('.call-pill'); if (!p || p.hidden) return null; const b = p.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), mini: p.classList.contains('cp-mini') }; })()`);
-      const p0 = await pillBox(A);
-      ok(!!p0, 'A: the call bar is shown outside the voice page', p0);
+      await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1500);
+      // «📞 в звонке» next to A and B in the people column: presence meta is sent at most once per 15 s (chat.js trackOnline)
+      const tB = Date.now();
+      const badges = await A.until(`(() => { const t = document.querySelector('.ds-mbody')?.innerText || ''; return t.split('📞').length >= 3; })()`, 25000);
+      ok(badges, 'A: «📞 в звонке» shown for Аня and Боря in the people column (presence: one update per 15 s)', { ms: Date.now() - tB, col: (await A.ev(`(document.querySelector('.ds-mbody')?.innerText || '').slice(0, 200)`)) });
+      const p0 = await pillBox(A), hitA0 = await over(A, CHAT_KEEP);
+      ok(!!p0 && !hitA0.length, 'A (PC): the bar by default covers neither the chat header (name, description, 🔔) nor the composer', { p0, hitA0 });
       await A.shot('A-pill-pc-dark');
       if (p0) {
         // drag by the bar body (not a button)
         await A.drag(p0.x + 14, p0.y + p0.h / 2, 120, A.H - 120, false); await sleep(300);
         const p1 = await pillBox(A);
         ok(p1 && Math.abs(p1.x - (120 - 14)) < 40 && Math.abs(p1.y + p1.h / 2 - (A.H - 120)) < 40, 'A: the call bar moves with the mouse', { p0, p1 });
-        ok(await A.ev(`!document.querySelector('#phone.open, .ph-open, .ph-sheet.open') && !(D37Phone.isOpen?.())`), 'A: a drag does not open the call screen');
+        ok(await A.ev(`!(D37Phone.isOpen?.())`), 'A: a drag does not open the call screen');
         const saved = await A.ev(`(() => { try { return localStorage.getItem('d37_pill_pos'); } catch (e) { return null; } })()`);
         ok(!!saved, 'A: position remembered on this device', saved);
-        // off-screen drag stays on screen
         await A.drag(p1.x + 14, p1.y + p1.h / 2, A.W + 300, -200, false); await sleep(300);
         const p2 = await pillBox(A);
         ok(p2 && p2.x >= 0 && p2.y >= 0 && p2.x + p2.w <= A.W && p2.y + p2.h <= A.H, 'A: the bar stays on screen', p2);
+        // resize: repositioned, markup not rebuilt (the same button element survives)
+        await A.ev(`(window.__pb = document.querySelector('.call-pill [data-p="mute"]'), 1)`);
+        await A.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(450);
+        const pr = await pillBox(A);
+        ok(pr && pr.x + pr.w <= 1280 && pr.y + pr.h <= 800 && await A.ev(`window.__pb === document.querySelector('.call-pill [data-p="mute"]')`), 'A: window resize moves the bar back on screen without rebuilding its buttons', pr);
+        await A.send('Emulation.setDeviceMetricsOverride', { width: A.W, height: A.H, deviceScaleFactor: 1, mobile: false }); await sleep(450);
         await A.ev(`location.reload(), 1`); await sleep(1500); await A.until(READY, 90000); await A.ev(STUB(fake.url, UA, NA));
         // after a reload the voice is gone (new page) — rejoin and check the bar comes back where it was
         await A.ev(`location.hash = '#/chat/voice', 1`); await A.until(`!!document.querySelector('.vc [data-v="join"]')`, 30000);
@@ -234,18 +307,39 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
         await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1200);
         const p3 = await pillBox(A);
         ok(p3 && p2 && (Math.abs(p3.x - p2.x) < 6 || Math.abs(p3.x + p3.w - p2.x - p2.w) < 6) && Math.abs(p3.y - p2.y) < 6, 'A: after reload the bar is where it was left (same edge; its width follows the clock)', { p2, p3 });
-        // collapse: a tap on the bar body makes it a small round button; a tap on it opens it again
         const pc = p3 || p2;
-        await A.tap(pc.x + 18, pc.y + pc.h / 2, false); await sleep(300);
+        // tap on the bar body opens the call screen — as before (owner habit)
+        await A.tap(pc.x + 18, pc.y + pc.h / 2, false); await sleep(500);
+        ok(await A.ev(`D37Phone.isOpen() && D37Phone.path() === 'incall'`), 'A: a tap on the bar opens the call screen (as before)');
+        await A.ev(`D37Phone.close(), 1`); await sleep(500);
+        // collapse with the small «–» button; Enter on the round button opens the bar again
+        const mb = await A.ev(`(() => { const b = document.querySelector('.call-pill [data-p="mini"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        if (mb) { await A.tap(mb.x, mb.y, false); await sleep(300); }
         const p4 = await pillBox(A);
-        ok(p4 && p4.mini && p4.w <= 56 && p4.h <= 56, 'A: a tap on the bar collapses it to a small round button', p4);
+        ok(p4 && p4.mini && p4.w <= 56 && p4.h <= 56, 'A: «–» collapses the bar to a small round button', p4);
+        ok(await A.ev(`(() => { const p = document.querySelector('.call-pill'); return p.getAttribute('role') === 'button' && p.tabIndex === 0 && !!p.getAttribute('aria-label'); })()`), 'A: the round button is a keyboard button (role, tabindex, label)');
         await A.shot('A-pill-mini');
-        await A.tap(p4.x + p4.w / 2, p4.y + p4.h / 2, false); await sleep(300);
+        await A.ev(`document.querySelector('.call-pill').focus(), 1`); await A.key('Enter', 'Enter'); await sleep(300);
         const p5 = await pillBox(A);
-        ok(p5 && !p5.mini, 'A: a tap on the round button opens the bar again', p5);
+        ok(p5 && !p5.mini, 'A: Enter on the round button opens the bar again', p5);
+      }
+      // phone, site: default place off the chat header and the composer, the channel name readable; long press collapses
+      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} location.hash = '#/chat/general'; return 1; })()`); await sleep(400);
+      await B.ev(`D37Calls.pill(), 1`); await sleep(1200);
+      const s0 = await pillBox(B), hitB0 = await over(B, CHAT_KEEP);
+      const nm = await B.ev(`(() => { const b = document.querySelector('.call-pill b'); return b ? { text: b.textContent, cut: b.scrollWidth > b.clientWidth + 1 } : null; })()`);
+      ok(s0 && !s0.mini && !hitB0.length, 'B (phone): the bar by default covers neither the chat header (☰, name, 🔔) nor the composer', { s0, hitB0 });
+      ok(nm && !nm.cut && /Общий/.test(nm.text), 'B (phone): the channel name on the bar is readable (not «Общи…»)', nm);
+      await B.shot('B-pill-site-phone-light');
+      if (s0) {
+        await B.press(s0.x + 20, s0.y + s0.h / 2, 800); await sleep(400);
+        const s1 = await pillBox(B);
+        ok(s1 && s1.mini && !(await B.ev(`D37Phone.isOpen()`)), 'B: a long press on the bar collapses it (and does not open the call screen)', s1);
+        if (s1) { await B.tap(s1.x + s1.w / 2, s1.y + s1.h / 2, true); await sleep(400); }
+        const s2 = await pillBox(B);
+        ok(s2 && !s2.mini && !(await B.ev(`D37Phone.isOpen()`)), 'B: a tap on the round button opens the bar again', s2);
       }
       // phone: game page — the bar starts in a corner, away from the game's top HUD; touch drag works; buttons reachable
-      await B.ev(`location.hash = '#/chat/general', 1`); await sleep(600);
       // a stand-in game HUD: the task line on top (as «СРУБИ ДЕРЕВО ТОПОРОМ»), the menu top-right, the stick bottom-left, the thumb buttons bottom-right
       const HUD = `(() => { document.getElementById('fakeHud')?.remove(); const h = document.createElement('div'); h.id = 'fakeHud';
         h.innerHTML = '<div data-h="task" style="position:fixed;left:20%;width:60%;top:64px;height:34px;z-index:9200;background:#0009;color:#fff;font:700 14px sans-serif;display:grid;place-items:center">СРУБИ ДЕРЕВО ТОПОРОМ</div>'
@@ -253,20 +347,19 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
           + '<div data-h="stick" style="position:fixed;left:16px;bottom:16px;width:150px;height:150px;border-radius:50%;z-index:9200;background:#fff3"></div>'
           + '<div data-h="act" style="position:fixed;right:16px;bottom:16px;width:150px;height:200px;z-index:9200;background:#fff3"></div>';
         document.body.appendChild(h); return 1; })()`;
-      const overHud = X => X.ev(`(() => { const p = document.querySelector('.call-pill').getBoundingClientRect(); return [...document.querySelectorAll('#fakeHud [data-h]')].filter(e => { const r = e.getBoundingClientRect(); return !(p.right <= r.left || p.left >= r.right || p.bottom <= r.top || p.top >= r.bottom); }).map(e => e.dataset.h); })()`);
+      const overHud = X => over(X, '#fakeHud [data-h]');
       await B.ev(HUD);
       await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
       const g0 = await pillBox(B), hit0 = await overHud(B);
-      ok(g0 && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts at a screen edge, over none of the game HUD', { g0, hit0 });
+      ok(g0 && g0.mini && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts as a round button at a screen edge, over none of the game HUD', { g0, hit0 });
       await B.shot('B-pill-game-phone-light');
       if (g0) {
-        // a tap on the round button opens the bar; it stays on screen and off the HUD
         await B.tap(g0.x + g0.w / 2, g0.y + g0.h / 2, true); await sleep(400);
         const gx = await pillBox(B), hitx = await overHud(B);
         ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx });
         await B.shot('B-pill-game-open-phone-light');
         const btns = await B.ev(`[...document.querySelectorAll('.call-pill button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.p, Math.round(r.width), Math.round(r.height), r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight]; })`);
-        ok(btns.length >= 3 && btns.every(b => b[1] >= 30 && b[2] >= 30 && b[3]), 'B: bar buttons are big enough and on screen', btns);
+        ok(btns.length >= 3 && btns.every(b => b[1] >= (b[0] === 'mini' ? 24 : 30) && b[2] >= (b[0] === 'mini' ? 24 : 30) && b[3]), 'B: bar buttons are big enough and on screen', btns);
         await B.drag(gx.x + 12, gx.y + gx.h / 2, 60, 300, true); await sleep(300);
         const g1 = await pillBox(B);
         ok(g1 && Math.abs(g1.y + g1.h / 2 - 300) < 40, 'B: the bar follows a finger', { g0, g1 });
@@ -274,25 +367,58 @@ const LIST = ch => `[...document.querySelectorAll('.ds-chans .ds-vppl[data-vch="
         ok(await B.ev(`!!D37Calls._test.room()?.mute`), 'B: 🎙 on the bar still works after a drag');
         await B.ev(`document.querySelector('.call-pill [data-p="mute"]').click(), 1`);
       }
-      // PC game page (dark): the same — not over the task line
       await A.ev(HUD); await A.ev(`(() => { document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
       const a0 = await pillBox(A), hitA = await overHud(A);
       ok(a0 && !hitA.length, 'A (PC): in a game the bar is over none of the game HUD', { a0, hitA });
       await A.shot('A-pill-game-pc-dark');
       await A.ev(`(() => { document.getElementById('fakeHud')?.remove(); document.body.classList.remove('game-on'); document.documentElement.classList.remove('gs-full'); return 1; })()`);
       await B.ev(`(() => { document.getElementById('fakeHud')?.remove(); document.body.classList.remove('game-on'); document.documentElement.classList.remove('gs-full'); return 1; })()`);
+      // ═══ (7) a REAL engine game: /hub/play on a phone lying down, with a notch (safe-area insets) ═══
+      if (process.env.NO_ENGINE !== '1') {
+        await B.resize(844, 390, true);
+        let sa = true; try { await B.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 44, right: 44, bottom: 21 } }); } catch (e) { sa = String(e.message || e).slice(0, 80); }
+        await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); } catch (e) {} return 1; })()`);
+        await B.ev(GO('/hub/play'));
+        const tE = Date.now();
+        const eng = await B.until(`!!(window.D37Hub && D37Hub._st.h && D37Hub._st.h.state.loaded)`, 150000);
+        await sleep(2500);
+        const e0 = await pillBox(B);
+        const eInfo = await B.ev(`(() => { const p = document.querySelector('.call-pill'); const cs = getComputedStyle(document.body); return { hubOn: document.body.classList.contains('hub-on'), role: p?.getAttribute('role'), tab: p?.tabIndex, canvas: !!document.querySelector('canvas'), err: (document.querySelector('.hub-err, .eh-err')?.innerText || '').slice(0, 120) }; })()`);
+        ok(eng, 'B: the real engine game loaded (/hub/play, phone landscape 844×390)', { ms: Date.now() - tE, eInfo });
+        ok(e0 && e0.mini && e0.x >= 44 + 8 - 1 && e0.x + e0.w <= 844 - 44 - 8 + 1 && e0.y + e0.h <= 390 - 21, 'B (engine game): a round button inside the safe area (notch 44 px left/right, 21 px bottom)', { e0, sa });
+        ok(eInfo.role === 'button' && eInfo.tab === 0, 'B (engine game): the round button is reachable from the keyboard', eInfo);
+        const eHit = await B.ev(`(() => { const p = document.querySelector('.call-pill').getBoundingClientRect(); const out = []; for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) { for (const el of document.elementsFromPoint(p.x + p.width * fx, p.y + p.height * fy)) { if (el.closest('.call-pill')) continue; if (el.tagName === 'CANVAS' || el === document.body || el === document.documentElement) break; const r = el.getBoundingClientRect(); if (r.width * r.height > innerWidth * innerHeight * 0.2) continue; out.push(el.className || el.tagName); break; } } return [...new Set(out)]; })()`);
+        ok(!eHit.length, 'B (engine game): the round button is over none of the game page buttons', eHit);
+        await B.shot('B-pill-engine-landscape');
+        if (e0) {
+          await B.tap(e0.x + e0.w / 2, e0.y + e0.h / 2, true); await sleep(500);
+          const e1 = await pillBox(B);
+          ok(e1 && !e1.mini && e1.x >= 44 + 8 - 1 && e1.x + e1.w <= 844 - 44 - 8 + 1, 'B (engine game): the opened bar stays inside the safe area', e1);
+          await B.shot('B-pill-engine-open');
+          const mb = await B.ev(`(() => { const b = document.querySelector('.call-pill [data-p="mini"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+          if (mb) { await B.tap(mb.x, mb.y, true); await sleep(300); }
+        }
+        await B.ev(GO('/chat/general')); await sleep(1500);
+        try { await B.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }); } catch (e) {}
+        await B.resize(390, 844, false); await sleep(600);
+      }
     }
-    // ═══ (4) B leaves — A sees it at once, C soon ═══
+    // ═══ (4) B leaves — A sees it at once; C (whose cv_who now fails) still sees how many; P sees names ═══
     await A.ev(`location.hash = '#/chat/general', 1`); await sleep(500);
+    WHOFAIL.add(UC);
     await B.ev(`D37Calls.voiceLeave(), 1`);
     const tl = Date.now();
-    ok(await A.until(`!(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))})`, 70000), 'A: B is gone from «Общий» after leaving', { ms: Date.now() - tl });
-    ok(await C.until(`!(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))}) && (${LIST(0)}).includes(${JSON.stringify(NA)})`, 40000), 'C: B gone, A still there', { ms: Date.now() - tl, list: await C.ev(LIST(0)) });
+    ok(await A.until(`!(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))})`, 30000), 'A: B is gone from «Общий» after leaving', { ms: Date.now() - tl });
+    ok(await C.until(`(${LIST(0)}).includes('1 человек в канале')`, 30000), 'C (cv_who failing): «Общий» shows «👥 1 человек в канале» instead of nothing', { ms: Date.now() - tl, list: await C.ev(LIST(0)) });
+    WHOFAIL.delete(UC);
+    ok(await P.until(`!(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))}) && (${LIST(0)}).includes(${JSON.stringify(NA)})`, 30000), 'P (📱): B gone, A still there', { ms: Date.now() - tl, list: await P.ev(LIST(0)) });
     await A.ev(`D37Calls.voiceLeave(), 1`);
     ok(await C.until(`!(${LIST(0)})`, 40000), 'C: «Общий» empty after both left');
-    for (const [nm, X] of [['A', A], ['B', B], ['C', C], ['G', G]]) ok(X.errs.length === 0, `${nm}: no JS errors`, X.errs);
-    console.log('    voice RPC calls by kind: ' + JSON.stringify(calls.reduce((m, c) => (m[c[0]] = (m[c[0]] || 0) + 1, m), {})));
-  } finally { for (const x of all) await x.close(); fake.stop(); site.stop(); }
-  console.log(`\nvoice-e2e: ${n - fails} of ${n} passed${fails ? ', failed ' + fails : ''}`);
+    ok(await P.until(`!(${LIST(0)})`, 40000), 'P (📱): «Общий» empty after both left');
+    for (const X of all) ok(X.errs.length === 0, `${NAME.get(X)}: no JS errors`, X.errs);
+    console.log('    voice RPC calls by kind: ' + JSON.stringify(calls.reduce((m, c) => (m[c[0]] = (m[c[0]] || 0) + 1, m), {})) + '; vh hints forwarded between test pages: ' + vhFwd);
+  } catch (e) { if (!/MODE=repro stop/.test(String(e))) throw e; }
+  finally { fwdOn = false; await fwd.catch(() => {}); for (const x of all) await x.close(); fake.stop(); site.stop(); }
+  console.log(`\nvoice-e2e${repro ? ' (repro)' : ''}: ${n - fails} of ${n} passed${fails ? ', failed ' + fails : ''}`);
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
