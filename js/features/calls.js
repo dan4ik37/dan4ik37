@@ -881,7 +881,7 @@
   // развернуть. Без своего места: на сайте — снизу справа, над полем ввода (не на шапке чата, не на 🔔 и не на описании канала); в игре —
   // круглая кнопка у края, где нет кнопок игры. Откат — VOICE_PILL_DRAG = false.
   const PILL_DRAG = typeof VOICE_PILL_DRAG === 'undefined' ? true : !!VOICE_PILL_DRAG, PILL_KEY = 'd37_pill_pos';
-  const PD = { ctx: '', drag: null, eat: 0, mo: null, rzT: 0, homeT: 0, wide: null, lp: 0, pos: (() => { try { const j = JSON.parse(localStorage.getItem(PILL_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch (er) { return {}; } })() };
+  const PD = { log: [], ctx: '', drag: null, eat: 0, mo: null, rzT: 0, homeT: 0, wide: null, lp: 0, pos: (() => { try { const j = JSON.parse(localStorage.getItem(PILL_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch (er) { return {}; } })() };
   const pillSave = () => { try { localStorage.setItem(PILL_KEY, JSON.stringify(PD.pos)); } catch (er) {} };
   // в игре: игры сайта (gs-full / game-on), «Студия 3D», игра движка поверх сайта (/hub/play — body.hub-on), весь экран
   const inGame = () => { const h = document.documentElement.classList, b = document.body?.classList; return !!(h.contains('gs-full') || h.contains('s3-open') || b?.contains('game-on') || b?.contains('hub-on') || document.fullscreenElement); };
@@ -910,6 +910,8 @@
   }
   function pillAt(x, y){
     const [cx, cy] = pillClamp(x, y);
+    // последние перестановки (кто двигал) — для voice-e2e и разбора жалоб: D37Calls._pillDbg()
+    try { PD.log.push([Date.now() % 1e6, cx, cy, pillEl.offsetWidth, pillEl.classList.contains('cp-mini') ? 1 : 0, String(new Error().stack || '').split('\n').slice(2, 5).map(l => (l.match(/at (\S+)/) || [])[1] || '?').join('<')]); if (PD.log.length > 16) PD.log.shift(); } catch (er) {}
     pillEl.classList.toggle('cp-free', true);
     pillEl.style.left = cx + 'px'; pillEl.style.top = cy + 'px';
     return [cx, cy];
@@ -1082,6 +1084,7 @@
     }
   }
   // забыть свои места плашки на этом устройстве (сайт и игра) — снова места по умолчанию
+  C._pillDbg = () => ({ ctx: PD.ctx, pos: PD.pos, log: PD.log.slice() });
   C.pillForget = () => { PD.pos = {}; pillSave(); if (pillEl && !pillEl.hidden) pillPlace(); };
   function pill(){
     const show = S && ['out', 'joining', 'live'].includes(S.state) && !(P.isOpen() && P.path() === 'incall');

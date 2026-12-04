@@ -232,6 +232,7 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
     // what is painted where the phone list is (the first P shots came out as an empty phone body)
     const pDiag = await P.ev(`(() => { const c = document.querySelector('.ds-chans'); if (!c) return null; const r = c.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + 20); const cs = getComputedStyle(c); const anc = []; for (let e = c; e && e !== document.body; e = e.parentElement) { const s = getComputedStyle(e); if (s.opacity !== '1' || s.visibility !== 'visible' || s.transform !== 'none' || s.contentVisibility === 'hidden') anc.push((e.className || e.tagName).toString().slice(0, 30) + ' o=' + s.opacity + ' v=' + s.visibility + ' t=' + s.transform.slice(0, 30)); } return { r: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], top: top ? (top.className || top.tagName).toString().slice(0, 40) : null, inside: !!(top && c.contains(top)), color: cs.color, anc }; })()`);
     console.log('    P phone list paint: ' + JSON.stringify(pDiag));
+    ok(pDiag && pDiag.inside && pDiag.r[0] >= 0, 'P: the 📱 «Сообщества» channel list is really on screen (not slid away by the #/chat drawer rules)', pDiag);
     await sleep(800);
     await P.shot('P-phone-app-list');
     if (repro) throw new Error('MODE=repro stop');
@@ -361,7 +362,8 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
       if (g0) {
         await B.tap(g0.x + g0.w / 2, g0.y + g0.h / 2, true); await sleep(400);
         const gx = await pillBox(B), hitx = await overHud(B);
-        ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx });
+        const gxOk = ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx });
+        if (!gxOk) console.log('    bar moves: ' + JSON.stringify(await B.ev('D37Calls._pillDbg()')));
         await B.shot('B-pill-game-open-phone-light');
         const btns = await B.ev(`[...document.querySelectorAll('.call-pill button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.p, Math.round(r.width), Math.round(r.height), r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight]; })`);
         ok(btns.length >= 3 && btns.every(b => b[1] >= (b[0] === 'mini' ? 24 : 30) && b[2] >= (b[0] === 'mini' ? 24 : 30) && b[3]), 'B: bar buttons are big enough and on screen', btns);
