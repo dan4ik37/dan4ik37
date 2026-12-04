@@ -593,7 +593,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .md-srv .jn-list{min-height:0}
 .md-wcode{user-select:all}
 /* настройки мира — плотно: строка сохранения и кнопки в одну линию, ниже — место появления и путь */
-.md-opts{gap:8px;padding:12px}
+.md-opts{gap:8px;padding:10px}
 .md-opts-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 .md-opts .md-util{padding:8px 11px;font-size:12.5px}
 .md-opts .hub-path{padding:8px}
