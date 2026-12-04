@@ -567,12 +567,14 @@
     applyMic(R);
     return { R };
   }
-  // site-voice (VOICE_LIVE_LIST): «кто-то вошёл / вышел» — у всех, у кого открыт список каналов, «кто внутри» спрашивается заново сразу
-  // (community.js). Сигнал без имён и id (только номер канала) — свой через событие, чужим — broadcast 'vh' в канале online-users (chat.js).
-  function voiceHint(ch){
+  // site-voice (VOICE_LIVE_LIST): «кто-то вошёл / вышел» — у всех, у кого открыт список каналов, «кто внутри» спрашивается заново
+  // (community.js: через случайные 0,3–3 с, не чаще раза в 5 с). Свой — событием; чужим — broadcast 'vh' в канале online-users (chat.js),
+  // и только для голосовых сайта: номер канала сообщества (закрытого тоже) гостям не рассылаем. В сигнале нет ни имён, ни id.
+  function voiceHint(ch, kind){
     if (typeof VOICE_LIVE_LIST !== 'undefined' && !VOICE_LIVE_LIST) return;
     try { window.dispatchEvent(new CustomEvent('d37:vhint', { detail: { c: Number(ch) || 0 } })); } catch (er) {}
-    try { const oc = typeof onlineChannel !== 'undefined' ? onlineChannel : null; if (oc && oc.state === 'joined') oc.send({ type: 'broadcast', event: 'vh', payload: { c: Number(ch) || 0 } })?.catch?.(() => {}); } catch (er) {}
+    if (kind !== 'official') return;
+    try { const oc = typeof onlineChannel !== 'undefined' ? onlineChannel : null; if (oc && oc.state === 'joined') oc.send({ type: 'broadcast', event: 'vh', payload: {} })?.catch?.(() => {}); } catch (er) {}
   }
   function finish(){
     const s = S; if (!s) return;
@@ -580,7 +582,7 @@
     clearTimeout(s.timer); clearInterval(s.tick);
     if (s.room) { closeRoom(s.room, true); s.room = null; }
     clearInterval(s.pingT);
-    if (VLIMIT && s.kind === 'voice' && s.spec && s.passOk) { const ch = s.spec.channel; P.rpc('cv_leave', { p_channel: ch }).then(() => voiceHint(ch), () => voiceHint(ch)); }
+    if (VLIMIT && s.kind === 'voice' && s.spec && s.passOk) { const ch = s.spec.channel, kd = s.spec.kind; P.rpc('cv_leave', { p_channel: ch }).then(() => voiceHint(ch, kd), () => voiceHint(ch, kd)); }
     if (s.watch) { closeRoom(s.watch, false); s.watch = null; }
     if (s.t0) logCall({ dir: s.dir, uid: s.peer?.uid, nick: s.peer?.nick || s.title, kind: s.kind, at: s.at, dur: Math.round((Date.now() - s.t0) / 1000) });
     P.sfx('hang');
@@ -798,7 +800,7 @@
     setState('join');
     const ch = spec.channel;
     S.passOk = true;
-    voiceHint(ch);   // site-voice: у остальных «кто внутри» обновится сразу
+    voiceHint(ch, spec.kind);   // site-voice: у остальных «кто внутри» обновится через несколько секунд
     const r = await startRoom({ topic: pr.data.topic, max: pr.data.max || MAX, pass: pr.data.pass, cam: CAM_ON && pr.data.cam === true,
       verify: async m => { if (typeof m.pass !== 'string') return null; const { data } = await P.rpc('cv_check', { p_channel: ch, p_pass: m.pass, p_pub: m.pub }); return data && data.uid === m.uid ? { uid: data.uid, nick: data.nick } : null; },
       onKk: () => { if (S?.kind === 'voice' && S.ping18) { clearTimeout(S.kkT); S.kkT = setTimeout(() => S?.ping18?.(), 400); } },
