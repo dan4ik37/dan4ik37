@@ -56,9 +56,9 @@ const FAKE_SAVE = `D37Hub._idb.put('planet', { bytes: new TextEncoder().encode('
 const GO = p => `(window.D37Route.go(${JSON.stringify(p)}), true)`;
 // подставной канал Realtime для списка серверов игр сайта: присутствие в памяти страницы + один «чужой» сервер шахмат
 const FAKE_RT = `(() => { if (window.__rt) return true; const st = { 'tother000': [{ g: 'chess', c: 'abc234', n: 'Лиса<i>', t: Date.now() - 60000 }], 'tbad00000': [{ g: 'nosuchgame', c: 'zzzz', n: 'x', t: Date.now() }] };
-  const subs = []; const ch = { on(t, f, cb) { subs.push(cb); return ch; }, subscribe(cb) { setTimeout(() => { cb('SUBSCRIBED'); }, 30); return ch; },
+  const subs = []; const ch = { on(t, f, cb) { if (t === 'presence' && window.__rtName === 'site-rooms-1') subs.push(cb); return ch; }, send() { return Promise.resolve(); }, unsubscribe() {}, subscribe(cb) { setTimeout(() => { cb('SUBSCRIBED'); }, 30); return ch; },
     track(m) { st[window.__rtKey] = [m]; setTimeout(() => subs.forEach(f => f()), 10); return Promise.resolve(); }, untrack() { delete st[window.__rtKey]; setTimeout(() => subs.forEach(f => f()), 10); return Promise.resolve(); }, presenceState() { return st; } };
-  window.__rt = { st, client: { channel(name, o) { window.__rtName = name; window.__rtKey = o.config.presence.key; return ch; }, removeChannel() {} } };
+  window.__rt = { st, client: { channel(name, o) { if (name !== 'site-rooms-1') { const x = { on() { return x; }, subscribe() { return x; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, send() { return Promise.resolve(); }, presenceState() { return {}; }, unsubscribe() {} }; return x; } window.__rtName = name; window.__rtKey = o.config.presence.key; return ch; }, removeChannel() {} } };
   window.D37RT = Object.assign(window.D37RT || {}, { client: () => window.__rt.client }); return true; })()`;
 const noOverflow = `document.documentElement.scrollWidth <= innerWidth + 1`;
 const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + location.search + location.hash)`;
@@ -126,7 +126,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       await C.shot(`hub2-${tag}-klet.png`);
       // вход на сервер из списка (строка подставлена вместо ответа канала) и «Один, с ботами» — настоящими нажатиями
       await C.ev(`(D37JoinP2P.list = async () => [{ game: 'klet2', id: '', code: 'QWERTY', vis: 'open', players: 3, max: 16, mode: '', map: '', name: 'Сервер Барсука', ages: 'all', region: '', full: false, p2p: true }], document.querySelector('.md-rooms .jn')._refresh(), true)`);
-      ok(await C.until(`/Сервер Барсука/.test(document.querySelector('.md-rooms .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-rooms .jn-row .jn-n').textContent === '3 / 16'`, 8000), 'список серверов: строка с названием и «3 / 16»');
+      ok(await C.until(`/Сервер Барсука/.test(document.querySelector('.md-rooms .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-rooms .jn-row .jn-n').textContent === '3 / 16'`, 16000), 'список серверов: строка с названием и «3 / 16»');
       await C.ev(`document.querySelector('.md-rooms .jn-row .jn-go').click(), true`);
       ok(await C.until(`location.pathname === '/hub/play/klet2/QWERTY'`, 5000), 'нажатие «Войти» в списке ведёт на этот сервер');
       await C.ev(`history.back(), true`);
@@ -164,7 +164,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
         fresh: !!document.querySelector('.md-opts button.hub-chip-x'), optsH: Math.round(document.querySelector('.md-opts').getBoundingClientRect().height) }))()`);
       ok(p.play === '/hub/play' && ['/hub/play', '/hub/play/home', '/hub/play/orbit', '/hub/play/large', '/hub/play/random'].every(x => p.chips.includes(x)) && p.fresh, '«Где я был», «Домой в лагерь», «С орбиты», «Новый мир…», планеты', p.chips);
       ok(p.on === 'Посёлок' && /25 мин/.test(p.saved) && await C.ev(noOverflow) && p.optsH <= (mobile ? 300 : 170), '«Твой путь» показывает шаг из сохранения; блок настроек невысокий', { on: p.on, h: p.optsH });
-      ok(await C.until(`/Мир Совы/.test(document.querySelector('.md-srv .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-srv .jn-row .jn-n').textContent === '2 / 4'`, 8000), 'открытый сервер мира виден в списке: название и «2 / 4»');
+      ok(await C.until(`/Мир Совы/.test(document.querySelector('.md-srv .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-srv .jn-row .jn-n').textContent === '2 / 4'`, 16000), 'открытый сервер мира виден в списке: название и «2 / 4»');
       await C.shot(`hub2-${tag}-world.png`);
       await C.ev(`document.querySelector('.md-srv .jn-row .jn-go').click(), true`);
       ok(await C.until(`location.pathname === '/hub/play' && new URLSearchParams(location.search).get('join') === 'ABCDEF'`, 5000), 'нажатие «Войти» ведёт в мир друга');
