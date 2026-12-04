@@ -3,7 +3,7 @@
 // mouse / touch, the build Workers (they get the compiled module: one download, one compile), the wardrobe panel, and
 // the transport of bridge v1 (crates/d37-web/src/bridge.rs):
 //   page -> engine: send({t:'session', uid, nick, realm, band, staff}) · send({t:'look', body, text}) · send({t:'wardrobe', on})
-//   engine -> page: onMessage({t:'ready'|'loaded'|'look_changed'|'wardrobe'|'save_ready'|'event'|'error'|'progress', ...})
+//   engine -> page: onMessage({t:'ready'|'loaded'|'look_changed'|'wardrobe'|'save_ready'|'event'|'travel' (cellexit: {to: 'planet|…'} the cell exit's next planet)|'error'|'progress', ...})
 //   W9 keys: onMessage({t:'exit'}) = the pause menu's «НА САЙТ»; onMessage({t:'shot', blob, w, h}) = F2 (a PNG of the
 //   game; the page puts it into its gallery, the host never downloads); o.fullscreenEl = the element F11 makes fullscreen
 //   (default: the root). Esc / F1–F11 are the game's while it is live (F12 stays the browser's); in fullscreen the
@@ -84,7 +84,7 @@ function collectDevices(list) {
 }
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = '703556b423';
+export const PAGE_BUILD = 'ffb83447d7';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -233,6 +233,19 @@ function style() {
   document.head.appendChild(s);
 }
 
+// cellexit (critic 04.12: the trip to the next planet waited 15–17 s): the compiled module is kept for the page's life.
+// The glue keeps its one instance anyway (`init` returns the instance it already has), but every start downloaded and
+// compiled the whole wasm again only to hand it to the Workers; a second start (the cell exit's new planet, «Новый
+// мир» after a game) now hands them the same module. A failed compile is not kept.
+let wasmCompiled = null;
+function compiledWasm(url, rawSize, onBytes) {
+  if (wasmCompiled && wasmCompiled.url === url) { onBytes(1, 1); return wasmCompiled.p; }
+  const p = compileWasm(url, rawSize, onBytes);
+  wasmCompiled = { url, p };
+  p.catch(() => { if (wasmCompiled && wasmCompiled.p === p) wasmCompiled = null; });
+  return p;
+}
+
 // the wasm with a byte counter: streaming compile stays on (the Response carries the wasm type), the bar moves
 async function compileWasm(url, rawSize, onBytes) {
   const res = await fetch(url);
@@ -269,6 +282,7 @@ async function compileWasm(url, rawSize, onBytes) {
 //      wardrobe: bool, workers: number, onMessage(msg), onProgress({phase, done, total}),
 //      w11 kit-port: arena: 'klet' (`game klet play`: «Клеточки» as an engine mode in the player's world).
 //      W8 hub: newWorld: bool (`game progress new`: a cell at the tide pool), skipTribe: bool (`game progress skip tribe`),
+//      cellexit: trip: 'planet|…' (the cell exit's next planet, from the engine's `travel` {to} message: a new world),
 //      spawn: 'last' | 'home' | 'orbit' (where a saved world starts: as saved / `game place goto home_valley` / `travel orbit`),
 //      W11 net-shards: join: {url, code} («Играть вместе»: the shared world with that join code on our d37-server),
 //      NET_JOIN: arena: 'klet2' (the engine's «Клеточки»), joinSession: {url, game, id} (straight into a game session;
@@ -297,7 +311,7 @@ export async function start(o) {
   canvas.setAttribute('tabindex', '0');
   canvas.setAttribute('aria-label', 'Игра D37');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none';
-  const st = { app: null, pool: [], raf: 0, paused: false, dead: false, loaded: false, error: null, frames: 0, fps: 0, backend: '', listeners: [], keys: new Set(), inputOn: true, config: null, crash: null, log: [], timers: [] };
+  const st = { t0: performance.now(), app: null, pool: [], raf: 0, paused: false, dead: false, loaded: false, error: null, frames: 0, fps: 0, backend: '', listeners: [], keys: new Set(), inputOn: true, config: null, crash: null, log: [], timers: [] };
   // the last 20 lines of what happened (a crash report carries them)
   const log = (line) => { st.log.push(new Date().toISOString().slice(11, 23) + ' ' + String(line).slice(0, 200)); if (st.log.length > 20) st.log.shift(); };
   const on = (t, ev, f, opt) => { t.addEventListener(ev, f, opt); st.listeners.push([t, ev, f, opt]); };
@@ -314,7 +328,7 @@ export async function start(o) {
   // EP14-config: the settings files come in parallel with the wasm (they never wait for it, it never waits for them)
   const tCfg = performance.now();
   const [module, sceneTemplate, layers] = await Promise.all([
-    compileWasm(HERE('d37_web_bg.wasm'), o.rawSize || 0, (d, t) => progress('wasm', d, t)),
+    compiledWasm(HERE('d37_web_bg.wasm'), o.rawSize || 0, (d, t) => progress('wasm', d, t)),
     fetch(HERE('scenes/' + sceneName + '.ron')).then(res => {
       if (!res.ok) throw new Error('scene: HTTP ' + res.status);
       return res.text();
@@ -328,8 +342,15 @@ export async function start(o) {
     try { sessionStorage.removeItem('d37.buildreload.' + PAGE_BUILD); } catch (e) { /* storage off */ }
   }
   await init({ module_or_path: module });
+  // lane M 04.12 (owner: «чтобы не создавалось через племя»): a bare mode (the engine's game/scene/bare.rs — klet2, hole2,
+  // a player's arena) has no world under it: no world Worker, no terrain Workers, no character bake, no object images,
+  // nothing of the planet is fetched, built or drawn. An older engine without the check boots as before.
+  let bareMode = false;
+  try { bareMode = typeof wasmApi.scene_is_bare === 'function' && !!wasmApi.scene_is_bare(sceneTemplate); } catch (e) { bareMode = false; }
+  st.bare = bareMode;
+  if (bareMode) log('bare mode: no planet, no person, no world Worker');
   // freeze-fix: the characters' heavy half starts now, beside the graphics setup below (see bakeCharacters)
-  const charsBaked = CHARS_IN_WORKER && typeof wasmApi.set_baked_characters === 'function' && typeof Worker !== 'undefined' ? bakeIn(module, 'bake-chars') : null;
+  const charsBaked = !bareMode && CHARS_IN_WORKER && typeof wasmApi.set_baked_characters === 'function' && typeof Worker !== 'undefined' ? bakeIn(module, 'bake-chars') : null;
   const iconsBaked = ICONS_IN_WORKER && typeof wasmApi.set_baked_icons === 'function' && typeof Worker !== 'undefined' ? bakeIn(module, 'bake-icons') : null;
   const takeChars = async () => {
     const t = performance.now();
@@ -346,10 +367,24 @@ export async function start(o) {
     if (!ic || st.dead) { log('icons: made on the page (no Worker result)'); return; }
     try { st.iconsBaked = !!wasmApi.set_baked_icons(ic.bytes); st.iconsBakeMs = Math.round(ic.ms || 0); } catch (e) { log('icons: ' + String(e).slice(0, 120)); }
   };
-  const sceneText = sceneName === 'world_random'
+  // cellexit (owner 03.12: «старая планета вечно после эволюции из клетки»): the WORLD OF A CELL RUN. o.trip =
+  // the cell exit's planet request (`travel` {to: "planet|<profile>|<run>|<universe>|<cell_done>"}, the page opens
+  // it as a new world); a save made in such a world (`run_<k>`) opens that planet again whatever scene the page asked
+  // for («Продолжить»). Both are made from the generated-world template; any other save opens as before.
+  const trip = typeof o.trip === 'string' && /^planet\|/.test(o.trip) && o.trip.length < 4096 && typeof wasmApi.run_planet_scene === 'function' ? o.trip : '';
+  let runSave = '';
+  if (!trip && o.save && o.save.length && typeof wasmApi.saved_run_planet === 'function') { try { runSave = wasmApi.saved_run_planet(o.save); } catch (e) { runSave = ''; } }
+  const runTemplate = trip || runSave ? await fetch(HERE('scenes/world_random.ron')).then(res => { if (!res.ok) throw new Error('scene: HTTP ' + res.status); return res.text(); }) : '';
+  st.runWorld = trip ? { kind: 'trip', planet: trip.split('|')[1] || '', run: +(trip.split('|')[2] || 0) } : runSave ? { kind: 'run', planet: runSave } : { kind: 'scene', planet: '' };
+  const tScene = performance.now();
+  const sceneText = trip ? wasmApi.run_planet_scene(runTemplate, trip)
+    : runSave ? wasmApi.run_planet_resume_scene(runTemplate, o.save)
+    : sceneName === 'world_random'
     ? wasmApi.generated_planet_scene(sceneTemplate, o.save || new Uint8Array(0),
         crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff)
     : sceneTemplate;
+  // cellexit: the trip's timing (the page's loading screen while the new planet is made): start -> scene -> loaded
+  if (trip || runSave) { st.tripT = { start: st.t0 || tScene, scene: Math.round(performance.now() - tScene) }; log('run world: ' + st.runWorld.kind + ' ' + st.runWorld.planet + ' (scene ' + st.tripT.scene + ' ms)'); }
   try { st.panic0 = last_panic(); } catch (e) { st.panic0 = ''; }
   if (bridge_version() !== BRIDGE) throw new Error('bridge version ' + bridge_version() + ', the page speaks ' + BRIDGE);
   // apply the layers before anything starts (an older engine without the key table: the built-in numbers)
@@ -376,7 +411,7 @@ export async function start(o) {
   }
   // Prepare the initial keyframe while the renderer compiles its pipelines.
   let worldStart = null;
-  if (worldWanted(o, studio) && typeof Worker !== 'undefined' && typeof D37Web.prototype.load_scene_remote === 'function') {
+  if (!bareMode && worldWanted(o, studio) && typeof Worker !== 'undefined' && typeof D37Web.prototype.load_scene_remote === 'function') {
     let worker = null;
     try {
       worker = new Worker(HERE('d37-world-worker.js'), { type: 'module' });
@@ -422,7 +457,7 @@ export async function start(o) {
     dispatchPlanetJobs ??= planetJobs(st.app, st.pool);
     dispatchPlanetJobs(st.pool.filter(s => s.initialized && !s.busy && !s.dead), false);
   };
-  const nW = terrainWorkerCount(navigator.hardwareConcurrency || 2, touch, !!worldStart, o.workers ?? 4);
+  const nW = bareMode ? 0 : terrainWorkerCount(navigator.hardwareConcurrency || 2, touch, !!worldStart, o.workers ?? 4);
   for (let i = 0; i < nW && typeof Worker !== 'undefined'; i++) {
     try {
       const w = new Worker(HERE('d37-terrain-worker.js'), { type: 'module' });
@@ -563,7 +598,7 @@ export async function start(o) {
   // ep38 A2 (R-LATE-1122-05, the site's game drew leaf cards and tufts as flat pale squares): the things' CC0 material
   // images, as the standalone page loads them — this page never did, so every card kept the 1 x 1 stand-in (no
   // cut-out). Rollback: OBJ_TEXTURES = false.
-  if (OBJ_TEXTURES && typeof app.object_texture_classes === 'function') {
+  if (OBJ_TEXTURES && !bareMode && typeof app.object_texture_classes === 'function') {
     st.objTex = { want: 0, got: 0, failed: [] };
     app.object_texture_classes().forEach((c, i) => ['albedo', 'surface'].forEach((k, kind) => {
       st.objTex.want++;
@@ -1106,7 +1141,7 @@ export async function start(o) {
         for (const m of JSON.parse(out)) {
           // NET_JOIN §6 P2P: the engine's room frames for the page's data channels, its events (never logged per frame)
           if (m.t === 'mode' && m.data && m.data.kind === 'p2p') { p2pLine(m.data); continue; }
-          if (m.t === 'loaded') { st.loaded = true; try { const p = JSON.parse(a.planet_stats()); if (planet && p.alt < 100) levelLook(-12); } catch (e) { /* numbers only */ } spawnOnce(); }
+          if (m.t === 'loaded') { st.loaded = true; if (st.tripT) { st.tripT.loaded = Math.round(performance.now() - st.tripT.start); log('run world loaded in ' + st.tripT.loaded + ' ms'); } try { const p = JSON.parse(a.planet_stats()); if (planet && p.alt < 100) levelLook(-12); } catch (e) { /* numbers only */ } spawnOnce(); }
           if (m.t === 'event' && m.code === 'landed') levelLook(-12);
           if (m.t === 'wardrobe') syncPanel(m.on);
           if (m.t !== 'look_changed') log('engine: ' + m.t + (m.code ? ' ' + m.code : '') + (m.why ? ' ' + m.why : ''));
@@ -1150,8 +1185,13 @@ export async function start(o) {
     if (spawned || !game) return;
     spawned = true;
     // EP8 fix (play check): «Играть» with no world yet starts the path from the cell, like «Новый мир»
+    // cellexit: a run world (the exit's new planet, or its save) is never «fresh»: its own scene starts the creature era
+    if (st.runWorld && st.runWorld.kind !== 'scene') return;
     const fresh = o.scene === 'valley' && !(o.save && o.save.length) && !o.skipTribe && o.spawn !== 'orbit' && !o.arena;
     const cmds = o.newWorld || fresh ? ['game progress new'] : o.skipTribe ? ['game progress skip tribe'] : o.spawn === 'orbit' ? ['travel orbit'] : o.spawn === 'home' ? ['game place goto home_valley'] : [];
+    // cellexit: every new world is its own lineage UNIVERSE (the seed chain's root): two fresh runs never share their
+    // exit planets (the root was the home world's seed before: every «Новый мир» exited onto the same first planet)
+    if (o.newWorld || fresh) { const r = crypto.getRandomValues(new Uint32Array(2)); cmds.push('game cell run 0 ' + ((BigInt(r[0]) << 20n | BigInt(r[1] & 0xfffff)) | 1n).toString()); }
     // w11 kit-port: an old site game as an engine mode, started in the player's world (only known modes; the realm
     // comes from the bridge session: an adult arena only for a verified adult)
     if (o.arena === 'klet2') cmds.push('game klet2 play');
@@ -1335,6 +1375,11 @@ export async function start(o) {
       },
       stop() { return st.app && !st.dead ? run('game studio stop') : 'отказ: нет движка'; },
       cmd(list) { if (!st.app || st.dead || !list || !list.length) return; for (let i = 0; i < list.length; i += 4000) run('game studio cmd ' + B64(JSON.stringify(list.slice(i, i + 4000)))); },
+      // lane S: the page's host side (the mode rules: spawn, freeze, hurt, take, add, destroy, deadfor, setspawn, npcpush —
+      // game/sys/studio apply_host), [E] on the part in reach (a held prompt done, the page's button) and a click along the look
+      host(list) { if (!st.app || st.dead || !list || !list.length) return; for (let i = 0; i < list.length; i += 256) run('game studio host ' + B64(JSON.stringify(list.slice(i, i + 256)))); },
+      use() { if (st.app && !st.dead) run('game studio use'); },
+      click() { if (st.app && !st.dead) run('game studio click'); },
       quit() { if (st.app && !st.dead) run('game studio quit'); },
       hud(on) { try { st.app && !st.dead && st.app.set_game_hud(!!on); } catch (e) { /* older build */ } },
     },

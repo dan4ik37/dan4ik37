@@ -982,6 +982,83 @@
       "type": "num"
     },
     {
+      "default": 0.4,
+      "group": "Эффекты",
+      "key": "sharpen",
+      "kind": "LOOK",
+      "label": "Резкость картинки (адаптивная, без ореолов; 0 — выкл.)",
+      "max": 1.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 0.7,
+      "group": "Эффекты",
+      "key": "contact_shadow",
+      "kind": "LOOK",
+      "label": "Контактные тени мелочей у земли (0 — выкл.; «макс» и «средне»)",
+      "max": 1.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 1.0,
+      "group": "Эффекты",
+      "key": "fx_fire",
+      "kind": "LOOK",
+      "label": "Огонь частицами: языки пламени и искры (0 — старые конусы)",
+      "max": 1.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 1.0,
+      "group": "Эффекты",
+      "key": "fx_smoke",
+      "kind": "LOOK",
+      "label": "Дым от огня: густота (0 — нет)",
+      "max": 2.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 1.0,
+      "group": "Эффекты",
+      "key": "fx_glow",
+      "kind": "LOOK",
+      "label": "Свечение воздуха вокруг огня ночью (0 — нет)",
+      "max": 3.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 0.5,
+      "group": "Эффекты",
+      "key": "night_grade",
+      "kind": "LOOK",
+      "label": "Ночное зрение: тёмное теряет цвет и синеет (0 — выкл.)",
+      "max": 1.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
+      "default": 1.0,
+      "group": "Эффекты",
+      "key": "dither",
+      "kind": "LOOK",
+      "label": "Шум против полос на небе и в тумане (0 — выкл.)",
+      "max": 2.0,
+      "min": 0.0,
+      "top": false,
+      "type": "num"
+    },
+    {
       "default": 2.0,
       "group": "Выживание",
       "key": "hunger_days",

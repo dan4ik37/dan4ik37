@@ -22,6 +22,9 @@
         time_scale: 0.0,
         views: {},
     ),
-    game: (spawn: Home, hints: false, radius: 72, forest: 0.0, creative: true),
+    game: (spawn: Home, hints: false, radius: 72, forest: 0.0),
     start: [],
+    // lane S 04.12: this scene IS the mode scene assets/modes/studio.scene.json — only its region, the person and the
+    // studio world's own systems (before: the whole planet game — tribe, evolution, the creative palette, an evolved body)
+    mode: Some("studio"),
 )

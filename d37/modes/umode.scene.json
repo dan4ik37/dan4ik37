@@ -3,10 +3,9 @@
   "kind": "scene",
   "id": "umode",
   "title": "Арена игрока",
-  "note": "lane C 03.12: a 2D arena mode — its own small region under the arena, only its systems, keys and HUD; no planet game first.",
+  "note": "lane C 03.12: a 2D arena mode — lane M 04.12: no world under it at all (scene/bare.rs: no planet, no region, no person, no world Worker), only its systems, keys and HUD.",
   "world": {
-    "src": "region",
-    "radius_m": 64
+    "src": "none"
   },
   "systems": [
     "progress",
