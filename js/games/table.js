@@ -70,6 +70,8 @@
       }).sort((a, b) => a.t - b.t);
       const idx = list.findIndex(s => s.id === myId);
       if (idx === -1) return;
+      // сколько человек за столом — списку серверов (js/features/hub-rooms.js)
+      try { window.dispatchEvent(new CustomEvent('d37:room', { detail: { game, code, n: Math.min(list.length, room.max), max: room.max } })); } catch (e) {}
       if (idx >= room.max) { room.leave(); h.onFull?.(); return; }
       const seats = list.slice(0, room.max).map(s => ({ ...s, me: s.id === myId }));
       const added = seats.some(s => !room.seats.some(o => o.id === s.id));
@@ -105,6 +107,7 @@
     room.leave = () => {
       if (room.closed) return;
       room.closed = true;
+      try { window.dispatchEvent(new CustomEvent('d37:room', { detail: { game, code, closed: true } })); } catch (e) {}
       clearTimeout(room.seatT);
       window.removeEventListener('pagehide', room.leave);
       ch.close();

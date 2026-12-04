@@ -53,7 +53,7 @@ async function chrome({ w = 1440, h = 900, phone = false, theme = 'dark' } = {})
   await send('Page.setDownloadBehavior', { behavior: 'deny' });
   const size = async (w2, h2, ph) => { await send('Emulation.setDeviceMetricsOverride', { width: w2, height: h2, deviceScaleFactor: ph ? 2 : 1, mobile: !!ph }); await send('Emulation.setTouchEmulationEnabled', { enabled: !!ph, maxTouchPoints: 5 }); };
   await size(w, h, phone);
-  const L = { d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y: new Date().getFullYear() - 30, s: 'g', fa: Date.now() - 40 * 864e5 }) };
+  const L = { d37_hub_v2: '0', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y: new Date().getFullYear() - 30, s: 'g', fa: Date.now() - 40 * 864e5 }) };
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{if(!sessionStorage.getItem('p18t')){sessionStorage.setItem('p18t','1');${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}}catch(e){}` });
   const until = async (expr, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(expr)) return true; } catch (e) {} await sleep(150); } return false; };
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 55 }); fs.writeFileSync(path.join(SHOTS, name + '.jpg'), Buffer.from(r.data, 'base64')); };

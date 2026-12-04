@@ -119,7 +119,7 @@ async function chrome({ phone, theme, adult, uid, inject = true, block = true })
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   } else await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const y = new Date().getFullYear() - (adult ? 30 : 15);
-  const L = { d37_join_on: '1', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y, s: 'g', fa: Date.now() - 40 * 864e5 }), d37_hub_gfx: 'gl', d37_join_server: '' };
+  const L = { d37_hub_v2: '0', d37_join_on: '1', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y, s: 'g', fa: Date.now() - 40 * 864e5 }), d37_hub_gfx: 'gl', d37_join_server: '' };
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{if(!localStorage.getItem('t175')){localStorage.setItem('t175','1');${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}}catch(e){}` + (inject ? INJECT : '') + (uid ? `window.__d37P2PUid=()=>${JSON.stringify(uid)};` : '') });
   const until = async (expr, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(expr)) return true; } catch (e) {} await sleep(250); } return false; };
   const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(r.data, 'base64')); console.log('    картинка ' + path.join(SHOTS, name)); };
