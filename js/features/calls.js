@@ -1054,7 +1054,13 @@
         if (!pillEl || pillEl.hidden || PD.drag || !pillEl.classList.contains('cp-free')) return;
         const s = PD.pos[PD.ctx];
         if (s && Number.isFinite(s.fx) && Number.isFinite(s.fy)) pillPos();
-        else { const r = pillEl.getBoundingClientRect(); pillAt(r.left, r.top); }
+        else {
+          // без своего места: держим то место, что поставили сами (инлайн left/top), только сдвигаем в границы, если вылезло
+          const x = parseFloat(pillEl.style.left), y = parseFloat(pillEl.style.top);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          const [cx, cy] = pillClamp(x, y);
+          if (Math.abs(cx - x) > 0.5 || Math.abs(cy - y) > 0.5) pillAt(cx, cy);
+        }
       });
       PD.ro.observe(pillEl);
     }
