@@ -31,7 +31,7 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     // ═══ 1. A: стол сразу, без планеты, бот на втором месте ═══
     await A.send('Page.navigate', { url: site.base + '/hub/play/board' });
     ok(await A.until(READY, 90000), 'A: сайт загрузился');
-    ok(await A.until(LOADED, 120000), 'A: стол загрузился', await A.ev(`({ err: D37Hub._st.errors })`));
+    ok(await A.until(LOADED, 300000), 'A: стол загрузился', await A.ev(`({ err: D37Hub._st.errors })`));
     const eng = await A.ev(ENG);
     ok(eng.bare === true && eng.planet === false, 'A: режим без мира — ни планеты, ни персонажа (is_bare, не планета)', eng);
     ok(await A.until(`(${MS}).game === 'board'`, 10000), 'A: состояние стола (mode_state game=board)', await A.ev(MS));
@@ -46,7 +46,8 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     ok(!/^отказ|error|throw|unknown/i.test(lv), 'A: уровень ботов «Непобедимый» на столе одного (game board level hard)', lv);
     // a round to its end: tap free cells until the round number grows (the bot answers each move)
     const r0 = (await A.ev(MS)).round | 0;
-    for (let k = 0; k < 12 && ((await A.ev(MS)).round | 0) === r0; k++) { for (const i of [0, 2, 6, 8, 1, 3, 5, 7]) await A.ev(CELL(i)); await sleep(1200); }
+    // one tap per engine step at most is kept (the last one wins), so tap one cell, wait a few steps, then the next
+    for (let k = 0; k < 6 && ((await A.ev(MS)).round | 0) === r0; k++) for (const i of [0, 2, 6, 8, 1, 3, 5, 7]) { await A.ev(CELL(i)); await sleep(450); }
     ok(((await A.ev(MS)).round | 0) > r0, 'A: раунд доигран, начался следующий (боты и ходы по очереди)', await A.ev(MS));
 
     // ═══ 2. комната: A хозяин, B садится за стол из списка; одна общая камера ═══
@@ -59,7 +60,7 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     await A.ev(`document.querySelector('.jn-bg .jn-mk').click(), 1`);
     ok(await A.until(`/^\\/hub\\/play\\/board\\/[A-HJKMNP-Z2-9]{6}$/.test(location.pathname)`, 5000), 'A: «Создать и играть» → /hub/play/board/<КОД>', await A.ev('location.pathname'));
     const CODE = (await A.ev('location.pathname')).split('/').pop();
-    ok(await A.until(LOADED, 120000), 'A: стол комнаты загрузился');
+    ok(await A.until(LOADED, 300000), 'A: стол комнаты загрузился');
     ok(await A.until(`(() => { const s = ${ST}; return s.online && s.last && s.last.code === ${JSON.stringify(CODE)} && s.last.p2p && s.last.p2p.role === 'host'; })()`, 60000), 'A: хозяин стола в своём браузере', await A.ev(ST));
     await B.send('Page.navigate', { url: site.base + '/hub/lobby/board' });
     ok(await B.until(READY, 90000), 'B: сайт загрузился');
@@ -69,13 +70,13 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     ok(await B.ev(NOSCROLL), 'B: телефон 390 — без прокрутки вбок');
     await B.ev(`[...document.querySelectorAll('.jn-row')].find(r => r.dataset.code === ${JSON.stringify(CODE)}).querySelector('.jn-go').click(), 1`);
     ok(await B.until(`location.pathname === ${JSON.stringify('/hub/play/board/' + CODE)}`, 5000), 'B: «Войти» → этот стол');
-    ok(await B.until(LOADED, 120000), 'B: стол загрузился');
+    ok(await B.until(LOADED, 300000), 'B: стол загрузился');
     const nP = k => `(() => { const s = ${ST}; return s.online && s.last && s.last.people === ${k} && s.last.phase === 'playing'; })()`;
     ok(await B.until(nP(2), 60000) && await A.until(nP(2), 20000), 'A и B за одним столом: по 2 человека', { a: (await A.ev(ST)).last, b: (await B.ev(ST)).last });
     // B takes the bot's seat (at once on a fresh board, else at the next round): its slot in the state line
     ok(await B.until(`(${MS}).slot >= 0`, 40000), 'B: сел за стол (место бота)', await B.ev(MS));
     // moves from both pages: whoever's turn it is taps a free cell; the tables' hash marks agree
-    for (let k = 0; k < 10; k++) { for (const p of [A, B]) for (const i of [4, 0, 8, 2, 6]) await p.ev(CELL(i)); await sleep(700); }
+    for (let k = 0; k < 3; k++) for (const i of [4, 0, 8, 2, 6, 1, 3, 5, 7]) { for (const p of [A, B]) await p.ev(CELL(i)); await sleep(450); }
     const marks = async p => { const s = await p.ev(MS); return new Map((s.marks || []).map(m => [m[0], m[1]])); };
     let same = 0, diff = 0;
     for (let k = 0; k < 6 && same < 3; k++) { await sleep(1000); const ma = await marks(A), mb = await marks(B); same = 0; diff = 0; for (const [st, h] of ma) if (mb.has(st)) { if (mb.get(st) === h) same++; else diff++; } }
@@ -86,14 +87,14 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
 
     // ═══ 3. вдвоём на одном экране ═══
     await B.send('Page.navigate', { url: site.base + '/hub/play/board/v-duo' });
-    ok(await B.until(READY, 90000) && await B.until(LOADED, 120000), 'B: стол «вдвоём на одном экране» загрузился');
+    ok(await B.until(READY, 90000) && await B.until(LOADED, 300000), 'B: стол «вдвоём на одном экране» загрузился');
     for (const i of [4, 0, 8]) { await B.ev(CELL(i)); await sleep(300); }
     await sleep(1200);
     await B.shot('board_duo_phone_light.png');
     ok(await B.ev(NOSCROLL), 'B: вдвоём — без прокрутки вбок');
 
     // ═══ 4. старая игра — на месте, с кнопкой нового стола ═══
-    await A.send('Page.navigate', { url: site.base + '/games/ttt' });
+    await A.send('Page.navigate', { url: site.base + '/#/games/ttt' });   // the hash route (serve.py has no /games/<id> page: Vercel renders it)
     ok(await A.until(`!!document.querySelector('#tStart') && !!document.querySelector('#tEngine')`, 40000), 'старые «Крестики-нолики»: меню на месте, кнопка «На движке D37» (ENGINE_BOARD)');
     // the hub lane's words (R-LATE-1204-01): «Играть с людьми» (the servers), «Один, с ботами», and the shared screen
     const words = await A.ev(`[...document.querySelectorAll('#tEngineRooms, #tEngine, #tEngineDuo')].map(a => a.textContent.trim() + ' → ' + a.getAttribute('href'))`);

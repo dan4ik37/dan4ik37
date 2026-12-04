@@ -617,7 +617,7 @@
     const cells = st.opt === 'klet2';
     const hole = st.opt === 'hole2';
     const room = st.sub && !st.sub.startsWith('v-');
-    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
+    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : st.opt === 'board' ? (room ? 'Садимся за стол' : 'Открываем «Крестики-нолики»') : st.opt === 'umode' ? (room ? 'Идём в комнату' : 'Открываем арену') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
     const ph = el('div', 'hub-ph', 'Загружаем движок');
     const barO = el('div', 'hub-pb'), barI = el('i', '');
     barO.appendChild(barI);
