@@ -229,6 +229,10 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
     const pState = { ms: Date.now() - tJ, list: await P.ev(LIST(0)), server_n: fresh(0).length, rpc: await P.ev(`(window.__rpcLog || []).filter(n => /voice|cv_/.test(n)).reduce((m, n) => (m[n] = (m[n] || 0) + 1, m), {})`) };
     ok(seeP, 'P (phone, signed in, only 📱 «Сообщества» open on the home page): «Общий» lists A and B', pState);
     console.log(`    P (OWNER CASE) ${seeP ? 'SEES NAMES AFTER ' + pState.ms + ' ms' : 'SEES NOBODY AFTER ' + pState.ms + ' ms while the server says n = ' + pState.server_n}`);
+    // what is painted where the phone list is (the first P shots came out as an empty phone body)
+    const pDiag = await P.ev(`(() => { const c = document.querySelector('.ds-chans'); if (!c) return null; const r = c.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + 20); const cs = getComputedStyle(c); const anc = []; for (let e = c; e && e !== document.body; e = e.parentElement) { const s = getComputedStyle(e); if (s.opacity !== '1' || s.visibility !== 'visible' || s.transform !== 'none' || s.contentVisibility === 'hidden') anc.push((e.className || e.tagName).toString().slice(0, 30) + ' o=' + s.opacity + ' v=' + s.visibility + ' t=' + s.transform.slice(0, 30)); } return { r: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], top: top ? (top.className || top.tagName).toString().slice(0, 40) : null, inside: !!(top && c.contains(top)), color: cs.color, anc }; })()`);
+    console.log('    P phone list paint: ' + JSON.stringify(pDiag));
+    await sleep(800);
     await P.shot('P-phone-app-list');
     if (repro) throw new Error('MODE=repro stop');
     ok(await A.until(`(${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))}) && (${LIST(0)}).includes(${JSON.stringify(NA)})`, 15000), 'A: «Общий» lists A and B', await A.ev(LIST(0)));
