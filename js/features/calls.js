@@ -875,18 +875,38 @@
 
   // ═══ Плашка разговора на любой странице ═══
   let pillEl = null, pillT = 0;
-  // site-voice (владелец 03.12 «Это перемещать нельзя»): плашку тянут мышью и пальцем, она не уходит за край и помнит место на этом
-  // устройстве — отдельно на сайте ('s') и в игре ('g'); в игре без своего места — маленькая круглая кнопка в углу, где нет кнопок игры;
-  // нажатие на плашку (не на кнопку) сворачивает её в круглую кнопку, нажатие на кнопку — разворачивает. Откат — VOICE_PILL_DRAG = false.
+  // site-voice (владелец 03.12 «Это перемещать нельзя»): плашку тянут мышью и пальцем, она не уходит за край (и за вырез экрана —
+  // safe-area) и помнит место на этом устройстве — отдельно на сайте ('s') и в игре ('g'). Нажатие на плашку — как раньше: экран
+  // разговора; свернуть в круглую кнопку — маленькой кнопкой «–» или долгим нажатием; нажатие на круглую кнопку (или Enter / пробел) —
+  // развернуть. Без своего места: на сайте — снизу справа, над полем ввода (не на шапке чата, не на 🔔 и не на описании канала); в игре —
+  // круглая кнопка у края, где нет кнопок игры. Откат — VOICE_PILL_DRAG = false.
   const PILL_DRAG = typeof VOICE_PILL_DRAG === 'undefined' ? true : !!VOICE_PILL_DRAG, PILL_KEY = 'd37_pill_pos';
-  const PD = { ctx: '', drag: null, eat: 0, mo: null, pos: (() => { try { const j = JSON.parse(localStorage.getItem(PILL_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch (er) { return {}; } })() };
+  const PD = { ctx: '', drag: null, eat: 0, mo: null, rzT: 0, homeT: 0, wide: null, lp: 0, pos: (() => { try { const j = JSON.parse(localStorage.getItem(PILL_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch (er) { return {}; } })() };
   const pillSave = () => { try { localStorage.setItem(PILL_KEY, JSON.stringify(PD.pos)); } catch (er) {} };
-  const inGame = () => { const h = document.documentElement.classList, b = document.body?.classList; return !!(h.contains('gs-full') || h.contains('s3-open') || b?.contains('game-on') || document.fullscreenElement); };
+  // в игре: игры сайта (gs-full / game-on), «Студия 3D», игра движка поверх сайта (/hub/play — body.hub-on), весь экран
+  const inGame = () => { const h = document.documentElement.classList, b = document.body?.classList; return !!(h.contains('gs-full') || h.contains('s3-open') || b?.contains('game-on') || b?.contains('hub-on') || document.fullscreenElement); };
+  // игра рисует свои кнопки на холсте (их не видно как элементы страницы) — тогда место выбираем по правилу, а не по проверке «что под плашкой»
+  const canvasGame = () => !!document.body?.classList.contains('hub-on');
   const vw = () => document.documentElement.clientWidth || innerWidth, vh = () => innerHeight;
+  const wideBar = () => vw() >= 560;   // узкий экран (телефон стоя): в плашке без 🎧 — имя канала читается
   const PM = 8;   // отступ от края
+  // вырез и закруглённые углы телефона (env(safe-area-inset-*)) — читаем один раз на расстановку
+  let saEl = null;
+  function safe(){
+    try {
+      if (!saEl) { saEl = document.createElement('div'); saEl.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(saEl); }
+      const cs = getComputedStyle(saEl);
+      return { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+    } catch (er) { return { t: 0, r: 0, b: 0, l: 0 }; }
+  }
+  // границы, в которых может стоять плашка шириной w и высотой h: [x0, x1, y0, y1]
+  function pillBox(w, h){
+    const s = safe();
+    return [PM + s.l, Math.max(PM + s.l, vw() - w - PM - s.r), PM + s.t, Math.max(PM + s.t, vh() - h - PM - s.b)];
+  }
   function pillClamp(x, y){
-    const w = pillEl.offsetWidth || 44, h = pillEl.offsetHeight || 44;
-    return [Math.round(Math.max(PM, Math.min(vw() - w - PM, x))), Math.round(Math.max(PM, Math.min(vh() - h - PM, y)))];
+    const [x0, x1, y0, y1] = pillBox(pillEl.offsetWidth || 44, pillEl.offsetHeight || 44);
+    return [Math.round(Math.max(x0, Math.min(x1, x))), Math.round(Math.max(y0, Math.min(y1, y)))];
   }
   function pillAt(x, y){
     const [cx, cy] = pillClamp(x, y);
@@ -894,32 +914,61 @@
     pillEl.style.left = cx + 'px'; pillEl.style.top = cy + 'px';
     return [cx, cy];
   }
-  // кнопки и надписи игры, которые плашка не должна закрывать (то, что видно и не фон: не canvas, не сама сцена)
-  function hudHit(x, y, w, h){
-    const pts = [[x + 2, y + 2], [x + w - 2, y + 2], [x + 2, y + h - 2], [x + w - 2, y + h - 2], [x + w / 2, y + h / 2]];
+  // сколько «важного» под плашкой. Игра: кнопки и надписи игры (видимое и не фон: не canvas, не сама сцена). Сайт: кнопки, ссылки, поля
+  // ввода, шапка (название и описание канала, 🔔), меню — текст ленты можно накрыть (он прокручивается), их — нет.
+  const SITE_CTRL = 'button,a[href],input,textarea,select,[role="button"],[contenteditable="true"],header,nav,.ds-top,.ph-head,.mv-bar,.mv-tools';
+  function hudHit(x, y, w, h, site){
+    const pts = [];
+    for (const fx of [0.04, 0.35, 0.65, 0.96]) for (const fy of [0.1, 0.5, 0.9]) pts.push([x + w * fx, y + h * fy]);
     const big = vw() * vh() * 0.2;
+    let hits = 0;
     for (const [px, py] of pts) {
       for (const el of document.elementsFromPoint(px, py) || []) {
-        if (el === pillEl || pillEl.contains(el)) continue;
+        if (el === pillEl || pillEl.contains(el) || el === saEl) continue;
+        if (site) { if (el.closest(SITE_CTRL)) hits++; break; }
         if (el === document.documentElement || el === document.body || el.tagName === 'CANVAS' || el.tagName === 'VIDEO' || el.tagName === 'IFRAME' || el.id === 'gamesStage') break;
         const r = el.getBoundingClientRect();
         if (r.width * r.height > big) continue;   // слой / обёртка во весь экран — не кнопка
         const cs = getComputedStyle(el);
         if (cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
-        return true;
+        hits++; break;
       }
     }
-    return false;
+    return hits;
   }
-  // место без своего: на сайте — как раньше (сверху по центру, CSS); в игре — круглая кнопка в свободном углу (сначала слева, ниже
-  // верхней полоски игры; дальше — справа, слева посередине, справа посередине)
+  // место без своего: из нескольких кандидатов — первый, под которым меньше всего важного
   function pillHome(){
-    if (PD.ctx !== 'g') { pillEl.classList.toggle('cp-free', false); pillEl.style.left = pillEl.style.top = ''; return; }
-    const w = pillEl.offsetWidth || 44, h = pillEl.offsetHeight || 44, top = Math.round(Math.min(vh() * 0.22, 140));
-    const cand = [[PM, top], [vw() - w - PM, top], [PM, Math.round(vh() * 0.45)], [vw() - w - PM, Math.round(vh() * 0.45)], [PM, Math.round(vh() * 0.62)]];
-    pillEl.classList.toggle('cp-free', true);
-    for (const [x, y] of cand) { pillAt(x, y); if (!hudHit(x, y, w, h)) return; }
-    pillAt(cand[0][0], cand[0][1]);
+    const w = pillEl.offsetWidth || 44, h = pillEl.offsetHeight || 44, [x0, x1, y0, y1] = pillBox(w, h), W = vw(), H = vh();
+    let cand;
+    if (PD.ctx !== 'g') {
+      // сайт: снизу справа над полем ввода чата → снизу слева → справа посередине → слева посередине → сверху по центру (как было)
+      const low = y1 - (W < 760 ? 132 : 104);
+      cand = [[x1, low], [x0, low], [x1, H * 0.5], [x0, H * 0.5], [(W - w) / 2, 66]];
+    } else if (canvasGame()) {
+      // игра движка: кнопки и полоски нарисованы на холсте. Телефон лёжа: сверху — полоски и меню, снизу слева — стик, снизу справа —
+      // кнопки действий; свободно у левого края чуть выше середины. ПК: левый край под верхней полоской.
+      cand = [[x0, W > H && H < 520 ? H * 0.34 : Math.min(H * 0.22, 140)]];
+    } else {
+      // игры сайта (кнопки — элементы страницы): слева под верхней полоской игры → справа → слева посередине → справа посередине
+      const top = Math.round(Math.min(H * 0.22, 140));
+      cand = [[x0, top], [x1, top], [x0, H * 0.45], [x1, H * 0.45], [x0, H * 0.62]];
+    }
+    let best = null, bestHits = Infinity;
+    for (const [x, y] of cand) {
+      const [cx, cy] = pillAt(x, y);
+      const hits = cand.length > 1 ? hudHit(cx, cy, w, h, PD.ctx !== 'g') : 0;
+      if (hits < bestHits) { best = [cx, cy]; bestHits = hits; }
+      if (!hits) break;
+    }
+    pillAt(best[0], best[1]);
+  }
+  // своё место (доли свободного поля — и после поворота экрана то же место) или место по умолчанию
+  function pillPos(){
+    const s = PD.pos[PD.ctx];
+    if (s && Number.isFinite(s.fx) && Number.isFinite(s.fy)) {
+      const [x0, x1, y0, y1] = pillBox(pillEl.offsetWidth || 44, pillEl.offsetHeight || 44);
+      pillAt(x0 + s.fx * (x1 - x0), y0 + s.fy * (y1 - y0));
+    } else pillHome();
   }
   function pillPlace(){
     if (!PILL_DRAG || !pillEl || pillEl.hidden) return;
@@ -927,15 +976,15 @@
     PD.ctx = ctx;
     pillEl.classList.toggle('cp-mini', !!(s ? s.mini : ctx === 'g'));
     pillUpd(true);   // размер — уже по новому виду (круглая кнопка / плашка)
-    if (s && Number.isFinite(s.fx) && Number.isFinite(s.fy)) {
-      const w = pillEl.offsetWidth || 44, h = pillEl.offsetHeight || 44;
-      pillAt(PM + s.fx * Math.max(0, vw() - w - 2 * PM), PM + s.fy * Math.max(0, vh() - h - 2 * PM));
-    } else pillHome();
+    pillPos();
   }
   function pillRemember(extra){
-    const r = pillEl.getBoundingClientRect(), w = r.width, h = r.height;
+    const r = pillEl.getBoundingClientRect();
     const s = Object.assign({}, PD.pos[PD.ctx] || {}, extra || {});
-    if (pillEl.classList.contains('cp-free')) { s.fx = Math.max(0, Math.min(1, (r.left - PM) / Math.max(1, vw() - w - 2 * PM))); s.fy = Math.max(0, Math.min(1, (r.top - PM) / Math.max(1, vh() - h - 2 * PM))); }
+    if (pillEl.classList.contains('cp-free')) {
+      const [x0, x1, y0, y1] = pillBox(r.width, r.height);
+      s.fx = Math.max(0, Math.min(1, (r.left - x0) / Math.max(1, x1 - x0))); s.fy = Math.max(0, Math.min(1, (r.top - y0) / Math.max(1, y1 - y0)));
+    }
     PD.pos[PD.ctx] = s; pillSave();
   }
   function pillMini(on){
@@ -948,6 +997,7 @@
       pillAt(right ? r0.right - w : r0.left, r0.top);
     }
     pillRemember({ mini: on });
+    if (on) pillEl.focus?.({ preventScroll: true });
   }
   function pillDragOn(){
     // движение слушаем на window: быстрая мышь уходит с маленькой кнопки раньше, чем начнётся перетаскивание
@@ -956,7 +1006,7 @@
       const dx = ev.clientX - d.sx, dy = ev.clientY - d.sy;
       if (!d.moved) {
         if (Math.hypot(dx, dy) < 6) return;
-        d.moved = true; pillEl.classList.toggle('cp-drag', true);
+        d.moved = true; clearTimeout(PD.lp); pillEl.classList.toggle('cp-drag', true);
         try { pillEl.setPointerCapture(ev.pointerId); } catch (er) {}
       }
       ev.preventDefault();
@@ -964,7 +1014,7 @@
     };
     const end = ev => {
       const d = PD.drag; if (!d || d.id !== ev.pointerId) return;
-      PD.drag = null; pillEl.classList.toggle('cp-drag', false);
+      PD.drag = null; clearTimeout(PD.lp); pillEl.classList.toggle('cp-drag', false);
       removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
       try { pillEl.releasePointerCapture(ev.pointerId); } catch (er) {}
       if (d.moved) { PD.eat = Date.now(); pillRemember(); }
@@ -974,10 +1024,24 @@
       const r = pillEl.getBoundingClientRect();
       PD.drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, ox: r.left, oy: r.top, moved: false };
       addEventListener('pointermove', move, { passive: false }); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+      // долгое нажатие на плашку (не на кнопку, без движения) — свернуть в круглую кнопку
+      clearTimeout(PD.lp);
+      if (!pillEl.classList.contains('cp-mini') && !ev.target.closest('[data-p]')) PD.lp = setTimeout(() => { if (PD.drag && !PD.drag.moved) { PD.eat = Date.now() + 400; pillMini(true); } }, 550);
     });
-    // перетащили — это не нажатие (ни кнопка, ни «свернуть»)
+    // перетащили или свернули долгим нажатием — это не нажатие (ни кнопка, ни «открыть разговор»)
     pillEl.addEventListener('click', ev => { if (Date.now() - PD.eat < 150) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
-    addEventListener('resize', () => { if (pillEl && !pillEl.hidden) pillPlace(); });
+    pillEl.addEventListener('contextmenu', ev => { if (PD.drag || Date.now() - PD.eat < 600) ev.preventDefault(); });
+    // клавиатура: круглая кнопка и плашка — Enter / пробел (круглая — развернуть, плашка — экран разговора)
+    pillEl.addEventListener('keydown', ev => {
+      if (ev.target !== pillEl || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+      ev.preventDefault();
+      if (pillEl.classList.contains('cp-mini')) pillMini(false); else P.open('incall');
+    });
+    // поворот / размер окна: только переставить (разметку не пересобирать), не чаще раза в 150 мс
+    addEventListener('resize', () => {
+      clearTimeout(PD.rzT);
+      PD.rzT = setTimeout(() => { if (!pillEl || pillEl.hidden || PD.drag) return; if (PD.wide !== wideBar()) pillUpd(true); pillPos(); }, 150);
+    });
     // вошёл в игру / вышел (классы html и body) — своё место для игры и сайта
     PD.mo = new MutationObserver(() => { if (pillEl && !pillEl.hidden && (inGame() ? 'g' : 's') !== PD.ctx) pillPlace(); });
     PD.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
@@ -988,24 +1052,30 @@
     if (!S || !pillEl) return;
     const n = people().length, R = S.room;
     const vb = VOICE_BAR && S.kind === 'voice', mini = PILL_DRAG && pillEl.classList.contains('cp-mini');
+    PD.wide = wideBar();
     const t = `${S.t0 && S.state === 'live' ? clock() : ''}${n > 1 ? ` · ${n} 👥` : ''}`;
+    // имя: у голосового — название канала («Общий»), без « · Денчик37» (иначе на телефоне видно «Общи…»)
+    const nm = S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : (PILL_DRAG && vb && S.spec?.name) || S.title);
     const h = mini
       ? `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><span class="cp-ic" aria-hidden="true">${vb ? '🔊' : '📞'}</span>${R?.mute ? '<span class="cp-mm" aria-hidden="true">🔇</span>' : ''}`
-      : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : S.title)}</b><span class="cp-t"></span><button type="button" data-p="mute" title="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb ? `<button type="button" data-p="deaf" title="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="open" title="Открыть разговор" aria-label="Открыть разговор">⤢</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
+      : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${nm}</b><span class="cp-t"></span><button type="button" data-p="mute" title="Микрофон" aria-label="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb && (!PILL_DRAG || PD.wide) ? `<button type="button" data-p="deaf" title="Звук собеседников" aria-label="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="mini" class="cp-min" title="Свернуть в кнопку (или долгое нажатие)" aria-label="Свернуть в кнопку">–</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}" aria-label="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
     if (force || h !== pillEl._h) { pillEl._h = h; pillEl.innerHTML = h; }
     const te = pillEl.querySelector('.cp-t'); if (te && te.textContent !== t) te.textContent = t;
-    // ширина меняется (имя, часы, число людей, 🎧): плашка у края не должна вылезать за экран — своё место пересчитать
+    // ширина меняется (имя, часы, число людей): плашка у края не должна вылезать за экран — своё место пересчитать
     if (PILL_DRAG && !PD.drag && pillEl.classList.contains('cp-free') && !pillEl.hidden) {
-      const r = pillEl.getBoundingClientRect();
-      if (r.right > vw() - PM + 1 || r.bottom > vh() - PM + 1 || r.left < PM - 1 || r.top < PM - 1) {
+      const r = pillEl.getBoundingClientRect(), [x0, x1, y0, y1] = pillBox(r.width, r.height);
+      if (r.left > x1 + 1 || r.top > y1 + 1 || r.left < x0 - 1 || r.top < y0 - 1) {
         const sv = PD.pos[PD.ctx];
-        if (sv && Number.isFinite(sv.fx)) pillAt(PM + sv.fx * Math.max(0, vw() - r.width - 2 * PM), PM + sv.fy * Math.max(0, vh() - r.height - 2 * PM));
+        if (sv && Number.isFinite(sv.fx)) pillAt(x0 + sv.fx * (x1 - x0), y0 + sv.fy * (y1 - y0));
         else pillAt(r.left, r.top);
       }
     }
     if (PILL_DRAG) {
-      pillEl.title = mini ? `${S.title || 'Разговор'}${t ? ' · ' + t : ''} — нажми, чтобы развернуть; перетащи — подвинуть` : 'Нажми — свернуть; перетащи — подвинуть';
-      pillEl.setAttribute('aria-label', mini ? 'Голосовой: развернуть плашку' : 'Плашка разговора');
+      const ttl = S.spec?.name || S.title || 'Разговор';
+      pillEl.title = mini ? `${ttl}${t ? ' · ' + t : ''} — нажми, чтобы развернуть; перетащи — подвинуть` : 'Нажми — экран разговора; перетащи — подвинуть; «–» или долгое нажатие — свернуть';
+      pillEl.setAttribute('role', mini ? 'button' : 'group');   // плашка — группа кнопок; круглая кнопка — кнопка
+      pillEl.tabIndex = 0;
+      pillEl.setAttribute('aria-label', mini ? `Голосовой «${ttl}»: развернуть плашку` : `Разговор «${ttl}»: открыть экран разговора`);
     }
   }
   function pill(){
@@ -1014,8 +1084,9 @@
       pillEl = document.createElement('div'); pillEl.className = 'call-pill'; pillEl.setAttribute('role', 'status');
       pillEl.addEventListener('click', ev => {
         const b = ev.target.closest('[data-p]');
-        if (!b) { if (PILL_DRAG) pillMini(!pillEl.classList.contains('cp-mini')); else P.open('incall'); return; }
-        if (b.dataset.p === 'mute') C.voiceMute(); else if (b.dataset.p === 'deaf') C.voiceDeaf(); else if (b.dataset.p === 'leave') C.leave(); else if (b.dataset.p === 'open') P.open('incall');
+        if (!b) { if (PILL_DRAG && pillEl.classList.contains('cp-mini')) pillMini(false); else P.open('incall'); return; }
+        const k = b.dataset.p;
+        if (k === 'mute') C.voiceMute(); else if (k === 'deaf') C.voiceDeaf(); else if (k === 'leave') C.leave(); else if (k === 'mini') pillMini(true);
       });
       document.body.appendChild(pillEl);
       document.addEventListener('fullscreenchange', () => { const fs = document.fullscreenElement; const host = fs && fs.tagName !== 'IFRAME' && fs.tagName !== 'VIDEO' && fs !== document.documentElement ? fs : document.body; if (pillEl.parentElement !== host) host.appendChild(pillEl); if (PILL_DRAG && !pillEl.hidden) pillPlace(); });
@@ -1023,10 +1094,16 @@
     }
     const was = pillEl.hidden;
     pillEl.hidden = !show;
-    clearInterval(pillT);
+    clearInterval(pillT); clearTimeout(PD.homeT);
     if (!show) return;
     pillUpd(true);
-    if (PILL_DRAG && (was || (inGame() ? 'g' : 's') !== PD.ctx)) pillPlace();
+    if (PILL_DRAG) {
+      const ctx = inGame() ? 'g' : 's';
+      if (was || ctx !== PD.ctx) pillPlace();
+      // сайт без своего места: у каждой страницы своя раскладка — место по умолчанию ищем заново, когда страница дорисовалась
+      else if (!PD.pos.s && ctx === 's') pillPos();
+      if (!PD.pos[ctx]) PD.homeT = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag && !PD.pos[PD.ctx]) pillPos(); }, 700);
+    }
     pillT = setInterval(() => pillUpd(false), 1000);
   }
   window.addEventListener('d37:route', () => setTimeout(pill, 50));

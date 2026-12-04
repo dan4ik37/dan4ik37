@@ -37,6 +37,10 @@ html.s3-open .call-pill{top:calc(env(safe-area-inset-top) + 48px)}
 .call-pill.cp-mini .cp-mm{position:absolute;bottom:-3px;right:-3px;font-size:13px;line-height:1}
 [data-theme="light"] .call-pill{box-shadow:0 6px 18px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.6)}
 @media (pointer:coarse){.call-pill button{width:34px;height:34px}.call-pill.cp-mini{width:50px;height:50px}}
+.call-pill.cp-drg b{max-width:min(170px,34vw)}
+.call-pill .cp-min{width:24px;height:24px;font-size:15px;line-height:1;background:rgba(255,255,255,.12);margin:0 -2px}
+@media (pointer:coarse){.call-pill .cp-min{width:28px;height:28px}}
+.call-pill:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .mv-call .mv-cbtn{background:#16a34a}
 /* мир: кнопка телефона в панели и переключатель чата «🏠 сервер / 🌍 весь мир» */
 .mir-phone{position:relative}
