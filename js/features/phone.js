@@ -120,18 +120,28 @@
   // 02.12 «картинки не обновляются»: профиль из кэша старше 5 мин спрашиваем заново (старый показываем, пока не пришёл новый). Откат: PROF_TTL = 0
   const PROF_TTL = 300000, profAt = new Map();
   const profStale = id => PROF_TTL > 0 && profCache.has(id) && Date.now() - (profAt.get(id) || 0) > PROF_TTL;
+  // 04.12 «картинки не видно в чате»: profMiss ставится ДО ответа сервера, и второй вызов с теми же id (лента чата, пока список
+  // «Сейчас на сайте» ещё ждёт тот же запрос) возвращался сразу пустым — лента рисовала буквы и больше не обновлялась.
+  // Теперь такой вызов ждёт уже идущий запрос. Откат: PROF_WAIT = false
+  const PROF_WAIT = true, profWait = new Map();   // id → обещание идущего запроса
   P.profiles = async ids => {
     // T-169: кого база не вернула (удалён, скрыт) — не спрашиваем снова 5 минут (раньше — на каждую перерисовку участников)
     const need = [...new Set(ids.filter(id => id && (!profCache.has(id) || profStale(id)) && !(Date.now() - (profMiss.get(id) || 0) < 300000)))];
+    const wait = PROF_WAIT ? [...new Set(ids.filter(id => id && !profCache.has(id) && profWait.has(id)).map(id => profWait.get(id)))] : [];
     need.forEach(id => profMiss.set(id, Date.now())); if (profMiss.size > 2000) profMiss.clear();
     if (need.length && sb() && typeof sbProfiles === 'function') {
-      try {
-        for (let i = 0; i < need.length; i += 100) {
-          const { data } = await (await sbProfiles()).select('id, nick, role, avatar_url, is_vip, vip_until').in('id', need.slice(i, i + 100));
-          (data || []).forEach(p => { profCache.set(p.id, p); profAt.set(p.id, Date.now()); });
-        }
-      } catch (e) {}
+      const job = (async () => {
+        try {
+          for (let i = 0; i < need.length; i += 100) {
+            const { data } = await (await sbProfiles()).select('id, nick, role, avatar_url, is_vip, vip_until').in('id', need.slice(i, i + 100));
+            (data || []).forEach(p => { profCache.set(p.id, p); profAt.set(p.id, Date.now()); });
+          }
+        } catch (e) {}
+      })();
+      if (PROF_WAIT) need.forEach(id => profWait.set(id, job));
+      try { await job; } finally { need.forEach(id => { if (profWait.get(id) === job) profWait.delete(id); }); }
     }
+    if (wait.length) await Promise.all(wait);
     const out = {}; for (const id of ids) if (profCache.has(id)) out[id] = profCache.get(id);
     return out;
   };
