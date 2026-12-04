@@ -616,7 +616,9 @@
     const cells = st.opt === 'klet2';
     const hole = st.opt === 'hole2';
     const room = st.sub && !st.sub.startsWith('v-');
-    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
+    // cellexit: выход из клетки ведёт на новую планету — экран загрузки про неё и про существо (не про племя: рубить и крафт — потом)
+    const trip = mode === 'play' && st.tripNew;
+    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : trip ? 'Твой род на новой планете' + (st.tripKind ? ' — ' + st.tripKind : '') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
     const ph = el('div', 'hub-ph', 'Загружаем движок');
     const barO = el('div', 'hub-pb'), barI = el('i', '');
     barO.appendChild(barI);
@@ -624,7 +626,8 @@
     const arenaTip = cells
       ? (touchDev() ? 'Джойстик — движение. Кнопки справа — разделиться и выбросить массу.' : 'WASD — движение, пробел — разделиться, E или ЛКМ — выбросить массу.')
       : hole ? (touchDev() ? 'Джойстик — движение. Кнопки справа — рывок и бросок спутника.' : 'WASD — движение, пробел — рывок, E или ЛКМ — бросить спутник.') : '';
-    const tip = el('div', 'hub-tip', arenaTip || (mode === 'wardrobe' ? 'Только персонаж — без мира, поэтому быстро. Образ сохранится сам.' : mode === 'play'
+    const tripTip = trip ? (touchDev() ? 'Ты — существо в воде. Слева — плыть, справа — смотреть. Ешь мелких, отдыхай ночью, найди пару — на сушу род выйдет через поколения.' : 'Ты — существо в воде. W A S D — плыть, мышь — смотреть, ЛКМ — есть. Ешь, отдыхай ночью, найди пару — на сушу род выйдет через поколения.') : '';
+    const tip = el('div', 'hub-tip', arenaTip || tripTip || (mode === 'wardrobe' ? 'Только персонаж — без мира, поэтому быстро. Образ сохранится сам.' : mode === 'play'
       ? (touchDev() ? 'Слева — идти, справа — смотреть. Кнопка ДЕЙСТВИЕ — рубить и брать, СУМКА и РЕМЕСЛО — вещи и крафт.' : 'Нажми на картинку. ЛКМ или E — рубить и брать, Q — сумка, T — ремесло, 1-8 — в руку, ПКМ — поставить.')
       : touchDev() ? 'Слева на экране — идти, справа — смотреть, 🌍 — с орбиты на землю.' : 'Нажми на картинку, чтобы смотреть мышью. W A S D — идти, O — с орбиты на землю, B — гардероб.'));
     const cancel = el('button', 'hub-cancel', 'Отмена'); cancel.type = 'button';
@@ -711,6 +714,9 @@
       if (old && old.bytes && old.bytes.length && !confirm('Начать новый мир? Твой мир (' + fmtMin(old.gt) + ' в игре) заменится новым при первом сохранении.')) opt = '';
     }
     st.opt = opt; st.sub = sub;
+    // cellexit: выход из клетки попросил новую планету (travelTo) — этот запуск открывает её как новый мир
+    const trip = mode === 'play' && !Object.hasOwn(ROOMS, opt) ? st.trip || '' : '';
+    st.trip = ''; st.tripNew = !!trip;
     const isolated = Object.hasOwn(ROOMS, opt);
     const variantId = isolated && sub.startsWith('v-') ? sub.slice(2) : '';
     if (J()) J().setTarget(isolated ? opt : '', variantId ? '' : sub);   // T-174: /hub/play/klet2/<КОД> или /s-<id> — в эту комнату, когда мир загрузится
@@ -729,7 +735,7 @@
     st.game = { id: game.id, channel: game.channel, build: String(info.id || ''), base: game.base, note: game.note, config: '' };
     st.crashed = false;
     const fresh = opt === 'new' || opt === 'tribe';
-    const save = SAVES(mode, opt) && !fresh ? await pickSave() : null;
+    const save = SAVES(mode, opt) && !fresh && !trip ? await pickSave() : null;
     if (gen !== st.gen || !st.active || !ui) { if (gen === st.gen) st.starting = false; return; }   // ушли со страницы, пока ждали
     st.playBase = save && +save.gt || 0;
     const jc = mode === 'play' ? joinCode() : '';   // W11: общий мир по коду
@@ -746,7 +752,7 @@
       const h = await host.start({
         root: ui.stage, scene: entryScene || MODES[mode] || 'valley', rawSize: +(info && info.wasm_raw) || 0, gl: st.gl || g === 'gl',
         quality: g === 'max' || g === 'mid' || g === 'low' ? g : touchDev() ? 'low' : '', session: sessionMsg(), look, save: save && save.bytes, wardrobe: mode === 'wardrobe',
-        newWorld: opt === 'new', skipTribe: opt === 'tribe', spawn: opt === 'home' || opt === 'orbit' ? opt : 'last', arena: opt === 'klet' ? 'klet' : isolated && !entryScene ? opt : '',
+        newWorld: opt === 'new' && !trip, skipTribe: opt === 'tribe' && !trip, trip: trip || undefined, spawn: opt === 'home' || opt === 'orbit' ? opt : 'last', arena: opt === 'klet' ? 'klet' : isolated && !entryScene ? opt : '',
         world: ROOMS[opt] ? 'main' : undefined,
           modeText: opt === 'umode' ? arenaText() : undefined,   // ep39: файл арены со страницы арены (кто без него — получит из комнаты)   // T-174: комната — мир в потоке страницы, как у общих миров движка (ключ возврата set_rejoin_key доходит до мира)
         join: !isolated && jc && NET_URL ? { url: NET_URL, code: jc } : null,   // W11 «Играть вместе»
@@ -786,6 +792,8 @@
     if (m.t === 'loaded' && st.join && !NET_URL) p2pWorld();
     if (m.t === 'mode') { if (J() && m.data) J().onMode(m.data); return; }   // T-174: где игрок (presence) — друзьям и в список
     if (m.t === 'loaded' && st.h && J()) J().loaded(st.h);
+    if (m.t === 'travel') { travelTo(m.to); return; }
+    if (m.t === 'loaded' && st.tripNew) { st.tripNew = false; saveWorld('travel'); }   // cellexit: новая планета сразу — «Продолжить»
     if (m.t === 'loaded') { st.ready = true; if (ui) ui.load.hidden = true; ym('d37_ready'); if (st.opt === 'new') toast('🦠 Новый мир: ты — клетка в приливной луже'); else if (st.opt === 'tribe') toast('🔥 Племя: собирай, строй, зови людей'); }
     else if (m.t === 'look_changed') onLook(m);
     else if (m.t === 'wardrobe' && m.on === false && st.mode === 'wardrobe') leave('wardrobe');
@@ -855,6 +863,31 @@
   function leave(mode){
     const to = mode === 'wardrobe' && prevPath && !/^\/hub\/(play|creative|planet|wardrobe)/.test(prevPath) ? prevPath : '/hub';
     if (root.D37Route) D37Route.go(to); else location.href = to;
+  }
+  // cellexit (владелец 03.12: «старая планета вечно после эволюции из клетки, а мы делали генерируемую новую»): движок после
+  // выхода из клетки просит следующую планету цепочки сидов ({t:'travel', to:'planet|<профиль>|<забег>|<вселенная>|<итог клетки>'}).
+  // Мир клетки остаётся копией (одна копия, ключ BEFORE_TRIP), новая планета открывается новым миром и сразу сохраняется в слот игры —
+  // «Продолжить» ведёт на неё; старые сохранения домашней планеты открываются как раньше (движок узнаёт мир по сохранению).
+  const PLANET_KIND = { ocean: 'океанская', temperate: 'тёплая', cold: 'холодная', arid: 'сухая' };
+  const BEFORE_TRIP = 'cell-before-trip';
+  async function travelTo(to){
+    to = String(to || '');
+    const m = /^planet\|world_random_v3_([a-z]+)@-?\d+\|\d+\|\d+\|/.exec(to);
+    if (!m || to.length > 4096 || st.mode !== 'play' || Object.hasOwn(ROOMS, st.opt) || st.join || st.tripBusy || !st.h) return;
+    st.tripBusy = true;
+    try {
+      const bytes = st.h.save();
+      // одна страховочная копия мира клетки на всё (не по слоту, нигде не показывается; следующий выход её заменяет)
+      if (okSave(bytes)) await idbPut(BEFORE_TRIP, { bytes, at: Date.now(), gt: Math.round(playSeconds()), slot: slot() });
+      st.tripKind = PLANET_KIND[m[1]] || '';
+      toast('🪐 Новая планета' + (st.tripKind ? ' — ' + st.tripKind : '') + '. Летим…');
+      const keep = st.opt === 'new' || st.opt === 'tribe' ? '' : st.opt;
+      try { if (/^\/hub\/play\/(new|tribe)\b/.test(location.pathname)) history.replaceState(history.state, '', '/hub/play'); } catch (e) {}
+      st.trip = to;
+      await close('travel');
+      await open('play', keep, '');
+    } catch (e) { report('travel', e && e.message); }
+    finally { st.tripBusy = false; }
   }
   async function restart(){ const m = st.mode, o = st.opt, sub = st.sub; await close('restart'); if (m) open(m, o === 'new' || o === 'tribe' ? '' : o, sub); }
 
