@@ -40,6 +40,7 @@
     { id: 'world', icon: '🌍', title: 'Мир Денчика', sub: 'Город, кафе и столики с играми — онлайн', href: '/play/world', cls: 'hub-t-world', age: '12+' },
     { id: 'studio', icon: '🧱', title: 'Студия', sub: STUDIO_ONE_ON ? 'Создай свой режим, игру или 3D-мир' : 'Построй свой 3D-мир со скриптами', href: STUDIO_ONE_ON ? '/play/studio' : '/play/studio3d', cls: 'hub-t-studio' },
     { id: 'klet', icon: '🟢', title: 'Клеточки', sub: 'Ешь, расти, делись — теперь на движке D37: с ботами, а в комнате — с друзьями', href: '/hub/play/klet2', cls: 'hub-t-mini' },
+    ...(typeof ENGINE_BOARD !== 'undefined' && ENGINE_BOARD ? [{ id: 'board', icon: '❌', title: 'Крестики-нолики', sub: 'На движке D37: один, с ботами — или с людьми на сервере, вдвоём на одном экране', href: '/hub/play/board', cls: 'hub-t-mini' }] : []),   // R-LATE-1204-01 тип 1 (sys/board), откат — ENGINE_BOARD
     { id: 'hole2', icon: '🕳️', title: 'Чёрная дыра 2', sub: 'Глотай всё вокруг и расти — на движке D37: с ботами, а в комнате — с друзьями', href: '/hub/play/hole2', cls: 'hub-t-mini' },   // T-176 S3: движок game hole2 play, комнаты — как у klet2
     { id: 'mini', icon: '🎲', title: 'Мини-игры', sub: 'Шахматы, «5 букв», дурак, клеточки и ещё 50 игр', href: '/play', cls: 'hub-t-mini' },
     { id: 'invite', icon: '📍', title: 'Позвать друга', sub: 'Скинь ссылку — играйте на одной планете (скоро вместе)', act: 'invite', cls: 'hub-t-invite' },
@@ -103,10 +104,10 @@
   const SLOT = { play: WORLD, creative: 'creative', planet: 'creative' };   // у творческого мира своё сохранение (и в облаке — мир 'creative')
   const SAVES = (m, opt) => !!SLOT[m] && !Object.hasOwn(ROOMS, opt);
   const slot = () => (st.mode === 'play' && EXTRA_WORLDS[st.opt]?.slot) || SLOT[st.mode] || WORLD;
-  const SPAWNS = { home: 1, orbit: 1, new: 1, tribe: 1, large: 1, random: 1, klet: 1, klet2: 1, hole2: 1, umode: 1 };   // hole2 — «Чёрная дыра 2» движка с комнатами, как klet2 (T-176 S3)
+  const SPAWNS = { home: 1, orbit: 1, new: 1, tribe: 1, large: 1, random: 1, klet: 1, klet2: 1, hole2: 1, umode: 1, board: 1 };   // board — настольные игры движка (R-LATE-1204-01, первая — крестики-нолики; ENGINE_BOARD)   // hole2 — «Чёрная дыра 2» движка с комнатами, как klet2 (T-176 S3)
   // ep39: файл арены, который страница арены положила перед переходом в комнату (эта вкладка, не старше 30 минут)
   const arenaText = () => { try { const a = JSON.parse(sessionStorage.getItem('d37_umode_file') || 'null'); return a && typeof a.text === 'string' && a.text.length <= 65536 && Date.now() - (+a.t || 0) < 1800000 ? a.text : undefined; } catch (e) { return undefined; } };
-  const ROOMS = { klet2: 1, hole2: 1, umode: 1 };   // umode — арены игроков (ep39: та же комната, файл арены движок раздаёт сам)   // режимы с комнатами (js/features/join.js GAMES)   // klet — «Клеточки» в движке (w11), мир игрока не меняется; klet2 — они же с комнатами (T-174)
+  const ROOMS = { klet2: 1, hole2: 1, umode: 1, board: 1 };   // umode — арены игроков (ep39: та же комната, файл арены движок раздаёт сам)   // режимы с комнатами (js/features/join.js GAMES)   // klet — «Клеточки» в движке (w11), мир игрока не меняется; klet2 — они же с комнатами (T-174)
   const J = () => root.D37Join && root.D37Join.ON() ? root.D37Join : null;   // T-174: комнаты, вход по коду и ссылке, «к другу» (js/features/join.js)
   // W11 «Играть вместе»: общий мир на нашем сервере миров (движок: crates/d37-server, deploy/oracle). /hub/play?join=<КОД>
   // (и /play/d37?join=<КОД>) открывает мир с этим кодом. NET_URL — адрес сервера (wss://…: сайт на https); '' — сервер ещё
@@ -329,7 +330,7 @@
     if (CAT) { CAT.me(wrap); CAT.row(wrap); } else account(wrap);   // строка игр — сразу под плашкой, её видно без прокрутки на ПК
     const grid = el('div', 'hub-grid');
     // T-171: «ⓘ» на плитке режима — его страница (описание, кто играет, комнаты); js/features/modepage.js, откат — MODE_PAGE = false
-    const MODE_OF = { creative: 'e-creative', world: 'world', studio: 'studio3d', klet: 'e-klet', hole2: 'e-hole2' }, MD = root.D37Mode && root.D37Mode.on() ? root.D37Mode : null;
+    const MODE_OF = { creative: 'e-creative', world: 'world', studio: 'studio3d', klet: 'e-klet', hole2: 'e-hole2', board: 'e-board' }, MD = root.D37Mode && root.D37Mode.on() ? root.D37Mode : null;
     for (const t of TILES) {
       if (t.id === 'play') { const pc = playCard(t); if (MD) pc.appendChild(MD.dot('e-play')); grid.appendChild(pc); continue; }
       const a = el(t.href ? 'a' : 'button', 'hub-tile ' + t.cls + (t.big ? ' hub-big' : ''));
@@ -568,7 +569,7 @@
     const bar = el('div', 'hub-bar');
     const back = el('button', 'hub-back', '← На сайт'); back.type = 'button';
     back.addEventListener('click', () => leave(mode));
-    const title = el('b', 'hub-title', mode === 'wardrobe' ? '👕 Гардероб' : cre ? '🪐 Творческий режим' : st.opt === 'klet2' ? '🟢 Клеточки' : st.opt === 'hole2' ? '🕳️ Чёрная дыра 2' : st.opt === 'umode' ? '🏟️ Арена' : '🌍 ' + (EXTRA_WORLDS[st.opt]?.title || 'Мой мир D37'));
+    const title = el('b', 'hub-title', mode === 'wardrobe' ? '👕 Гардероб' : cre ? '🪐 Творческий режим' : st.opt === 'klet2' ? '🟢 Клеточки' : st.opt === 'hole2' ? '🕳️ Чёрная дыра 2' : st.opt === 'umode' ? '🏟️ Арена' : st.opt === 'board' ? '❌ Крестики-нолики' : '🌍 ' + (EXTRA_WORLDS[st.opt]?.title || 'Мой мир D37'));
     const stat = el('span', 'hub-stat', '');
     const full = el('button', 'hub-full', '⛶'); full.type = 'button'; full.title = 'На весь экран'; full.setAttribute('aria-label', 'На весь экран');
     full.addEventListener('click', () => toggleFull(box));
@@ -618,7 +619,7 @@
     const room = st.sub && !st.sub.startsWith('v-');
     // cellexit: выход из клетки ведёт на новую планету — экран загрузки про неё и про существо (не про племя: рубить и крафт — потом)
     const trip = mode === 'play' && st.tripNew;
-    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : trip ? 'Твой род на новой планете' + (st.tripKind ? ' — ' + st.tripKind : '') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
+    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : st.opt === 'board' ? (room ? 'Садимся за стол' : 'Открываем «Крестики-нолики»') : st.opt === 'umode' ? (room ? 'Идём в комнату' : 'Открываем арену') : trip ? 'Твой род на новой планете' + (st.tripKind ? ' — ' + st.tripKind : '') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
     const ph = el('div', 'hub-ph', 'Загружаем движок');
     const barO = el('div', 'hub-pb'), barI = el('i', '');
     barO.appendChild(barI);
@@ -669,7 +670,7 @@
     const v = p.phase === 'wasm' ? k * 60 : p.phase === 'gpu' ? 60 + k * 10 : 70 + k * 29;
     ui.barI.style.width = v.toFixed(1) + '%';
     ui.pct.textContent = Math.round(v) + '%' + (p.phase === 'wasm' && p.total > 0 ? ' · ' + (p.done / 1048576).toFixed(1) + ' из ' + (p.total / 1048576).toFixed(1) + ' МБ' : '');
-    ui.ph.textContent = p.phase === 'world' && (st.opt === 'klet2' || st.opt === 'hole2' || st.opt === 'umode') ? 'Готовим арену' : PHASES[p.phase] || '…';
+    ui.ph.textContent = p.phase === 'world' && (st.opt === 'klet2' || st.opt === 'hole2' || st.opt === 'umode') ? 'Готовим арену' : p.phase === 'world' && st.opt === 'board' ? 'Готовим стол' : PHASES[p.phase] || '…';
   }
   function showError(code, msg){
     if (!ui) return;

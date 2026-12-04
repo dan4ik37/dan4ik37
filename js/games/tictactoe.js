@@ -36,6 +36,8 @@
     return minimax(T.board.slice(), 'O', 0).idx;
   }
 
+  // R-LATE-1204-01: тот же стол на нашем движке (боты на пустых местах, комната в списке, вход по коду); откат — ENGINE_BOARD = false
+  const engineBoard = () => { try { return typeof ENGINE_BOARD !== 'undefined' && !!ENGINE_BOARD; } catch (e) { return false; } };
   function renderSetup(){
     let lvl = 'normal';
     try { lvl = localStorage.getItem('d37_ttt_level') || 'normal'; } catch (e) {}
@@ -44,6 +46,7 @@
         <div class="ct-row"><span>Соперник</span><div class="ct-opts">${Object.entries(LEVELS).map(([k, l]) => `<button class="ct-opt${k === lvl ? ' active' : ''}" data-l="${k}">${l}</button>`).join('')}</div></div>
         <button class="ct-start" id="tStart">▶ Играть</button>
         <button class="ct-duel-btn" id="tOnline">👥 Играть с другом онлайн</button>
+        ${engineBoard() ? '<div class="ct-row"><span>На движке D37</span></div><a class="ct-duel-btn" id="tEngineRooms" href="/hub/mode/e-board">👥 Играть с людьми</a><a class="ct-duel-btn" id="tEngine" href="/hub/play/board">🤖 Один, с ботами</a><a class="ct-duel-btn" id="tEngineDuo" href="/hub/play/board/v-duo">🧑‍🤝‍🧑 Вдвоём на одном экране</a>' : ''}
         <div class="ct-stats">Побед над ботом: <b>${st.wins || 0}</b> · Игр: <b>${st.plays || 0}</b></div>
       </div>`;
     root.querySelectorAll('.ct-opt').forEach(b => b.onclick = () => {

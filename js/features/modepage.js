@@ -29,7 +29,8 @@
     'e-play': { tile: 'play', join: '', rules: '' },
     'e-creative': { tile: 'creative', join: '', rules: '' },
     'e-klet': { tile: 'klet', join: 'klet2', rules: '/games/kletochki' },
-    'e-hole2': { tile: 'hole2', join: 'hole2', rules: '/games/hole', img: 'img/games/hole.png' },   // T-176 S3: «Чёрная дыра 2» движка, комнаты — как у klet2
+    'e-hole2': { tile: 'hole2', join: 'hole2', rules: '/games/hole', img: 'img/games/hole.png' },
+    'e-board': { tile: 'board', join: 'board', rules: '/games/ttt', img: 'img/games/ttt.png' },   // R-LATE-1204-01 тип 1: настольные на движке (sys/board), первая — «Крестики-нолики»; плитка — только при ENGINE_BOARD   // T-176 S3: «Чёрная дыра 2» движка, комнаты — как у klet2
   };
   M.href = id => '/hub/mode/' + encodeURIComponent(id);
   const ageMax = () => { let g = 'unknown'; try { g = window.D37Age ? window.D37Age.group() : 'unknown'; } catch (e) {} return g === 'teen16' || g === 'adult' ? 16 : 12; };

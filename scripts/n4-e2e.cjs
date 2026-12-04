@@ -21,6 +21,16 @@ const DIAG = `(D37JoinP2P.diag() || {})`;
 const MARKS = `(() => { const h = D37Hub._st.h, a = h && h.state && h.state.app; let p = {}; try { p = JSON.parse(a.planet_stats()); } catch (e) {}
   const g = h.gameStats() || {}, s = h.stats() || {}, j = D37JoinP2P.state() || {};
   return { radius: p.radius_m, parts: g.parts, drops: g.drops, chars: s.characters, links: j.links | 0, host: !!j.host, failed: j.failed || '', remote: !!(a && a.world_remote && a.world_remote()) }; })()`;
+// lane M 04.12 (release check 03.12: A 26 / B 17 drops): what lies on the ground as the page's own save has it — the home
+// region's `drops` (item @ x,z to the metre), the player's place, the region count — so a mismatch says WHAT differs
+const DROPS = `(() => { try { const b = D37Hub._st.h.save(); const t = new TextDecoder('utf-8', { fatal: false }).decode(b);
+  const i = t.indexOf('drops:'); const seg = i < 0 ? '' : t.slice(i, t.indexOf(']', i) + 1);
+  const list = [...seg.matchAll(/\\("([^"]+)",\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)\\)\\)/g)].map(m => m[1] + '@' + Math.round(+m[2]) + ',' + Math.round(+m[4])).sort();
+  const pl = /player:\\s*\\(([-\\d.e]+),\\s*([-\\d.e]+),\\s*([-\\d.e]+)/.exec(t);
+  const all = [...t.matchAll(/\("([a-z0-9_]+)",\s*\(([-\d.e]+),\s*([-\d.e]+),\s*([-\d.e]+)\)\)/g)].map(m => m[1] + '@' + Math.round(+m[2]) + ',' + Math.round(+m[4])).sort();
+  const byItem = {}; for (const a of all) { const k = a.split('@')[0]; byItem[k] = (byItem[k] || 0) + 1; }
+  let me = null; try { me = JSON.parse(D37Hub._st.h.state.app.stats()).pos.map(Math.round); } catch (e) {}
+  return { n: list.length, list: list.slice(0, 40), allN: all.length, byItem, player: pl ? [Math.round(+pl[1]), Math.round(+pl[3])] : null, pos: me, regions: (t.match(/key:/g) || []).length }; } catch (e) { return { err: String(e).slice(0, 120) }; } })()`;
 const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
 
 (async () => {
@@ -40,8 +50,15 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     };
     const enter = async (p, who) => {
       await p.send('Page.navigate', { url });
-      ok(await p.until(READY, 120000), who + ': сайт загрузился');
-      ok(await p.until(LOADED, 240000), who + ': мир загрузился');
+      const tr = Date.now(), ready = await p.until(READY, 120000);
+      ok(ready, who + ': сайт загрузился', ready ? { ms: Date.now() - tr } : await p.ev(`({ route: location.pathname + location.search, state: document.readyState, Route: !!window.D37Route, Hub: !!window.D37Hub, Join: !!window.D37Join, P2P: !!window.D37JoinP2P, Phone: !!window.D37Phone, pending: performance.getEntriesByType('resource').filter(r => !r.responseEnd).map(r => r.name).slice(0, 5) })`).catch(e => ({ evalFail: String(e).slice(0, 200) })));
+      const t0 = Date.now(), loaded = await p.until(LOADED, 240000);
+      // lane M 04.12 (release check: «page C not loading»): when a page does not load, say where it stands
+      const why = loaded ? { ms: Date.now() - t0 } : await p.ev(`(() => { try { const st = D37Hub._st, h = st.h, s = h && h.state; return { route: location.pathname + location.search,
+        hub: !!h, frames: s && s.frames, loaded: s && s.loaded, error: s && s.error && String(s.error).slice(0, 300), errors: (st.errors || []).slice(-4), log: s && s.log && s.log.slice(-10),
+        p2p: (window.D37JoinP2P && D37JoinP2P.diag && D37JoinP2P.diag()) || null, mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+        errs: (window.__errs || []).slice(-4) }; } catch (e) { return { x: String(e).slice(0, 200) }; } })()`).catch(e => ({ evalFail: String(e).slice(0, 200) }));
+      ok(loaded, who + ': мир загрузился', why);
       ok(await p.ev('!!(D37Hub._st.h.net && D37Hub._st.h.net.worldOk && D37Hub._st.h.net.worldOk())'), who + ': движок умеет хозяина мира (worldOk)');
     };
 
@@ -61,7 +78,9 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     ok(/p2p member/.test(await B.ev('D37Hub.debugLine()')), 'B: строка F3 с диагностикой', await B.ev('D37Hub.debugLine()'));
     await sleep(10000);
     const mA = await A.ev(MARKS), mB = await B.ev(MARKS);
-    ok(mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops, 'A и B: один мир — та же планета, те же постройки и предметы на земле', { a: mA, b: mB });
+    const sameAB = mA.radius > 0 && mA.radius === mB.radius && mA.parts === mB.parts && mA.drops === mB.drops;
+    console.log('    drops A ' + JSON.stringify(await A.ev(DROPS)) + ' | drops B ' + JSON.stringify(await B.ev(DROPS)));
+    ok(sameAB, 'A и B: один мир — та же планета, те же постройки и предметы на земле', sameAB ? { a: mA, b: mB } : { a: mA, b: mB, dropsA: await A.ev(DROPS), dropsB: await B.ev(DROPS) });
     ok(await B.until(`(() => { const d = ${DIAG}; return !d.cause && (D37JoinP2P.state() || {}).links >= 1; })()`, 2000), 'B: через 10 с всё ещё в мире A');
 
     // ═══ 2б. мир считает хозяин (lane C 03.12, продолжение lane N): страница читает состояние власти движка (mode_state:
@@ -70,7 +89,7 @@ const rndCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23
     const MS = `(() => { try { return JSON.parse(D37Hub._st.h.state.app.mode_state() || '{}'); } catch (e) { return { err: String(e) }; } })()`;
     const sA = await A.ev(MS), sB = await B.ev(MS);
     ok(sA.game === 'world' && sA.p2p && sA.p2p.role === 'host' && sA.p2p.auth === true, 'A: mode_state — общий мир, хозяин, власть включена', sA);
-    ok(sB.game === 'world' && sB.p2p && sB.p2p.role === 'member' && sB.p2p.host === sA.p2p.me && sB.authority && sB.authority.on === true, 'B: mode_state — участник, хозяин = A, власть включена', sB);
+    ok(sB.game === 'world' && sB.p2p && sB.p2p.role === 'member' && sB.p2p.host === (sA.p2p || {}).me && sB.authority && sB.authority.on === true, 'B: mode_state — участник, хозяин = A, власть включена', sB);
     const PL = `(() => { const g = D37Hub._st.h.gameStats() || {}; return g.items | 0; })()`;
     const items0 = await B.ev(PL), fix0 = (sB.authority || {}).pocketFixes | 0;
     const said = await B.ev(`String(D37Hub._st.h.state.app.admin('game give plank 50'))`).catch(e => 'throw ' + e.message);
