@@ -616,7 +616,9 @@
     const cells = st.opt === 'klet2';
     const hole = st.opt === 'hole2';
     const room = st.sub && !st.sub.startsWith('v-');
-    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
+    // cellexit: выход из клетки ведёт на новую планету — экран загрузки про неё и про существо (не про племя: рубить и крафт — потом)
+    const trip = mode === 'play' && st.tripNew;
+    const lt = el('div', 'hub-lt', mode === 'wardrobe' ? 'Открываем гардероб' : cre ? 'Летим в творческий мир' : cells || hole ? (room ? 'Идём в комнату' : cells ? 'Открываем «Клеточки»' : 'Открываем «Чёрную дыру 2»') : trip ? 'Твой род на новой планете' + (st.tripKind ? ' — ' + st.tripKind : '') : st.opt === 'new' ? 'Рождается новый мир' : st.opt === 'orbit' ? 'Летим к твоему миру' : 'Идём в твой мир');
     const ph = el('div', 'hub-ph', 'Загружаем движок');
     const barO = el('div', 'hub-pb'), barI = el('i', '');
     barO.appendChild(barI);
@@ -624,7 +626,8 @@
     const arenaTip = cells
       ? (touchDev() ? 'Джойстик — движение. Кнопки справа — разделиться и выбросить массу.' : 'WASD — движение, пробел — разделиться, E или ЛКМ — выбросить массу.')
       : hole ? (touchDev() ? 'Джойстик — движение. Кнопки справа — рывок и бросок спутника.' : 'WASD — движение, пробел — рывок, E или ЛКМ — бросить спутник.') : '';
-    const tip = el('div', 'hub-tip', arenaTip || (mode === 'wardrobe' ? 'Только персонаж — без мира, поэтому быстро. Образ сохранится сам.' : mode === 'play'
+    const tripTip = trip ? (touchDev() ? 'Ты — существо в воде. Слева — плыть, справа — смотреть. Ешь мелких, отдыхай ночью, найди пару — на сушу род выйдет через поколения.' : 'Ты — существо в воде. W A S D — плыть, мышь — смотреть, ЛКМ — есть. Ешь, отдыхай ночью, найди пару — на сушу род выйдет через поколения.') : '';
+    const tip = el('div', 'hub-tip', arenaTip || tripTip || (mode === 'wardrobe' ? 'Только персонаж — без мира, поэтому быстро. Образ сохранится сам.' : mode === 'play'
       ? (touchDev() ? 'Слева — идти, справа — смотреть. Кнопка ДЕЙСТВИЕ — рубить и брать, СУМКА и РЕМЕСЛО — вещи и крафт.' : 'Нажми на картинку. ЛКМ или E — рубить и брать, Q — сумка, T — ремесло, 1-8 — в руку, ПКМ — поставить.')
       : touchDev() ? 'Слева на экране — идти, справа — смотреть, 🌍 — с орбиты на землю.' : 'Нажми на картинку, чтобы смотреть мышью. W A S D — идти, O — с орбиты на землю, B — гардероб.'));
     const cancel = el('button', 'hub-cancel', 'Отмена'); cancel.type = 'button';
@@ -863,9 +866,10 @@
   }
   // cellexit (владелец 03.12: «старая планета вечно после эволюции из клетки, а мы делали генерируемую новую»): движок после
   // выхода из клетки просит следующую планету цепочки сидов ({t:'travel', to:'planet|<профиль>|<забег>|<вселенная>|<итог клетки>'}).
-  // Мир клетки остаётся копией (слот '<слот>-before-trip'), новая планета открывается новым миром и сразу сохраняется в слот игры —
+  // Мир клетки остаётся копией (одна копия, ключ BEFORE_TRIP), новая планета открывается новым миром и сразу сохраняется в слот игры —
   // «Продолжить» ведёт на неё; старые сохранения домашней планеты открываются как раньше (движок узнаёт мир по сохранению).
   const PLANET_KIND = { ocean: 'океанская', temperate: 'тёплая', cold: 'холодная', arid: 'сухая' };
+  const BEFORE_TRIP = 'cell-before-trip';
   async function travelTo(to){
     to = String(to || '');
     const m = /^planet\|world_random_v3_([a-z]+)@-?\d+\|\d+\|\d+\|/.exec(to);
@@ -873,10 +877,12 @@
     st.tripBusy = true;
     try {
       const bytes = st.h.save();
-      if (okSave(bytes)) await idbPut(slot() + '-before-trip', { bytes, at: Date.now(), gt: Math.round(playSeconds()) });
-      toast('🪐 Новая планета' + (PLANET_KIND[m[1]] ? ' — ' + PLANET_KIND[m[1]] : '') + '. Летим…');
+      // одна страховочная копия мира клетки на всё (не по слоту, нигде не показывается; следующий выход её заменяет)
+      if (okSave(bytes)) await idbPut(BEFORE_TRIP, { bytes, at: Date.now(), gt: Math.round(playSeconds()), slot: slot() });
+      st.tripKind = PLANET_KIND[m[1]] || '';
+      toast('🪐 Новая планета' + (st.tripKind ? ' — ' + st.tripKind : '') + '. Летим…');
       const keep = st.opt === 'new' || st.opt === 'tribe' ? '' : st.opt;
-      try { if (/^\/hub\/play\/(new|tribe)/.test(location.pathname)) history.replaceState(history.state, '', '/hub/play'); } catch (e) {}
+      try { if (/^\/hub\/play\/(new|tribe)\b/.test(location.pathname)) history.replaceState(history.state, '', '/hub/play'); } catch (e) {}
       st.trip = to;
       await close('travel');
       await open('play', keep, '');
