@@ -391,7 +391,7 @@
   let vT = 0;
   function vArm(){
     if (!VLIVE) return;
-    if (vShown()) { if (!vT) vT = setInterval(vTick, 15000); }
+    if (vShown()) { if (!vT) { vT = setInterval(vTick, 15000); vKick(true); } }   // список снова на экране — сразу свежий (не чаще раза в 5 с)
     else if (vT || vkT) { clearInterval(vT); vT = 0; clearTimeout(vkT); vkT = 0; }
   }
   function vTick(){ if (!vShown()) { vArm(); return; } vHook(); svLoad(true).then(vAll); }

@@ -1094,15 +1094,15 @@
     }
     const was = pillEl.hidden;
     pillEl.hidden = !show;
-    clearInterval(pillT); clearTimeout(PD.homeT);
-    if (!show) return;
-    pillUpd(true);
+    clearInterval(pillT);
+    if (!show) { clearTimeout(PD.homeT); return; }
+    pillUpd(was);   // pill() зовут на каждое изменение комнаты (говорит, 🔇) — разметку пересобираем, только если она изменилась
     if (PILL_DRAG) {
-      const ctx = inGame() ? 'g' : 's';
-      if (was || ctx !== PD.ctx) pillPlace();
-      // сайт без своего места: у каждой страницы своя раскладка — место по умолчанию ищем заново, когда страница дорисовалась
-      else if (!PD.pos.s && ctx === 's') pillPos();
-      if (!PD.pos[ctx]) PD.homeT = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag && !PD.pos[PD.ctx]) pillPos(); }, 700);
+      const ctx = inGame() ? 'g' : 's', rk = location.pathname + location.hash;
+      if (was || ctx !== PD.ctx) { PD.rk = rk; pillPlace(); }
+      // без своего места: у каждой страницы своя раскладка — место по умолчанию ищем заново после перехода, когда страница дорисовалась
+      else if (!PD.pos[ctx] && rk !== PD.rk) { PD.rk = rk; pillPos(); }
+      if (!PD.pos[ctx] && (was || PD.homeRk !== rk)) { PD.homeRk = rk; PD.homeT = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag && !PD.pos[PD.ctx]) pillPos(); }, 700); }
     }
     pillT = setInterval(() => pillUpd(false), 1000);
   }
