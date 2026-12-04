@@ -241,6 +241,7 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
     const tL = Date.now();
     const seeC = await C.until(`(${LIST(0)}).includes(${JSON.stringify(NA)}) && (${LIST(0)}).includes(${JSON.stringify(NB.slice(0, 4))})`, 40000);
     ok(seeC, 'C (signed in, not in voice): «Общий» lists A and B', { ms: Date.now() - tJ, list: await C.ev(LIST(0)) });
+    await G.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`);   // phone: the channel list is in the drawer (polling only while it is on screen)
     const seeG = await G.until(`(${LIST(0)}).includes('2 человека в канале')`, 40000);
     ok(seeG, 'G (guest, phone): «Общий» shows «👥 2 человека в канале»', await G.ev(LIST(0)));
     const plural = await C.ev(`[1, 2, 4, 5, 11, 12, 14, 20, 21, 22, 25, 101, 111, 112, 122].map(n => n + ' ' + D37DS.ruPpl(n)).join(', ')`);
@@ -260,7 +261,7 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
     await colShot(A, 'A-pc-dark-list'); await colShot(C, 'C-pc-light-observer');
     await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(600); await B.shot('B-phone-light-list');
     await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`);
-    await G.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(600); await G.shot('G-phone-dark-guest');
+    await sleep(300); await G.shot('G-phone-dark-guest');
     // ═══ (6) polling only while the channel list is on screen; a flood of hints is cheap ═══
     await C.ev(`location.hash = '#/', 1`); await sleep(1500);
     const v1 = await C.ev('D37DS._vtest()'), c0 = calls.length;
