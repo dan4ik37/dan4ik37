@@ -95,6 +95,12 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     // the hub lane's words (R-LATE-1204-01): «Играть с людьми» (the servers), «Один, с ботами», and the shared screen
     const words = await A.ev(`[...document.querySelectorAll('#tEngineRooms, #tEngine, #tEngineDuo')].map(a => a.textContent.trim() + ' → ' + a.getAttribute('href'))`);
     ok(words.length === 3 && /Играть с людьми/.test(words[0]) && /Один, с ботами/.test(words[1]) && /Вдвоём на одном экране/.test(words[2]), 'меню: слова хаба — «Играть с людьми», «Один, с ботами», «Вдвоём на одном экране»', words);
+    // the reference: the old JS game's own board (the engine table is judged next to it)
+    await A.ev(`document.querySelector('#tStart').click(), 1`);
+    await sleep(1500);
+    await A.ev(`(() => { const b = document.querySelectorAll('.tt-cell'); if (b[4]) b[4].click(); return b.length; })()`);
+    await sleep(1500);
+    await A.shot('board_ref_old_js_pc_dark.png');
     await A.send('Page.navigate', { url: site.base + '/hub/mode/e-board' });
     ok(await A.until(`/Крестики-нолики/.test(document.body.innerText) && /Играть с людьми/.test(document.body.innerText)`, 40000), 'страница режима /hub/mode/e-board: название и «Играть с людьми»', await A.ev(`document.body.innerText.slice(0, 300)`));
     await A.shot('board_mode_page_pc_dark.png');
