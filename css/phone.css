@@ -42,6 +42,9 @@ html.s3-open .call-pill{top:calc(env(safe-area-inset-top) + 48px)}
 @media (pointer:coarse){.call-pill .cp-min{width:28px;height:28px}}
 .call-pill:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .call-pill .cp-pp{flex:none;margin-left:-4px;color:rgba(255,255,255,.85)}
+/* панель «голос подключён» колонки каналов на виду — плашка не дублирует её (как в Дискорде); долгое нажатие — отклик до отпускания */
+.call-pill.cp-dup{display:none}
+.call-pill.cp-free.cp-lp{transform:scale(.94);transition:transform .12s}
 .mv-call .mv-cbtn{background:#16a34a}
 /* мир: кнопка телефона в панели и переключатель чата «🏠 сервер / 🌍 весь мир» */
 .mir-phone{position:relative}
