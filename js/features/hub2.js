@@ -32,20 +32,21 @@
     'e-klet': { tile: 'klet', title: 'Клеточки', icon: '🟢', tag: 'Ешь и расти · серверы', desc: 'Ешь, расти, делись — на движке D37: на сервере с людьми и друзьями, а пока людей мало — с ботами.', art: 'kletochki', pic: 'img/games/kletochki.png', join: 'klet2', g: 'linear-gradient(135deg,#065f46,#10b981)' },
     'e-hole2': { tile: 'hole2', title: 'Чёрная дыра 2', icon: '🕳️', tag: 'Глотай всё вокруг · серверы', desc: 'Глотай всё вокруг и расти — на движке D37: на сервере с людьми и друзьями, а пока людей мало — с ботами.', join: 'hole2', g: 'radial-gradient(circle at 50% 55%,#fde68a 0 18%,#f97316 34%,#7c3aed 62%,#1e1b4b 100%)' },   // открытка «Чёрной дыры» — тёмный овал на тёмном: вместо неё яркий фон и значок
   };
-  // где рисунок на открытке img/games/<id>.png: [x, y, ширина, высота, цвет рамки]; цвет — самый светлый тон фона открытки вокруг рисунка:
-  // рисунок кладётся в режиме «светлее» (mix-blend-mode: lighten), поэтому фон открытки сливается с рамкой без шва; считает scripts-разбор картинок (границы
-  // самого большого яркого пятна справа от текста), у четырёх открыток с подписью вплотную — поправлено руками
-  const ART = {'2048':[782,148,335,335,'411539'],arena:[782,203,335,225,'3d1436'],balda:[794,119,406,391,'2a201a'],blocks:[838,134,305,362,'331a3a'],bricks:[782,147,336,336,'411539'],bubbles:[861,147,256,336,'44153b'],cannon:[790,148,320,335,'411539'],catch:[807,148,286,335,'401538'],checkers:[782,148,343,349,'42163a'],chervyachki:[791,147,334,328,'0f1124'],chess:[851,148,200,335,'3f1437'],cities:[782,148,335,335,'411539'],colorjump:[783,148,334,335,'411539'],cuberun:[782,147,335,336,'411539'],darts:[782,147,335,336,'411539'],descent:[860,235,179,161,'371331'],domino:[780,185,420,257,'401638'],drone:[788,164,324,302,'401538'],durak:[783,148,335,335,'411539'],emoji:[782,141,335,347,'411539'],evolve:[788,149,324,334,'411539'],fifteen:[782,147,335,336,'411539'],fillword:[782,105,418,395,'411539'],flip:[782,147,335,336,'411539'],freecell:[782,148,335,335,'411539'],gates:[851,147,200,336,'3f1437'],guess:[802,148,299,335,'411539'],hole:[782,215,335,171,'381d43'],horde:[780,149,341,333,'411539'],jumper:[784,154,333,324,'411539'],kletochki:[774,138,426,359,'31152d'],kosynka:[781,168,418,294,'42153a'],krokodil:[784,141,405,341,'43153a'],kubomir:[838,153,303,322,'411539'],lights:[842,147,216,336,'3f1437'],lock:[788,148,324,335,'411539'],ludo:[793,147,313,336,'411539'],mahjong:[816,148,268,335,'401538'],memory:[806,136,290,358,'411539'],miner:[788,147,324,335,'411539'],nardy:[782,147,335,336,'411539'],parking:[782,199,335,212,'391737'],pauk:[787,148,327,334,'411539'],pegs:[777,142,346,346,'411839'],pet:[787,168,190,160,'291227'],planet:[808,173,286,286,'3f1437'],planets:[808,173,286,286,'3f1437'],podzem:[782,113,418,395,'411539'],pool:[782,148,335,335,'411539'],popit:[782,148,335,335,'411539'],pour:[806,147,290,336,'401538'],raid:[782,147,335,288,'3e1538'],reaction:[850,153,201,325,'3e1437'],repeat:[777,226,346,257,'421d43'],riddles:[772,145,358,340,'411539'],road:[783,184,334,263,'3e1437'],sea:[782,159,336,313,'401538'],shield:[793,149,313,333,'411539'],slice:[783,148,335,335,'411539'],sling:[820,147,260,337,'401538'],snake:[782,148,335,335,'411539'],spinner:[782,150,335,331,'411539'],studio3d:[782,147,336,336,'411539'],sudoku:[782,115,418,395,'45153c'],td:[782,148,335,335,'411539'],terra:[782,159,335,313,'401538'],tiles:[782,148,352,351,'43163a'],tower:[782,154,335,324,'411539'],ttt:[782,147,335,336,'411539'],twolanes:[782,244,336,133,'371332'],unity:[805,147,291,336,'401538'],uno:[806,136,290,358,'411539'],watersort:[782,159,335,313,'401538'],words:[782,147,335,336,'411539'],world:[782,148,335,335,'411539'],zigzag:[850,153,201,325,'3e1437']};
+  // Рисунки игр: img/hub/art/<id>.webp — рисунок, вырезанный из открытки img/games/<id>.png (без фона, названия и нарисованной кнопки;
+  // до 220 px, 2–12 КБ — вместо открытки в 100 КБ на каждую карточку). Таблица: [тон рисунка 0–360, 1 — рисунок-картинка с углами
+  // (поле игры), 0 — значок]. Фон карточки — яркий цвет рядом с тоном рисунка: одинаково в тёмной и светлой теме.
+  const ART = {'2048':[74,0],arena:[49,0],balda:[44,1],blocks:[238,1],bricks:[18,0],bubbles:[270,0],cannon:[8,0],catch:[33,0],checkers:[309,0],chervyachki:[234,1],chess:[250,0],cities:[179,0],colorjump:[34,0],cuberun:[18,0],darts:[350,0],descent:[0,0],domino:[43,0],drone:[28,0],durak:[250,0],emoji:[33,0],evolve:[133,0],fifteen:[197,0],fillword:[71,1],flip:[231,0],freecell:[250,0],gates:[30,0],guess:[263,0],hole:[276,0],horde:[192,0],jumper:[28,0],kletochki:[168,1],kosynka:[1,0],krokodil:[77,0],kubomir:[126,0],lights:[47,0],lock:[41,0],ludo:[274,0],mahjong:[320,0],memory:[301,0],miner:[303,0],nardy:[350,0],parking:[343,0],pauk:[250,0],pegs:[300,0],pet:[250,0],planet:[31,0],planets:[31,0],podzem:[179,1],pool:[250,0],popit:[265,0],pour:[212,0],raid:[274,0],reaction:[24,0],repeat:[277,0],riddles:[323,0],road:[26,0],sea:[286,0],shield:[212,0],slice:[42,0],sling:[2,0],snake:[146,0],spinner:[221,0],studio3d:[18,0],sudoku:[225,1],td:[333,0],terra:[104,0],tiles:[300,0],tower:[24,0],ttt:[345,0],twolanes:[353,0],unity:[313,0],uno:[301,0],watersort:[1,0],words:[197,0],world:[179,0],zigzag:[24,0]};
   // короткая подпись под названием (без неё — начало описания игры, одной строкой)
   const TAGS = { world: 'Онлайн-город с играми', planet: 'Круглая планета в 3D', terra: 'Копай, насыпай, летай', kubomir: 'Свой мир из кубиков', horde: 'Выживи с друзьями',
     chess: 'Онлайн и с ботом', words: 'Слово дня', durak: 'До 4 игроков', studio3d: 'Свой 3D-мир со скриптами', unity: 'Игры игроков на Unity', photo: 'Обрежь, поправь, подпиши' };
   // без картинки-открытки (значок на цвете)
   const NO_ART = new Set(['studio', 'wardrobe', 'clicker', 'quiz', 'wheel', 'random', 'typing', 'photo', 'cps', 'fonts', 'sprites']);
   const ROWS = [
-    { id: 'world', title: 'Наш мир', items: ['e-play', 'e-creative', 'world', 'planet', 'terra'] },
-    { id: 'modes', title: 'Режимы', items: ['e-klet', 'e-hole2', 'kubomir', 'horde', 'arena', 'raid', 'podzem', 'chervyachki', 'td', 'krokodil'], all: '/play', allText: 'Все →' },
-    { id: 'mini', title: 'Мини-игры', items: ['chess', 'words', 'durak', '2048', 'uno', 'sudoku', 'checkers', 'pool', 'sea', 'snake', 'miner', 'kosynka'], all: '/play' },
+    { id: 'world', title: 'Наш мир', items: ['e-play', 'e-creative', 'world', 'kubomir', 'planet', 'terra', 'podzem'] },
+    { id: 'modes', title: 'Режимы', items: ['e-klet', 'e-hole2', 'horde', 'arena', 'raid', 'chervyachki', 'td', 'krokodil'], all: '/play', allText: 'Все →' },
+    { id: 'mini', title: 'Мини-игры', items: ['chess', 'words', 'durak', '2048', 'uno', 'sudoku', 'domino', 'sea', 'snake', 'ludo', 'mahjong', 'kosynka'], all: '/play' },
   ];
+
 
   // ═══ Что за игра (режим движка или игра сайта) → данные карточки ═══
   function item(id){
@@ -59,26 +60,21 @@
   function nowCount(it){
     try { const M = root.D37Mode; return M && M._playing ? M._playing({ id: it.id, join: it.join || '', actG: it.actG || '', kind: it.join ? 'engine' : 'site' }).length : 0; } catch (e) { return 0; }
   }
-  // Рисунок открытки в рамку: рамка (карточка 4:3 или картинка страницы 16:9) красится цветом фона открытки, рисунок целиком
-  // вписывается по центру (не больше 84 % рамки) — ничего не обрезано и нет чужого текста. Нет записи в ART — false.
+  // Рисунок игры в рамку (карточка 4:3 или картинка страницы 16:9): цветной фон и рисунок целиком по центру. Нет записи в ART — false.
+  const artBg = hue => 'radial-gradient(120% 90% at 80% 0%,rgba(255,255,255,.22),transparent 55%),linear-gradient(135deg,hsl(' + ((hue + 40) % 360) + ' 62% 38%),hsl(' + ((hue + 72) % 360) + ' 64% 20%))';
   function art(box, id, aspect, lazy){
     const a = Object.hasOwn(ART, id) ? ART[id] : null; if (!a) return false;
-    const [x, y, w, h, bg] = a, wide = w / h > aspect;
-    box.style.background = '#' + bg;
-    const spr = el('span', 'hv-spr');
-    spr.style.aspectRatio = w + ' / ' + h;
-    if (wide) spr.style.width = '84%'; else spr.style.height = '84%';
-    const im = el('img'); im.alt = ''; im.decoding = 'async'; if (lazy !== false) im.loading = 'lazy';
-    im.style.width = (1200 / w * 100).toFixed(2) + '%'; im.style.height = (630 / h * 100).toFixed(2) + '%';
-    im.style.left = (-x / w * 100).toFixed(2) + '%'; im.style.top = (-y / h * 100).toFixed(2) + '%';
-    im.addEventListener('load', () => box.classList.add('has')); im.addEventListener('error', () => { spr.remove(); box.style.background = ''; });
-    im.src = 'img/games/' + id + '.png';
-    spr.appendChild(im); box.appendChild(spr);
+    box.style.background = artBg(a[0]);
+    const im = el('img', 'hv-art' + (a[1] ? ' hv-art-sc' : '')); im.alt = ''; im.decoding = 'async'; if (lazy !== false) im.loading = 'lazy';
+    im.addEventListener('load', () => box.classList.add('has')); im.addEventListener('error', () => im.remove());
+    im.src = 'img/hub/art/' + id + '.webp';
+    box.appendChild(im);
     return true;
   }
   function cover(it){
     const cov = el('span', 'hv-cov');
-    if (it.g) cov.style.background = it.g; else if (it.color) cov.style.setProperty('--gc', it.color);
+    // свой цвет режима; у игры без рисунка (инструменты) — яркий фон по её id, значок сверху
+    if (it.g) cov.style.background = it.g; else if (!it.art || !Object.hasOwn(ART, it.art)) { let h = 0; for (const ch of String(it.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; cov.style.background = artBg(h % 360); }
     cov.appendChild(el('span', 'hv-emo', it.icon));
     if (it.shot) {
       const im = el('img', 'hv-shot'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async';
@@ -298,7 +294,7 @@
       const { sec, strip } = section('make', 'Творчество');
       const st = (h && h.TILES || []).find(t => t.id === 'studio');
       if (st) strip.appendChild(tool('studio', st.icon, st.title, st.sub, st.href, 'linear-gradient(135deg,#9a3412,#f59e0b)'));
-      for (const id of ['studio3d', 'unity', 'photo']) { const it = item(id); if (it && !(st && st.href === '/play/' + id)) strip.appendChild(card(it)); }
+      for (const id of ['studio3d', 'unity', 'photo', 'sprites', 'fonts']) { const it = item(id); if (it && !(st && st.href === '/play/' + id)) strip.appendChild(card(it)); }
       strip.appendChild(tool('wardrobe', '👕', 'Гардероб', 'Девочка, мальчик или манекен', '/hub/wardrobe', 'linear-gradient(135deg,#be185d,#f472b6)'));
       wrap.appendChild(sec);
     }
@@ -320,5 +316,5 @@
     root.addEventListener('d37:route', onRoute);
   }
 
-  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, ENGINE, ROWS, ART };
+  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, artBg, ENGINE, ROWS, ART };
 })();

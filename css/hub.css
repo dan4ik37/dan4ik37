@@ -535,9 +535,6 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 
 /* ── HUB V2, проход критика (04.12) ── */
 /* рисунок открытки в рамке: вписан целиком, по центру (js/features/hub2.js art) */
-.hv-spr{position:relative;display:block;overflow:hidden;max-width:84%;max-height:84%}
-.hv-spr img{position:absolute;max-width:none;display:block;mix-blend-mode:lighten}
-.md2 .md-pic .hv-spr img{inset:auto;object-fit:fill}
 .md2 .md-pic.md-pic-art{border-color:var(--line)}
 /* место под плавающую плашку сайта (счётчик в левом верхнем углу): меню и страница игры начинаются ниже неё */
 @media (max-width:1560px){#hub-page .hub.wrap.hv,#hub-page .hub.wrap.md2,#hub-page .hub.wrap.hub-lobby{padding-top:34px}}
@@ -613,3 +610,9 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
   .hv-util-t[data-short]{font-size:0}
   .hv-util-t[data-short]::after{content:attr(data-short);font-size:11.5px}
 }
+/* рисунок игры на цветном фоне (js/features/hub2.js art): целиком, по центру */
+.hv-cov img.hv-art,.md2 .md-pic img.hv-art{position:relative;inset:auto;width:auto;height:auto;max-width:78%;max-height:78%;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
+.hv-cont .hv-cov img.hv-art{max-width:82%;max-height:82%;filter:none}
+img.hv-art-sc{border-radius:8px}
+.md2 .md-pic img.hv-art{max-width:70%;max-height:76%}
+.hv-cov{border-color:transparent}
