@@ -1069,12 +1069,14 @@
     const n = people().length, R = S.room;
     const vb = VOICE_BAR && S.kind === 'voice', mini = PILL_DRAG && pillEl.classList.contains('cp-mini');
     PD.wide = wideBar();
-    const t = `${S.t0 && S.state === 'live' ? clock() : ''}${n > 1 ? ` · ${n} 👥` : ''}`;
+    // число людей — белым значком (эмодзи 👥 на зелёном читался плохо: фиолетовый на зелёном)
+    const t = `${S.t0 && S.state === 'live' ? clock() : ''}${n > 1 ? ` · ${n}` : ''}`;
+    const pp = n > 1 ? `<svg class="cp-pp" viewBox="0 0 20 16" width="16" height="13" aria-label="человек в разговоре" role="img"><circle cx="7" cy="4.5" r="3.2" fill="currentColor"/><path d="M1 15c0-3.6 2.7-6 6-6s6 2.4 6 6z" fill="currentColor"/><circle cx="14.2" cy="5" r="2.6" fill="currentColor" opacity=".75"/><path d="M13.6 9.2c3 .1 5.4 2.3 5.4 5.8h-4.7c0-2.3-.3-4.2-.7-5.8z" fill="currentColor" opacity=".75"/></svg>` : '';
     // имя: у голосового — название канала («Общий»), без « · Денчик37» (иначе на телефоне видно «Общи…»)
     const nm = S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : (PILL_DRAG && vb && S.spec?.name) || S.title);
     const h = mini
       ? `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><span class="cp-ic" aria-hidden="true">${vb ? '🔊' : '📞'}</span>${R?.mute ? '<span class="cp-mm" aria-hidden="true">🔇</span>' : ''}`
-      : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${nm}</b><span class="cp-t"></span><button type="button" data-p="mute" title="Микрофон" aria-label="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb && (!PILL_DRAG || PD.wide) ? `<button type="button" data-p="deaf" title="Звук собеседников" aria-label="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="mini" class="cp-min" title="Свернуть в кнопку (или долгое нажатие)" aria-label="Свернуть в кнопку">–</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}" aria-label="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
+      : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${nm}</b><span class="cp-t"></span>${pp}<button type="button" data-p="mute" title="Микрофон" aria-label="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb && (!PILL_DRAG || PD.wide) ? `<button type="button" data-p="deaf" title="Звук собеседников" aria-label="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="mini" class="cp-min" title="Свернуть в кнопку (или долгое нажатие)" aria-label="Свернуть в кнопку">–</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}" aria-label="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
     if (force || h !== pillEl._h) { pillEl._h = h; pillEl.innerHTML = h; }
     const te = pillEl.querySelector('.cp-t'); if (te && te.textContent !== t) te.textContent = t;
     // ширина меняется (имя, часы, число людей): плашка у края не должна вылезать за экран — своё место пересчитать
