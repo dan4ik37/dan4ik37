@@ -73,7 +73,7 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     ok(await B.until(LOADED, 300000), 'B: стол загрузился');
     const nP = k => `(() => { const s = ${ST}; return s.online && s.last && s.last.people === ${k} && s.last.phase === 'playing'; })()`;
     ok(await B.until(nP(2), 60000) && await A.until(nP(2), 20000), 'A и B за одним столом: по 2 человека', { a: (await A.ev(ST)).last, b: (await B.ev(ST)).last });
-    // B takes the bot's seat (at once on a fresh board, else at the next round): its slot in the state line
+    // B takes the bot's seat at once (drop-in, engine rules::Table::add_peer 04.12): its slot in the state line
     ok(await B.until(`(${MS}).slot >= 0`, 40000), 'B: сел за стол (место бота)', await B.ev(MS));
     // moves from both pages: whoever's turn it is taps a free cell; the tables' hash marks agree
     for (let k = 0; k < 3; k++) for (const i of [4, 0, 8, 2, 6, 1, 3, 5, 7]) { for (const p of [A, B]) await p.ev(CELL(i)); await sleep(450); }
