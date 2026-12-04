@@ -387,7 +387,18 @@
   // или открытое 📱 «Сообщества»; и у списка есть место на экране. Иначе таймер стоит.
   const vRoute = () => { try { return /^#\/chat(\/|$)/.test(window.D37Route?.hash?.() || location.hash || ''); } catch (er) { return false; } };
   const vPhone = () => { try { return !!P.isOpen?.() && String(P.path?.() || '').split('/')[0] === 'comm'; } catch (er) { return false; } };
-  const vShown = () => !document.hidden && (vRoute() || vPhone()) && [...document.querySelectorAll('.ds-chans .ds-vppl')].some(b => b.getClientRects().length > 0);
+  // на экране по-настоящему: не меньше половины списка в окне (выдвижная колонка телефона, задвинутая на -340 px, — нет) и в середине
+  // видимой части — сам список, а не то, что его накрыло (📱 поверх страницы)
+  function onScreen(el){
+    const r = el.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight;
+    if (r.width < 2 || r.height < 2) return false;
+    const ix = Math.min(r.right, W) - Math.max(r.left, 0), iy = Math.min(r.bottom, H) - Math.max(r.top, 0);
+    if (ix <= 0 || iy <= 0 || ix * iy < 0.5 * Math.min(r.width * r.height, W * H)) return false;
+    const cx = (Math.max(r.left, 0) + Math.min(r.right, W)) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, H)) / 2;
+    for (const t of document.elementsFromPoint(cx, cy)) { if (t.closest?.('.call-pill')) continue; return el.contains(t) || t.contains(el); }
+    return false;
+  }
+  const vShown = () => !document.hidden && (vRoute() || vPhone()) && [...document.querySelectorAll('.ds-chans')].some(b => b.querySelector('.ds-vppl') && onScreen(b));
   let vT = 0;
   function vArm(){
     if (!VLIVE) return;
@@ -414,6 +425,10 @@
     window.addEventListener('d37:vhint', () => vKick(true));
     window.addEventListener('d37:voice', vAll);   // свой канал: кольцо «говорит» и 🔇 — сразу, без перерисовки всей колонки
     window.addEventListener('d37:route', () => setTimeout(vArm, 120));   // ушёл со страницы чата — таймер стоп, пришёл — снова
+    // телефон: колонку каналов выдвинули / задвинули (☰, свайп) — без смены адреса; проверяем после анимации
+    let vaT = 0; const vArmSoon = () => { clearTimeout(vaT); vaT = setTimeout(vArm, 60); };
+    document.addEventListener('transitionend', ev => { if (ev.target?.classList?.contains('ds-side')) vArmSoon(); }, true);
+    document.addEventListener('click', () => { clearTimeout(vaT); vaT = setTimeout(vArm, 320); }, true);
     document.addEventListener('visibilitychange', () => { vArm(); if (!document.hidden) vKick(true); });
   }
   // старый путь (VOICE_LIVE_LIST = false): пока открыт #/chat и вкладка видна — раз в 25 с
