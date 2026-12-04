@@ -41,6 +41,9 @@ const NOSCROLL = `document.documentElement.scrollWidth <= window.innerWidth + 1`
     ok(await A.until(`(${MS}).hash !== ${JSON.stringify(h0)}`, 8000), 'A: стол изменился (ход + ответ бота)');
     await sleep(1500);
     await A.shot('board_solo_pc_dark.png');
+    // the site's three bot levels, ported (engine rules::Level): a solo table takes «hard» (the unbeatable minimax)
+    const lv = await A.ev(`String(D37Hub._st.h.state.app.admin('game board level hard'))`).catch(e => 'throw ' + e.message);
+    ok(!/^отказ|error|throw|unknown/i.test(lv), 'A: уровень ботов «Непобедимый» на столе одного (game board level hard)', lv);
     // a round to its end: tap free cells until the round number grows (the bot answers each move)
     const r0 = (await A.ev(MS)).round | 0;
     for (let k = 0; k < 12 && ((await A.ev(MS)).round | 0) === r0; k++) { for (const i of [0, 2, 6, 8, 1, 3, 5, 7]) await A.ev(CELL(i)); await sleep(1200); }
