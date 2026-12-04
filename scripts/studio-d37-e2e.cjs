@@ -6,7 +6,7 @@
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,s8,adv,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,modes,oldshots,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -142,6 +142,8 @@ async function play(B, tag, frames = true){
   ok(await B.ev(`JSON.stringify(window.__s3.ed.SC.toJSON().objects)`) === before, `${tag}: мир в редакторе тот же (игра на движке его не трогает)`);
 }
 
+const FXW = [{"cls": "Effect", "p": {"kind": "magic", "pos": [-9, 1.2, 10], "color": "#d9ff8a"}}, {"cls": "Effect", "p": {"kind": "fountain", "pos": [-4.5, 0.2, 10]}}, {"cls": "Effect", "p": {"kind": "bubbles", "pos": [0, 0.2, 10]}}, {"cls": "Effect", "p": {"kind": "confetti", "pos": [4.5, 0.5, 10]}}, {"cls": "Effect", "p": {"kind": "rain", "pos": [16, 0, 24], "scale": 0.5}}, {"cls": "Effect", "p": {"kind": "snow", "pos": [-16, 0, 24], "scale": 0.5}}, {"cls": "Part", "p": {"pos": [-9, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [-4.5, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [0, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}, {"cls": "Part", "p": {"pos": [4.5, 0.1, 10], "size": [2.4, 0.2, 2.4], "color": "#635f62", "mat": "concrete"}}];
+const GLW = [{"cls": "Part", "p": {"pos": [0, 2, 16], "size": [24, 4, 1], "color": "#c4281c", "mat": "brick"}}, {"cls": "Prefab", "p": {"kind": "tree", "pos": [-7, 0, 13]}}, {"cls": "Prefab", "p": {"kind": "bench", "pos": [6, 0, 13]}}, {"cls": "Part", "p": {"name": "Стекло", "pos": [-6, 2, 9], "size": [4, 4, 0.4], "color": "#b4d2e4", "mat": "glass"}}, {"cls": "Part", "p": {"name": "Лёд", "pos": [-1, 1, 9], "size": [3, 2, 3], "color": "#bfe9ff", "mat": "ice"}}, {"cls": "Part", "p": {"name": "Зона", "pos": [4.5, 1.5, 9], "size": [5, 3, 5], "color": "#22c55e", "mat": "neon", "alpha": 0.6, "collide": false}}, {"cls": "Part", "p": {"name": "Красное", "pos": [10, 2, 9], "size": [3, 4, 0.6], "color": "#ff0000", "alpha": 0.5}}, {"cls": "Part", "p": {"shape": "ball", "pos": [4.5, 1.2, 9], "size": [1.6, 1.6, 1.6], "color": "#f5cd30", "mat": "metal"}}];
 async function run(port){
   const B = await chrome();
   try {
@@ -191,6 +193,83 @@ async function run(port){
         const s2 = await open(B, '#/games/studio3d/new/' + blank, 'заготовка режима ' + blank);
         ok(s2?.gate?.fits === false && (s2.gate.missing || []).some(m => m.startsWith('game.')), `ворота: заготовка режима «${blank}» — на старом движке (режимы игры — следующий этап)`, s2?.gate?.missing);
       }
+    }
+    if (want('modes')) {
+      // lane S: режимы игры без кода, [E] и клик — на НАШЕМ движке (правила режима считает страница, мир — движок)
+      const s1 = await open(B, '#/games/studio3d/new/m-obby', 'режим «Обби»');
+      ok(s1?.gate?.fits === false && s1?.gate?.fits_hosted === true && s1?.r1 === true, 'режимы: заготовка «Обби» — на нашем движке (не хватало только режима игры)', s1?.gate?.missing);
+      ok(await B.ev(`document.querySelector('.s3d-eng')?.textContent.includes('Наш')`), 'режимы: ярлык «⚡ Наш движок»');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), 'режимы: «Обби» играется на нашем движке');
+      ok(await B.until(`${ST}?.mode?.m === 'obby' && !!document.querySelector('.s3d-stage .s3x-mhud')`, 15000), 'режимы: табло режима на экране (🏃 Обби)', await B.ev(`${ST}?.mode`));
+      ok(await B.until(`!!document.querySelector('.s3d-stage .s3x-count')`, 6000), 'режимы: отсчёт перед стартом');
+      await B.shot('mode-obby-count');
+      const p0 = await B.ev(`${ST}?.me`);
+      await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
+      await B.key('KeyW', true); await sleep(700); await B.key('KeyW', false);
+      const p1 = await B.ev(`${ST}?.me`);
+      ok(Array.isArray(p0) && Array.isArray(p1) && Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) < 0.6, 'режимы: на отсчёте персонаж стоит (заморожен)', [p0, p1]);
+      ok(await B.until(`${ST}?.mode?.ph === 'play'`, 12000), 'режимы: раунд начался');
+      await B.key('KeyW', true); await sleep(900); await B.key('KeyW', false);
+      const p2 = await B.ev(`${ST}?.me`);
+      ok(Array.isArray(p2) && Math.hypot(p2[0] - p1[0], p2[2] - p1[2]) > 0.8, 'режимы: после старта персонаж идёт', [p1, p2]);
+      ok(await B.ev(`/Беги|финиш/i.test(document.querySelector('.s3d-stage .s3x-mine')?.textContent || '')`), 'режимы: строка игрока «Беги к 🏁 финишу»');
+      await B.shot('mode-obby-play');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === false`, 15000), 'режимы: «■ Стоп»');
+      ok(await B.ev(`!document.querySelector('.s3x-mhud') && !document.querySelector('.s3x-win')`), 'режимы: табло убрано после «Стоп»');
+      // «Сбор монет»: монетку считает режим, она исчезает в мире движка, в редакторе мир тот же
+      const s2 = await open(B, '#/games/studio3d/new/m-coins', 'режим «Сбор монет»');
+      ok(s2?.r1 === true, 'режимы: «Сбор монет» — на нашем движке', s2?.gate?.missing);
+      const before = await B.ev(`JSON.stringify(window.__s3.ed.SC.toJSON().objects)`);
+      // монетка прямо на точке появления: первое касание после старта
+      await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC, sp = SC.all().find(o => o.cls === 'Spawn'); SC.add('Part', { name: 'Монетка у старта', shape: 'cyl', pos: [sp.pos[0], sp.pos[1] + 1.2, sp.pos[2]], rot: [0, 0, 90], size: [.3, 1.2, 1.2], color: '#f5cd30', mat: 'metal', collide: false, touch: 'coin' }); a.refresh?.(); return 1; })()`);
+      await B.until(`${ST}?.r1 === true`, 8000);
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === true && ${ST}?.mode?.m === 'coins'`, 180000), 'режимы: «Сбор монет» играется на нашем движке');
+      ok(await B.until(`(${ST}?.mode?.me?.s | 0) >= 1`, 20000), 'режимы: монетка у старта собрана — очко у игрока', await B.ev(`${ST}?.mode`));
+      await B.shot('mode-coins');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      await B.until(`${ST}?.playing === false`, 15000);
+      ok((await B.ev(`window.__s3.ed.SC.all().filter(o => o.touch === 'coin').length`)) > 1, 'режимы: монетки в редакторе на месте (игра на движке мир не трогает)');
+      // [E] и клик: дверь с Prompt у точки появления, кнопка с ClickDetector прямо по взгляду
+      await open(B, '#/games/studio3d/new/empty', '[E] и клик');
+      await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC;
+        const d = SC.add('Part', { name: 'Дверь', pos: [2.2, 2, -1], size: [1, 4, 3], color: '#a05a2c', mat: 'wood' });
+        SC.add('Script', { name: 'E', code: 'script.Parent.Prompt("Открыть").Triggered.Connect(() => print("дверь открыта"));' }, d);
+        const b = SC.add('Part', { name: 'Кнопка', pos: [0, 2.2, 3], size: [5, 4, 1], color: '#e11d48' });
+        SC.add('Script', { name: 'клик', code: 'script.Parent.Clicked.Connect(() => print("кнопка нажата"));' }, b);
+        a.refresh?.(); return 1; })()`);
+      ok(await B.until(`${ST}?.r1 === true && (${ST}?.gate?.hosted || []).includes('script.prompt')`, 10000), '[E]: мир со скриптами Prompt и Clicked — на нашем движке', (await B.ev(ST))?.gate?.missing);
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), '[E]: играем на нашем движке');
+      ok(await B.until(`${ST}?.near?.id && !document.querySelector('.s3d-use')?.hidden && /Открыть/.test(document.querySelector('.s3d-use').textContent)`, 15000), '[E]: у двери подсказка «[E] Открыть»', await B.ev(`${ST}?.near`));
+      await B.shot('use-hint');
+      await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
+      await B.key('KeyE', true); await sleep(120); await B.key('KeyE', false);
+      ok(await B.until(`/дверь открыта/.test(document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '')`, 8000), '[E]: клавиша E — скрипт двери сработал');
+      await B.ev(`document.querySelector('.s3d-use').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 1`);
+      await sleep(600);
+      ok((await B.ev(`((document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '').match(/дверь открыта/g) || []).length`)) >= 2, '[E]: кнопка подсказки (палец) — тоже');
+      await B.ev(`(() => { const c = document.querySelector('.s3d-stage canvas'), r = c.getBoundingClientRect(), o = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 7 }; c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); return 1; })()`);
+      ok(await B.until(`/кнопка нажата/.test(document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '')`, 8000), 'клик: по детали на линии взгляда — скрипт Clicked сработал');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      await B.until(`${ST}?.playing === false`, 15000);
+    }
+    if (want('oldshots')) {
+      // lane S: снимки СТАРОГО движка для пар «старый | наш» (наши — d37 play scenarios/studio-camp|fx|glass.ron движка): те же миры
+      const r0 = async (tag, hash, objs) => {
+        await open(B, hash, 'старый движок: ' + tag);
+        if (objs) await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of ${JSON.stringify(objs)}) SC.add(o.cls, o.p); a.refresh?.(); return 1; })()`);
+        await B.ev(`localStorage.setItem('d37_s3_r0_' + (window.__s3.ed.placeId || ''), '1'); document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`!!window.__s3.ed.playing && !${ST}?.playing`, 30000), `старый движок: «${tag}» играется`);
+        await sleep(3500); await B.shot('old-' + tag);
+        await B.ev(`document.querySelector('.s3-play').click(); 1`); await sleep(900);
+      };
+      await r0('camp', '#/games/studio3d/new/camp');
+      await r0('fx', '#/games/studio3d/new/empty', FXW);
+      await r0('glass', '#/games/studio3d/new/empty', GLW);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race']) await r0(k, '#/games/studio3d/new/' + k);
     }
     if (want('s8')) {
       // S8: незакреплённые детали (падают), огонь, зомби (догоняет и кусает) — на нашем движке
