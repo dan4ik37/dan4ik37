@@ -98,7 +98,7 @@ async function chrome({ phone, theme, gpu }){
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   } else await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
-  const L = { d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y: new Date().getFullYear() - 17, s: 'g', fa: Date.now() - 40 * 864e5 }), d37_cookie: '1', d37_ds_tip: '1' };
+  const L = { d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_theme: theme, d37_age: JSON.stringify({ y: new Date().getFullYear() - 17, s: 'g', fa: Date.now() - 40 * 864e5 }), d37_cookie: '1', d37_ds_tip: '1', d37_pill_dbg: '1' };
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{if(!sessionStorage.getItem('sv1')){sessionStorage.setItem('sv1','1');${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}}catch(e){}` });
   const until = async (expr, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(expr)) return true; } catch (e) {} await sleep(200); } return false; };
   const shot = async (name, clip) => {
