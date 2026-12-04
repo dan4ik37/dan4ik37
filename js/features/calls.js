@@ -1047,6 +1047,17 @@
       clearTimeout(PD.rzT);
       PD.rzT = setTimeout(() => { if (!pillEl || pillEl.hidden || PD.drag) return; if (PD.wide !== wideBar()) pillUpd(true); pillPos(); }, 150);
     });
+    // ширина плашки меняется и после первой раскладки (часы, «· 2 👥», шрифт, эмодзи): у правого края она должна расти влево, а не
+    // уезжать за экран — своё место (доли поля) пересчитать по новой ширине; без своего места — просто удержать в границах
+    if (typeof ResizeObserver === 'function') {
+      PD.ro = new ResizeObserver(() => {
+        if (!pillEl || pillEl.hidden || PD.drag || !pillEl.classList.contains('cp-free')) return;
+        const s = PD.pos[PD.ctx];
+        if (s && Number.isFinite(s.fx) && Number.isFinite(s.fy)) pillPos();
+        else { const r = pillEl.getBoundingClientRect(); pillAt(r.left, r.top); }
+      });
+      PD.ro.observe(pillEl);
+    }
     // вошёл в игру / вышел (классы html и body) — своё место для игры и сайта
     PD.mo = new MutationObserver(() => { if (pillEl && !pillEl.hidden && (inGame() ? 'g' : 's') !== PD.ctx) pillPlace(); });
     PD.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
