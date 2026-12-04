@@ -991,7 +991,9 @@
     pillAuto();
   }
   function pillRemember(extra){
-    const r = pillEl.getBoundingClientRect();
+    // своё место — из того, что мы сами поставили (инлайн left/top и размер), а не из прямоугольника сразу после перестановки
+    const br = pillEl.getBoundingClientRect(), lx = parseFloat(pillEl.style.left), ty = parseFloat(pillEl.style.top);
+    const r = { left: Number.isFinite(lx) ? lx : br.left, top: Number.isFinite(ty) ? ty : br.top, width: pillEl.offsetWidth || br.width, height: pillEl.offsetHeight || br.height };
     const s = Object.assign({}, PD.pos[PD.ctx] || {}, extra || {});
     if (Number.isFinite(s.fx)) { if (!s.bar && !s.mini) s.bar = { fx: s.fx, fy: s.fy }; delete s.fx; delete s.fy; }
     if (pillEl.classList.contains('cp-free')) {
@@ -1099,7 +1101,7 @@
       // долгое нажатие: сворачиваем, когда палец отпущен (пока палец держит — плашка под ним, и «долгое касание» не уходит тому, что под ней);
       // весь жест съедаем: ни нажатия, ни меню у того, что окажется под пальцем
       else if (d.lp && ev.type !== 'pointerup') PD.eatAll = Date.now() + 300;   // жест отменён — страницу не блокируем
-      else if (d.lp && ev.type === 'pointerup') { PD.eat = Date.now() + 500; PD.eatAll = Date.now() + 700; pillMini(true, { x: ev.clientX, y: ev.clientY }); }
+      else if (d.lp && ev.type === 'pointerup') { PD.eat = Date.now() + 250; PD.eatAll = Date.now() + 400; pillMini(true, { x: ev.clientX, y: ev.clientY }); }
     };
     pillEl.addEventListener('pointerdown', ev => {
       if (ev.button !== 0 && ev.pointerType === 'mouse') return;
@@ -1111,7 +1113,7 @@
       if (!pillEl.classList.contains('cp-mini') && !ev.target.closest('[data-p]')) PD.lp = setTimeout(() => { if (PD.drag && !PD.drag.moved) { PD.drag.lp = true; PD.eatAll = Date.now() + 5000; pillEl.classList.toggle('cp-lp', true); try { navigator.vibrate?.(12); } catch (er) {} } }, 550);
       clearTimeout(PD.acT);
     });
-    // жест долгого нажатия (и 0,7 с после него) не доходит ни до чего на странице: клик, меню «долгого касания», отпускание мыши
+    // жест долгого нажатия (и 0,4 с после него) не доходит ни до чего на странице: клик, меню «долгого касания», отпускание мыши
     for (const t of ['click', 'contextmenu', 'auxclick', 'mouseup', 'touchend', 'dblclick'])
       addEventListener(t, ev => { if (Date.now() < (PD.eatAll || 0)) { if (t !== 'touchend' && t !== 'mouseup') ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
     // перетащили или свернули долгим нажатием — это не нажатие (ни кнопка, ни «открыть разговор»)
@@ -1170,9 +1172,10 @@
     // имя: у голосового — название канала («Общий»), без « · Денчик37» (иначе на телефоне видно «Общи…»)
     const nm = S.state === 'out' ? 'Вызов…' : (vb ? '🔊 ' : '') + e(S.kind === 'call' && S.peer ? S.peer.nick : (PILL_DRAG && vb && S.spec?.name) || S.title);
     const h = mini
-      ? `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><span class="cp-ic" aria-hidden="true">${vb ? '🔊' : '📞'}</span>${R?.mute ? '<span class="cp-mm" aria-hidden="true">🔇</span>' : ''}`
-      : `<span class="cp-dot${R?.speaking ? ' spk' : ''}"></span><b>${nm}</b><span class="cp-t"></span>${pp}<button type="button" data-p="mute" title="Микрофон" aria-label="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb && (!PILL_DRAG || (PD.wide && !cg)) ? `<button type="button" data-p="deaf" title="Звук собеседников" aria-label="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="mini" class="cp-min" title="Свернуть в кнопку (или долгое нажатие)" aria-label="Свернуть в кнопку">–</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}" aria-label="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
+      ? `<span class="cp-dot"></span><span class="cp-ic" aria-hidden="true">${vb ? '🔊' : '📞'}</span>${R?.mute ? '<span class="cp-mm" aria-hidden="true">🔇</span>' : ''}`
+      : `<span class="cp-dot"></span><b>${nm}</b><span class="cp-t"></span>${pp}<button type="button" data-p="mute" title="Микрофон" aria-label="Микрофон">${R?.mute ? '🔇' : '🎙'}</button>${vb && (!PILL_DRAG || (PD.wide && !cg)) ? `<button type="button" data-p="deaf" title="Звук собеседников" aria-label="Звук собеседников">${R?.deaf ? '🔈' : '🎧'}</button>` : ''}${PILL_DRAG ? '<button type="button" data-p="mini" class="cp-min" title="Свернуть в кнопку (или долгое нажатие)" aria-label="Свернуть в кнопку">–</button>' : ''}<button type="button" data-p="leave" class="cp-end" title="${vb ? 'Выйти из голосового' : 'Завершить'}" aria-label="${vb ? 'Выйти из голосового' : 'Завершить'}">✕</button>`;
     if (force || h !== pillEl._h) { pillEl._h = h; pillEl.innerHTML = h; }
+    pillEl.querySelector('.cp-dot')?.classList.toggle('spk', !!R?.speaking);   // «говорит» — без пересборки кнопок
     const te = pillEl.querySelector('.cp-t'); if (te && te.textContent !== t) te.textContent = t;
     // ширина меняется (имя, часы, число людей): плашка у края не должна вылезать за экран — своё место пересчитать
     if (PILL_DRAG && !PD.drag && pillEl.classList.contains('cp-free') && !pillEl.hidden) {
