@@ -210,6 +210,9 @@ html.ph-open:has(.ph:not(.docked)) .chat-toast{display:none}
 .ds-phhome .ds-srv,.ds-phhome .ds-sic{width:42px;height:42px}
 .ds-phhome .ds-pill{left:-10px}
 .ds-phhome .ds-side{flex:1;min-width:0;display:flex;flex-direction:column;background:#101018;border:0}
+/* site-voice: правила «каналы выезжают» страницы #/chat (css/ds.css, max-width 860px — сдвиг -340px) задевали и 📱 «Сообщества»: на
+   телефоне экран серверов и каналов был пустым. Здесь панели стоят на месте. */
+@media (max-width:860px){.ds-phhome .ds-rail,.ds-phhome .ds-side{position:relative;left:auto;top:auto;bottom:auto;transform:none;transition:none;box-shadow:none;z-index:auto}.ds-phhome .ds-side{width:auto}}
 .ds-phhome .ds-chans{flex:1;overflow-y:auto}
 .ds-phhome .ds-mehost{padding-bottom:18px}
 
