@@ -46,7 +46,7 @@
       const t = (window.D37Hub?.TILES || []).find(x => x.id === ENGINE[id].tile); if (!t) return null;
       const v2 = V2(), t2 = v2 && window.D37Hub2.ENGINE[id] || null;
       // HUB_V2: название, картинка страницы (pic: чистый кадр игры или открытка — из неё берётся только рисунок) и цвет без картинки — js/features/hub2.js ENGINE
-      return { id, kind: 'engine', title: t2 ? t2.title : t.title, icon: t.icon, desc: t.sub, play: t.href, join: ENGINE[id].join, rules: ENGINE[id].rules, age: t.age || '', img: t2 ? (t2.pic || '') : (ENGINE[id].img || ''), cover: t2 && !t2.pic ? t2.g : '', lead: 'Режим нового движка D37' };
+      return { id, kind: 'engine', title: t2 ? t2.title : t.title, icon: t.icon, desc: (t2 && t2.desc) || t.sub, play: t.href, join: ENGINE[id].join, rules: ENGINE[id].rules, age: t.age || '', img: t2 ? (t2.pic || '') : (ENGINE[id].img || ''), cover: t2 && !t2.pic ? t2.g : '', lead: 'Режим нового движка D37' };
     }
     const ug = /^(ugc|unity)-(.{1,36})$/.exec(id);
     if (ug) {

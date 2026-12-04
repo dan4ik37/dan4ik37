@@ -535,10 +535,8 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 
 /* ── HUB V2, проход критика (04.12) ── */
 /* рисунок открытки в рамке: вписан целиком, по центру (js/features/hub2.js art) */
-.hv-spr{position:relative;display:block;overflow:hidden;max-width:84%;max-height:84%;border-radius:6px;
-  -webkit-mask-image:linear-gradient(to right,transparent,#000 5%,#000 95%,transparent),linear-gradient(to bottom,transparent,#000 5%,#000 95%,transparent);-webkit-mask-composite:source-in;
-  mask-image:linear-gradient(to right,transparent,#000 5%,#000 95%,transparent),linear-gradient(to bottom,transparent,#000 5%,#000 95%,transparent);mask-composite:intersect}
-.hv-spr img{position:absolute;max-width:none;display:block}
+.hv-spr{position:relative;display:block;overflow:hidden;max-width:84%;max-height:84%}
+.hv-spr img{position:absolute;max-width:none;display:block;mix-blend-mode:lighten}
 .md2 .md-pic .hv-spr img{inset:auto;object-fit:fill}
 .md2 .md-pic.md-pic-art{border-color:var(--line)}
 /* место под плавающую плашку сайта (счётчик в левом верхнем углу): меню и страница игры начинаются ниже неё */
@@ -609,3 +607,9 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .jn-slim .jn-note{display:none}   /* про сервер-посредник говорит страница игры и список серверов */
 .md-opts .hub-chip{font-size:12px;padding:7px 10px}
 .md-opts .hub-spawn{gap:5px}
+@media (max-width:899px){
+  .hv-util{font-size:11.5px;padding:0 4px}
+  .hv-util-ic{font-size:13px}
+  .hv-util-t[data-short]{font-size:0}
+  .hv-util-t[data-short]::after{content:attr(data-short);font-size:11.5px}
+}
