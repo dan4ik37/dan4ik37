@@ -281,130 +281,173 @@ const TRIGGER_VH = `(window.D37DS && D37DS._vtest && D37DS._vtest().bound ? (D37
     ok(trig === 10 && fSvl <= 2 && fWho === 0, 'C: 10 forged «vh» hints in a row → at most one site_voice_list (+ maybe the regular 15-s one), no cv_who (counts unchanged)', { trig, fSvl, fWho });
     // ═══ (5) the call bar ═══
     if (process.env.NO_PILL !== '1') {
-      await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1500);
-      // «📞 в звонке» next to A and B in the people column: presence meta is sent at most once per 15 s (chat.js trackOnline)
+      const dbg = async (X, label) => console.log(`    ${label} bar moves: ` + JSON.stringify(await X.ev('D37Calls._pillDbg()').catch(e => String(e))).replace(/http[^"]*calls\.js\?v=\d+:/g, 'L'));
+      const barState = X => X.ev(`(() => { const p = document.querySelector('.call-pill'); return { exists: !!p, hidden: !p || p.hidden, dup: !!p && p.classList.contains('cp-dup'), shown: !!p && !p.hidden && getComputedStyle(p).display !== 'none' }; })()`);
+      // nothing under the bar may get a click / a «long touch» menu during a bar gesture (counted in the capture phase, after the bar's own eater)
+      const LEAK_ON = `(() => { window.__leak = { click: 0, ctx: 0, hud: 0 }; if (!window.__leakOn) { window.__leakOn = 1; document.addEventListener('click', e => { if (!e.target.closest('.call-pill')) __leak.click++; if (e.target.closest('#fakeHud')) __leak.hud++; }, true); document.addEventListener('contextmenu', e => { if (!e.target.closest('.call-pill')) __leak.ctx++; }, true); } return 1; })()`;
+      const MENU_OPEN = `[...document.querySelectorAll('.mv-menu')].some(m => !m.hidden && getComputedStyle(m).display !== 'none' && m.getBoundingClientRect().height > 0)`;
+      const LAST_MSG = `(() => { const l = [...document.querySelectorAll('.mv-list')].find(x => x.getBoundingClientRect().width > 0); if (!l) return null; l.scrollTop = l.scrollHeight; const ms = l.querySelectorAll('.mv-m'); const m = ms[ms.length - 1]; if (!m) return null; const r = m.getBoundingClientRect(), p = document.querySelector('.call-pill').getBoundingClientRect(); return { msg: [Math.round(r.top), Math.round(r.bottom)], bar: [Math.round(p.top), Math.round(p.bottom)], pad: l.style.paddingBottom, overlap: !(p.bottom <= r.top || p.top >= r.bottom || p.right <= r.left || p.left >= r.right) }; })()`;
+      // ── PC: on #/chat the «голос подключён» panel is on screen → no floating bar (as Discord) ──
+      await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1800);
       const tB = Date.now();
       const badges = await A.until(`(() => { const t = document.querySelector('.ds-mbody')?.innerText || ''; return t.split('📞').length >= 3; })()`, 25000);
-      ok(badges, 'A: «📞 в звонке» shown for Аня and Боря in the people column (presence: one update per 15 s)', { ms: Date.now() - tB, col: (await A.ev(`(document.querySelector('.ds-mbody')?.innerText || '').slice(0, 200)`)) });
-      const p0 = await pillBox(A), hitA0 = await over(A, CHAT_KEEP);
-      ok(!!p0 && !hitA0.length, 'A (PC): the bar by default covers neither the chat header (name, description, 🔔) nor the composer', { p0, hitA0 });
+      ok(badges, 'A: «📞 в звонке» shown for Аня and Боря in the people column (presence: one update per 15 s)', { ms: Date.now() - tB });
+      const aChat = await barState(A);
+      ok(aChat.exists && !aChat.shown && aChat.dup && await A.ev(`!!document.querySelector('.ds-mehost .ds-vbar')`), 'A (PC, #/chat): the «голос подключён» panel is on screen → the floating bar is hidden (no duplicate)', aChat);
+      await A.shot('A-chat-pc-dark');
+      // ── PC elsewhere on the site: the bar, default place, drag, remember, tap, «–», Enter ──
+      await A.ev(`location.hash = '#/', 1`); await sleep(1800);
+      const p0 = await pillBox(A), hitNav = await over(A, 'header, nav');
+      ok(!!p0 && !hitNav.length, 'A (PC, home page): the bar is shown, off the site header / menu', { p0, hitNav });
       await A.shot('A-pill-pc-dark');
       if (p0) {
-        // drag by the bar body (not a button)
         await A.drag(p0.x + 14, p0.y + p0.h / 2, 120, A.H - 120, false); await sleep(300);
         const p1 = await pillBox(A);
         ok(p1 && Math.abs(p1.x - (120 - 14)) < 40 && Math.abs(p1.y + p1.h / 2 - (A.H - 120)) < 40, 'A: the call bar moves with the mouse', { p0, p1 });
         ok(await A.ev(`!(D37Phone.isOpen?.())`), 'A: a drag does not open the call screen');
-        const saved = await A.ev(`(() => { try { return localStorage.getItem('d37_pill_pos'); } catch (e) { return null; } })()`);
-        ok(!!saved, 'A: position remembered on this device', saved);
+        ok(!!(await A.ev(`(() => { try { return localStorage.getItem('d37_pill_pos'); } catch (e) { return null; } })()`)), 'A: position remembered on this device');
         await A.drag(p1.x + 14, p1.y + p1.h / 2, A.W + 300, -200, false); await sleep(300);
         const p2 = await pillBox(A);
         ok(p2 && p2.x >= 0 && p2.y >= 0 && p2.x + p2.w <= A.W && p2.y + p2.h <= A.H, 'A: the bar stays on screen', p2);
-        // resize: repositioned, markup not rebuilt (the same button element survives)
         await A.ev(`(window.__pb = document.querySelector('.call-pill [data-p="mute"]'), 1)`);
         await A.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(450);
         const pr = await pillBox(A);
         ok(pr && pr.x + pr.w <= 1280 && pr.y + pr.h <= 800 && await A.ev(`window.__pb === document.querySelector('.call-pill [data-p="mute"]')`), 'A: window resize moves the bar back on screen without rebuilding its buttons', pr);
         await A.send('Emulation.setDeviceMetricsOverride', { width: A.W, height: A.H, deviceScaleFactor: 1, mobile: false }); await sleep(450);
         await A.ev(`location.reload(), 1`); await sleep(1500); await A.until(READY, 90000); await A.ev(STUB(fake.url, UA, NA));
-        // after a reload the voice is gone (new page) — rejoin and check the bar comes back where it was
         await A.ev(`location.hash = '#/chat/voice', 1`); await A.until(`!!document.querySelector('.vc [data-v="join"]')`, 30000);
         await A.ev(`document.querySelector('.vc [data-v="join"]').click(), 1`); await A.until(`D37Calls.voiceInfo()?.channel === 0`, 20000);
-        await A.ev(`location.hash = '#/chat/general', 1`); await sleep(1200);
+        await A.ev(`location.hash = '#/', 1`); await sleep(1500);
         const p3 = await pillBox(A);
-        ok(p3 && p2 && (Math.abs(p3.x - p2.x) < 6 || Math.abs(p3.x + p3.w - p2.x - p2.w) < 6) && Math.abs(p3.y - p2.y) < 6, 'A: after reload the bar is where it was left (same edge; its width follows the clock)', { p2, p3 });
+        ok(p3 && p2 && (Math.abs(p3.x - p2.x) < 6 || Math.abs(p3.x + p3.w - p2.x - p2.w) < 6) && Math.abs(p3.y - p2.y) < 6, 'A: after reload the bar is where it was left', { p2, p3 });
         const pc = p3 || p2;
-        // tap on the bar body opens the call screen — as before (owner habit)
         await A.tap(pc.x + 18, pc.y + pc.h / 2, false); await sleep(500);
         ok(await A.ev(`D37Phone.isOpen() && D37Phone.path() === 'incall'`), 'A: a tap on the bar opens the call screen (as before)');
-        await A.ev(`D37Phone.close(), 1`); await sleep(500);
-        // collapse with the small «–» button; Enter on the round button opens the bar again
+        await A.ev(`D37Phone.close(), 1`); await sleep(600);
+        const pb = await pillBox(A);
         const mb = await A.ev(`(() => { const b = document.querySelector('.call-pill [data-p="mini"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-        if (mb) { await A.tap(mb.x, mb.y, false); await sleep(300); }
+        if (mb) { await A.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mb.x, y: mb.y }); await A.tap(mb.x, mb.y, false); await sleep(400); }
         const p4 = await pillBox(A);
-        ok(p4 && p4.mini && p4.w <= 56 && p4.h <= 56, 'A: «–» collapses the bar to a small round button', p4);
+        const underCursor = p4 && mb && Math.abs(p4.x + p4.w / 2 - mb.x) <= 6 && Math.abs(p4.y + p4.h / 2 - mb.y) <= 6;
+        if (!ok(p4 && p4.mini && underCursor, 'A: «–» collapses to a round button right under the cursor (where «–» was)', { mb, p4, pb })) await dbg(A, 'A «–»');
         ok(await A.ev(`(() => { const p = document.querySelector('.call-pill'); return p.getAttribute('role') === 'button' && p.tabIndex === 0 && !!p.getAttribute('aria-label'); })()`), 'A: the round button is a keyboard button (role, tabindex, label)');
         await A.shot('A-pill-mini');
-        await A.ev(`document.querySelector('.call-pill').focus(), 1`); await A.key('Enter', 'Enter'); await sleep(300);
+        await A.ev(`document.querySelector('.call-pill').focus(), 1`); await A.key('Enter', 'Enter'); await sleep(400);
         const p5 = await pillBox(A);
-        ok(p5 && !p5.mini, 'A: Enter on the round button opens the bar again', p5);
+        if (!ok(p5 && !p5.mini && pb && Math.abs(p5.x - pb.x) <= 2 && Math.abs(p5.y - pb.y) <= 2, 'A: Enter on the round button brings the bar back exactly where it was (no drift)', { pb, p5 })) await dbg(A, 'A Enter');
+        // collapse / expand three times — still the same place
+        for (let i = 0; i < 3; i++) { await A.ev(`document.querySelector('.call-pill [data-p="mini"]').click(), 1`); await sleep(150); await A.ev(`document.querySelector('.call-pill').click(), 1`); await sleep(150); }
+        const p6 = await pillBox(A);
+        ok(p6 && pb && Math.abs(p6.x - pb.x) <= 2 && Math.abs(p6.y - pb.y) <= 2, 'A: three collapse / expand rounds — the bar does not drift', { pb, p6 });
       }
-      // phone, site: default place off the chat header and the composer, the channel name readable; long press collapses
-      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} location.hash = '#/chat/general'; return 1; })()`); await sleep(400);
-      await B.ev(`D37Calls.pill(), 1`); await sleep(1200);
+      // ── phone, #/chat: drawer closed — bar above the composer, newest message not under it; drawer open — bar hidden ──
+      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} location.hash = '#/chat/general'; return 1; })()`); await sleep(600);
+      await B.ev(`D37Calls.pill(), 1`); await sleep(1600);
       const s0 = await pillBox(B), hitB0 = await over(B, CHAT_KEEP);
       const nm = await B.ev(`(() => { const b = document.querySelector('.call-pill b'); return b ? { text: b.textContent, cut: b.scrollWidth > b.clientWidth + 1 } : null; })()`);
-      ok(s0 && !s0.mini && !hitB0.length, 'B (phone): the bar by default covers neither the chat header (☰, name, 🔔) nor the composer', { s0, hitB0 });
+      ok(s0 && !s0.mini && !hitB0.length, 'B (phone, drawer closed): the bar covers neither the chat header (☰, name, 🔔) nor the composer', { s0, hitB0 });
       ok(nm && !nm.cut && /Общий/.test(nm.text), 'B (phone): the channel name on the bar is readable (not «Общи…»)', nm);
+      const lm = await B.ev(LAST_MSG);
+      ok(lm && !lm.overlap && !!lm.pad, 'B (phone): the newest message is above the bar (the feed gets a bottom gap the bar\'s height)', lm);
+      ok(!(await B.ev('D37DS._vtest()')).shown, 'B (phone, drawer closed): the channel list is off screen → no voice polling');
       await B.shot('B-pill-site-phone-light');
-      if (s0) {
-        await B.press(s0.x + 20, s0.y + s0.h / 2, 800); await sleep(400);
-        const s1 = await pillBox(B);
-        ok(s1 && s1.mini && !(await B.ev(`D37Phone.isOpen()`)), 'B: a long press on the bar collapses it (and does not open the call screen)', s1);
-        if (s1) { await B.tap(s1.x + s1.w / 2, s1.y + s1.h / 2, true); await sleep(400); }
-        const s2 = await pillBox(B);
-        ok(s2 && !s2.mini && !(await B.ev(`D37Phone.isOpen()`)), 'B: a tap on the round button opens the bar again', s2);
-      }
-      // phone: game page — the bar starts in a corner, away from the game's top HUD; touch drag works; buttons reachable
-      // a stand-in game HUD: the task line on top (as «СРУБИ ДЕРЕВО ТОПОРОМ»), the menu top-right, the stick bottom-left, the thumb buttons bottom-right
+      await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(900);
+      const bDr = await barState(B);
+      ok(bDr.exists && !bDr.shown && bDr.dup, 'B (phone, channel drawer open): the «голос подключён» panel is on screen → the bar is hidden, the voice list is free', bDr);
+      ok((await B.ev('D37DS._vtest()')).shown, 'B (phone, drawer open): the channel list counts as on screen');
+      await B.shot('B-phone-drawer-open-light');
+      await B.ev(`document.querySelector('[data-ds="left"]')?.click(), 1`); await sleep(900);
+      ok((await barState(B)).shown, 'B (phone, drawer closed again): the bar is back');
+      // on-screen keyboard (Android Chrome resizes the page to the part above the keyboard): composer focused — the bar is not on it
+      await B.ev(`document.querySelector('textarea.mv-in')?.focus(), 1`);
+      await B.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844 - 330, deviceScaleFactor: 2, mobile: true }); await sleep(900);
+      const kb = await B.ev(`(() => { const p = document.querySelector('.call-pill').getBoundingClientRect(), t = document.querySelector('textarea.mv-in'); const c = (t.closest('.mv-bar') || t.parentElement).getBoundingClientRect(); return { bar: [Math.round(p.top), Math.round(p.bottom)], composer: [Math.round(c.top), Math.round(c.bottom)], H: innerHeight, overlap: !(p.bottom <= c.top || p.top >= c.bottom || p.right <= c.left || p.left >= c.right) }; })()`);
+      ok(kb && !kb.overlap && kb.bar[1] <= kb.H, 'B (phone, keyboard open, composer focused): the bar is above the composer and inside the visible part', kb);
+      await B.shot('B-pill-keyboard-phone-light');
+      // the other Android mode (only the visual viewport shrinks): the bar stays inside it
+      await B.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await sleep(600);
+      const vv = await B.ev(`(async () => { const v = visualViewport; Object.defineProperty(v, 'height', { configurable: true, get: () => 514 }); v.dispatchEvent(new Event('resize')); await new Promise(r => setTimeout(r, 500)); const p = document.querySelector('.call-pill').getBoundingClientRect(); const out = { bottom: Math.round(p.bottom), vv: 514 }; delete v.height; v.dispatchEvent(new Event('resize')); await new Promise(r => setTimeout(r, 400)); return out; })()`);
+      ok(vv && vv.bottom <= vv.vv, 'B (phone, visual viewport 514 px): the bar stays inside the visible part', vv);
+      await B.ev(`document.activeElement?.blur?.(), 1`); await sleep(500);
+      // long press: collapses on release; nothing under the bar gets the click or the «long touch» menu
+      const s1b = await pillBox(B);
+      await B.ev(LEAK_ON);
+      if (s1b) await B.press(s1b.x + 22, s1b.y + s1b.h / 2, 800); await sleep(500);
+      const s1 = await pillBox(B), leak1 = await B.ev('window.__leak'), menu1 = await B.ev(MENU_OPEN);
+      ok(s1 && s1.mini && !(await B.ev(`D37Phone.isOpen()`)), 'B: a long press on the bar collapses it (and does not open the call screen)', s1);
+      ok(!leak1.click && !leak1.ctx && !menu1, 'B (site): the long press reaches nothing under the bar — no click, no «long touch», no message menu', { leak1, menu1 });
+      ok(s1 && s1b && Math.abs(s1.x + s1.w / 2 - (s1b.x + 22)) <= 6, 'B: the round button lands under the finger', { s1b, s1 });
+      if (s1) { await B.tap(s1.x + s1.w / 2, s1.y + s1.h / 2, true); await sleep(400); }
+      const s2 = await pillBox(B);
+      ok(s2 && !s2.mini && s1b && Math.abs(s2.x - s1b.x) <= 2 && Math.abs(s2.y - s1b.y) <= 2 && !(await B.ev(`D37Phone.isOpen()`)), 'B: a tap on the round button brings the bar back exactly where it was', { s1b, s2 });
+      // ── site games (buttons are page elements): stand-in HUD ──
       const HUD = `(() => { document.getElementById('fakeHud')?.remove(); const h = document.createElement('div'); h.id = 'fakeHud';
         h.innerHTML = '<div data-h="task" style="position:fixed;left:20%;width:60%;top:64px;height:34px;z-index:9200;background:#0009;color:#fff;font:700 14px sans-serif;display:grid;place-items:center">СРУБИ ДЕРЕВО ТОПОРОМ</div>'
           + '<div data-h="menu" style="position:fixed;right:8px;top:8px;width:132px;height:44px;z-index:9200;background:#0006"></div>'
           + '<div data-h="stick" style="position:fixed;left:16px;bottom:16px;width:150px;height:150px;border-radius:50%;z-index:9200;background:#fff3"></div>'
-          + '<div data-h="act" style="position:fixed;right:16px;bottom:16px;width:150px;height:200px;z-index:9200;background:#fff3"></div>';
+          + '<div data-h="act" style="position:fixed;right:16px;bottom:16px;width:150px;height:200px;z-index:9200;background:#fff3"></div>'
+          + '<div data-h="field" style="position:fixed;inset:0;z-index:9100;background:#2a5d3a"></div>';
         document.body.appendChild(h); return 1; })()`;
-      const overHud = X => over(X, '#fakeHud [data-h]');
+      const overHud = X => over(X, '#fakeHud [data-h]:not([data-h="field"])');
       await B.ev(HUD);
-      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
+      await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(500);
       const g0 = await pillBox(B), hit0 = await overHud(B);
-      ok(g0 && g0.mini && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts as a round button at a screen edge, over none of the game HUD', { g0, hit0 });
+      if (!ok(g0 && g0.mini && (g0.x <= 16 || g0.x + g0.w >= B.W - 16) && !hit0.length, 'B: in a game the bar starts as a round button at a screen edge, over none of the game HUD', { g0, hit0 })) await dbg(B, 'B game start');
       await B.shot('B-pill-game-phone-light');
       if (g0) {
-        await B.tap(g0.x + g0.w / 2, g0.y + g0.h / 2, true); await sleep(400);
+        await B.tap(g0.x + g0.w / 2, g0.y + g0.h / 2, true); await sleep(500);
         const gx = await pillBox(B), hitx = await overHud(B);
-        const gxOk = ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx });
-        if (!gxOk) console.log('    bar moves: ' + JSON.stringify(await B.ev('D37Calls._pillDbg()')));
+        if (!ok(gx && !gx.mini && gx.x >= 0 && gx.x + gx.w <= B.W && !hitx.length, 'B: tap opens the bar in the game, on screen, off the HUD', { gx, hitx })) await dbg(B, 'B game open');
         await B.shot('B-pill-game-open-phone-light');
         const btns = await B.ev(`[...document.querySelectorAll('.call-pill button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.p, Math.round(r.width), Math.round(r.height), r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight]; })`);
         ok(btns.length >= 3 && btns.every(b => b[1] >= (b[0] === 'mini' ? 24 : 30) && b[2] >= (b[0] === 'mini' ? 24 : 30) && b[3]), 'B: bar buttons are big enough and on screen', btns);
-        await B.drag(gx.x + 12, gx.y + gx.h / 2, 60, 300, true); await sleep(300);
+        // long press in the game: the HUD / field under the bar gets nothing
+        await B.ev(LEAK_ON);
+        if (gx) await B.press(gx.x + 22, gx.y + gx.h / 2, 800); await sleep(500);
+        const gl = await B.ev('window.__leak'), gm = await pillBox(B);
+        ok(gm && gm.mini && !gl.click && !gl.ctx && !gl.hud, 'B (game): the long press collapses the bar and reaches nothing of the game under it', { gm, gl });
+        await B.tap(gm.x + gm.w / 2, gm.y + gm.h / 2, true); await sleep(400);
+        const gy = await pillBox(B);
+        await B.drag(gy.x + 12, gy.y + gy.h / 2, 60, 300, true); await sleep(300);
         const g1 = await pillBox(B);
-        ok(g1 && Math.abs(g1.y + g1.h / 2 - 300) < 40, 'B: the bar follows a finger', { g0, g1 });
+        ok(g1 && Math.abs(g1.y + g1.h / 2 - 300) < 40, 'B: the bar follows a finger', { gy, g1 });
         await B.ev(`document.querySelector('.call-pill [data-p="mute"]').click(), 1`); await sleep(200);
         ok(await B.ev(`!!D37Calls._test.room()?.mute`), 'B: 🎙 on the bar still works after a drag');
         await B.ev(`document.querySelector('.call-pill [data-p="mute"]').click(), 1`);
       }
-      await A.ev(HUD); await A.ev(`(() => { document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(400);
+      await A.ev(HUD); await A.ev(`(() => { document.body.classList.add('game-on'); document.documentElement.classList.add('gs-full'); D37Calls.pill(); return 1; })()`); await sleep(500);
       const a0 = await pillBox(A), hitA = await overHud(A);
       ok(a0 && !hitA.length, 'A (PC): in a game the bar is over none of the game HUD', { a0, hitA });
       await A.shot('A-pill-game-pc-dark');
       await A.ev(`(() => { document.getElementById('fakeHud')?.remove(); document.body.classList.remove('game-on'); document.documentElement.classList.remove('gs-full'); return 1; })()`);
       await B.ev(`(() => { document.getElementById('fakeHud')?.remove(); document.body.classList.remove('game-on'); document.documentElement.classList.remove('gs-full'); return 1; })()`);
-      // ═══ (7) a REAL engine game: /hub/play on a phone lying down, with a notch (safe-area insets) ═══
+      // ═══ (7) REAL engine games (HUD on the canvas): three stages on a phone lying down with a notch ═══
       if (process.env.NO_ENGINE !== '1') {
         await B.resize(844, 390, true);
         let sa = true; try { await B.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 44, right: 44, bottom: 21 } }); } catch (e) { sa = String(e.message || e).slice(0, 80); }
         await B.ev(`(() => { try { localStorage.removeItem('d37_pill_pos'); D37Calls.pillForget(); } catch (e) {} return 1; })()`);
-        await B.ev(GO('/hub/play'));
-        const tE = Date.now();
-        const eng = await B.until(`!!(window.D37Hub && D37Hub._st.h && D37Hub._st.h.state.loaded)`, 150000);
-        await sleep(2500);
-        const e0 = await pillBox(B);
-        const eInfo = await B.ev(`(() => { const p = document.querySelector('.call-pill'); const cs = getComputedStyle(document.body); return { hubOn: document.body.classList.contains('hub-on'), role: p?.getAttribute('role'), tab: p?.tabIndex, canvas: !!document.querySelector('canvas'), err: (document.querySelector('.hub-err, .eh-err')?.innerText || '').slice(0, 120) }; })()`);
-        ok(eng, 'B: the real engine game loaded (/hub/play, phone landscape 844×390)', { ms: Date.now() - tE, eInfo });
-        ok(e0 && e0.mini && e0.x >= 44 + 8 - 1 && e0.x + e0.w <= 844 - 44 - 8 + 1 && e0.y + e0.h <= 390 - 21, 'B (engine game): a round button inside the safe area (notch 44 px left/right, 21 px bottom)', { e0, sa });
-        ok(eInfo.role === 'button' && eInfo.tab === 0, 'B (engine game): the round button is reachable from the keyboard', eInfo);
-        const eHit = await B.ev(`(() => { const p = document.querySelector('.call-pill').getBoundingClientRect(); const out = []; for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) { for (const el of document.elementsFromPoint(p.x + p.width * fx, p.y + p.height * fy)) { if (el.closest('.call-pill')) continue; if (el.tagName === 'CANVAS' || el === document.body || el === document.documentElement) break; const r = el.getBoundingClientRect(); if (r.width * r.height > innerWidth * innerHeight * 0.2) continue; out.push(el.className || el.tagName); break; } } return [...new Set(out)]; })()`);
-        ok(!eHit.length, 'B (engine game): the round button is over none of the game page buttons', eHit);
-        await B.shot('B-pill-engine-landscape');
-        if (e0) {
-          await B.tap(e0.x + e0.w / 2, e0.y + e0.h / 2, true); await sleep(500);
-          const e1 = await pillBox(B);
-          ok(e1 && !e1.mini && e1.x >= 44 + 8 - 1 && e1.x + e1.w <= 844 - 44 - 8 + 1, 'B (engine game): the opened bar stays inside the safe area', e1);
-          await B.shot('B-pill-engine-open');
-          const mb = await B.ev(`(() => { const b = document.querySelector('.call-pill [data-p="mini"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-          if (mb) { await B.tap(mb.x, mb.y, true); await sleep(300); }
+        for (const [name, route] of [['cell', '/hub/play'], ['creative', '/hub/creative'], ['hole2', '/hub/play/hole2']]) {
+          await B.ev(GO('/hub')); await B.until(`!window.D37Hub?.active`, 15000);
+          await B.ev(GO(route));
+          const tE = Date.now();
+          const eng = await B.until(`!!(window.D37Hub && D37Hub.active && D37Hub._st.h && D37Hub._st.h.state.loaded)`, 150000);
+          await sleep(3000);
+          const e0 = await pillBox(B);
+          const eInfo = await B.ev(`(() => { const p = document.querySelector('.call-pill'); return { hubOn: document.body.classList.contains('hub-on'), role: p?.getAttribute('role'), tab: p?.tabIndex, path: location.pathname }; })()`);
+          ok(eng, `B: the real engine game «${name}» loaded (${route}, phone landscape 844×390)`, { ms: Date.now() - tE, eInfo });
+          ok(e0 && e0.mini && e0.x >= 44 + 8 - 1 && e0.x + e0.w <= 844 - 44 - 8 + 1 && e0.y + e0.h <= 390 - 21 && eInfo.role === 'button' && eInfo.tab === 0, `B («${name}»): a keyboard round button inside the safe area (notch 44 px left/right, 21 px bottom)`, { e0, sa });
+          await B.shot('B-engine-' + name);
+          if (name === 'cell' && e0) {
+            await B.tap(e0.x + e0.w / 2, e0.y + e0.h / 2, true); await sleep(600);
+            const e1 = await pillBox(B), short = await B.ev(`(() => { const p = document.querySelector('.call-pill'); return { clock: /\\d:\\d\\d/.test(p.querySelector('.cp-t')?.textContent || ''), deaf: !!p.querySelector('[data-p="deaf"]') }; })()`);
+            ok(e1 && !e1.mini && e1.w <= 260 && !short.clock && !short.deaf && e1.x >= 44 + 8 - 1 && e1.x + e1.w <= 844 - 44 - 8 + 1, 'B (engine game): the opened bar is short (no clock, no 🎧) and inside the safe area', { e1, short });
+            await B.shot('B-engine-cell-open');
+            await sleep(6800);
+            const e2 = await pillBox(B);
+            ok(e2 && e2.mini && Math.abs(e2.x - e0.x) <= 2 && Math.abs(e2.y - e0.y) <= 2, 'B (engine game): the opened bar folds back to the round button by itself after 6 s, in the same place', { e0, e2 });
+          }
         }
+        await B.ev(GO('/hub')); await B.until(`!window.D37Hub?.active`, 15000);
         await B.ev(GO('/chat/general')); await sleep(1500);
         try { await B.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }); } catch (e) {}
         await B.resize(390, 844, false); await sleep(600);
