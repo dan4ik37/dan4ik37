@@ -426,7 +426,7 @@
           <div class="ds-row"><button type="button" class="ds-btn ds-sm" data-fv="play"${here ? '' : ' disabled'}>🎮 Играть вместе</button><span class="ds-dim">${here ? '' : 'Зайди в голосовой — и зови всех в игру'}</span></div></div>`;
     } finally { drawing = false; }
   }
-  window.addEventListener('d37:voice', () => { if (V) { stageEnforce(); voiceDraw(); if (!inVoice() && V.myHand) V.myHand = false; } });
+  window.addEventListener('d37:voice', () => { if (V) stageEnforce(); if (V) voiceDraw(); if (V && !inVoice() && V.myHand) V.myHand = false; });   // site-voice: экран голосового закрыли во время отрисовки (V = null) — без ошибки
   document.addEventListener('input', ev => {
     const r = ev.target?.closest?.('[data-fv="vol"]'); if (!r) return;
     LSset('d37_ds_sb', Object.assign(SB(), { vol: Math.max(0, Math.min(1, +r.value / 100)) }));

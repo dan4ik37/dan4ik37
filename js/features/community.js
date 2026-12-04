@@ -191,7 +191,13 @@
     SV.p = P.rpc('site_voice_list').then(r => {
       SV.p = null;
       if (r.missing) { SV.missing = true; return SV; }
-      if (r.data?.ok) { const was = JSON.stringify(SV.list); SV.list = r.data.channels || []; SV.can = !!r.data.can; SV.cap = +r.data.cap || 6; SV.at = Date.now(); if (was !== JSON.stringify(SV.list)) setTimeout(() => refreshSide(), 0); }
+      if (r.data?.ok) {
+        // site-voice: поменялось только «сколько внутри» (n) — колонку каналов не перерисовываем (наведение и фокус остаются), только «кто внутри»
+        const sig = l => JSON.stringify((l || []).map(c => Object.assign({}, c, VLIVE ? { n: 0 } : {})));
+        const was = JSON.stringify(SV.list), wasSig = sig(SV.list);
+        SV.list = r.data.channels || []; SV.can = !!r.data.can; SV.cap = +r.data.cap || 6; SV.at = Date.now();
+        if (was !== JSON.stringify(SV.list)) setTimeout(() => { if (!VLIVE || wasSig !== sig(SV.list)) refreshSide(); else vAll(); }, 0);
+      }
       return SV;
     });
     return SV.p;
@@ -312,38 +318,121 @@
     DS.x?.membersDecor?.(box, srv);   // ds-people: статусы, ники на сервере, значки ролей
   }
   // Голосовой канал: кто сейчас в нём (под названием канала) — calls.js сообщает
+  // site-voice (владелец 03.12 «Не видно, кто в войсе сидит, хотя есть»; флаг VOICE_LIVE_LIST в js/core/config.js): свой канал — сразу
+  // из комнаты (кольцо «говорит», 🔇); чужие — с сервера (cv_who): раз в 15 с, пока список каналов виден, и сразу по сигналу «кто-то
+  // вошёл / вышел» (calls.js → общий канал «кто на сайте», без имён); гостю (cv_who только вошедшим) — сколько человек внутри.
+  const VLIVE = typeof VOICE_LIVE_LIST === 'undefined' ? true : !!VOICE_LIVE_LIST;
+  const vpRow = (uid, nick, spk, mute) => `<span class="ds-vp${spk ? ' spk' : ''}"${uid ? ` data-mini-uid="${e(uid)}" data-mini-nick="${e(nick || 'игрок')}" role="button" tabindex="0" title="Карточка игрока"` : ''}>${P.avatar(P.prof(uid) || null, nick, 20)}<b>${e(nick || 'игрок')}</b>${mute ? '<i title="Микрофон выключен">🔇</i>' : ''}</span>`;
+  // «1 человек, 2 человека, 5 человек, 11 человек, 21 человек, 22 человека»
+  const ruPpl = n => { const a = Math.abs(n) % 100, b = a % 10; return a >= 11 && a <= 14 ? 'человек' : b >= 2 && b <= 4 ? 'человека' : 'человек'; };
+  DS.ruPpl = ruPpl;
+  const vCount = (n, tip) => `<span class="ds-vn" title="${e(tip)}">👥 ${n} ${ruPpl(n)} в канале</span>`;
   function voicePeople(root){
+    if (VLIVE) { vHook(); vArm(); }
+    const v = window.D37Calls?.voiceInfo?.();
     root.querySelectorAll('.ds-vppl').forEach(b => {
-      const v = window.D37Calls?.voiceInfo?.();
       const key = b.dataset.vch;
       const here = v && (key[0] === 'o' ? v.kind === 'official' && String(+v.channel || 0) === key.slice(1) : v.kind !== 'official' && String(v.channel) === key);   // T-169: несколько голосовых сайта
-      if (here) { b.innerHTML = v.people.map(p => `<span class="${p.speaking ? 'spk' : ''}">${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick)}${p.mute ? ' 🔇' : ''}</span>`).join(''); return; }
+      const svn = VLIVE && key[0] === 'o' ? +(SV.list?.find(x => +x.id === (+key.slice(1) || 0))?.n) || 0 : 0;   // сколько внутри по site_voice_list
+      let h = '';
+      if (here) {
+        h = v.people.map(p => vpRow(p.uid, p.nick, p.speaking, p.mute)).join('');
+        // site-voice: по серверу внутри больше, чем в моей комнате (кто-то ещё подключается или не прошёл проверку) — сказать, а не молчать
+        if (svn > v.people.length) h += `<span class="ds-vn" title="Ещё подключаются">+ ещё ${svn - v.people.length}</span>`;
+      }
       // 02.12 «я в войсе, меня не видно»: кто внутри канала, где меня нет — с сервера (cv_who, voice_here), как в Дискорде
-      if (!VWHO_ON || !P.me()) { b.innerHTML = ''; return; }
-      const w = vwho(key);
-      b.innerHTML = (w?.ppl || []).slice(0, 12).map(p => `<span>${P.avatar(P.prof(p.uid) || null, p.nick, 18)}${e(p.nick || 'игрок')}</span>`).join('');
+      else if (VWHO_ON && P.me()) {
+        const c = vwho(key), ppl = c?.ppl || [];
+        h = ppl.slice(0, 12).map(p => vpRow(p.uid, p.nick)).join('') + (ppl.length > 12 ? `<span class="ds-vn">ещё ${ppl.length - 12}</span>` : '');
+        // site-voice: имён нет (ещё не пришли, cv_who не ответил или ответил пусто), а по серверу внутри есть люди — хотя бы число
+        if (!ppl.length && svn > 0) h = vCount(svn, c?.fail ? 'Не удалось загрузить имена — попробую ещё раз' : 'Загружаю, кто внутри…');
+      } else if (svn > 0) h = vCount(svn, 'Войди, чтобы увидеть, кто внутри');
+      if (b._h !== h) {
+        // перерисовка не сбивает фокус клавиатуры с человека в списке
+        const f = b.contains(document.activeElement) ? document.activeElement.dataset?.miniUid : null;
+        b._h = h; b.innerHTML = h;
+        if (f) b.querySelector(`[data-mini-uid="${CSS.escape(f)}"]`)?.focus();
+      }
+      b.classList.toggle('on', !!h);
     });
   }
-  // кэш «кто внутри» по каналу: не чаще раза в 20 с на канал; пустой голосовой сайта (site_voice_list n = 0) не спрашиваем. Откат: VWHO_ON = false
+  // кэш «кто внутри» по каналу. Голосовой сайта: пусто по site_voice_list (n = 0) — не спрашиваем; число людей изменилось — спрашиваем
+  // сразу (не чаще раза в 1,5 с), иначе — раз в 60 с на всякий случай (один вышел, другой вошёл — число то же). Канал сообщества — раз в
+  // 30 с. Было: раз в 20 с и только раз в 25–75 с. Откат: VWHO_ON = false
   const VWHO_ON = true, VW = new Map();
   function vwho(key){
-    const c = VW.get(key) || { at: 0, ppl: [], busy: false };
+    const c = VW.get(key) || { at: 0, ppl: [], busy: false, n: -1, fail: false };
     VW.set(key, c);
     const num = key[0] === 'o' ? +key.slice(1) || 0 : +key;
     const sv = key[0] === 'o' ? SV.list?.find(x => +x.id === num) : null;
-    if (sv && !(+sv.n > 0) && !c.ppl.length) return c;
-    if (c.busy || Date.now() - c.at < 20000 || !Number.isFinite(num)) return c;
+    if (sv && !(+sv.n > 0)) { if (VLIVE && c.ppl.length) { c.ppl = []; c.n = 0; } if (!c.ppl.length) return c; }
+    const age = Date.now() - c.at, changed = VLIVE && sv && +sv.n !== c.n;
+    if (c.busy || !Number.isFinite(num) || (changed ? age < 1500 : age < (!VLIVE ? 20000 : sv ? 60000 : 30000))) return c;
     c.busy = true;
     P.rpc('cv_who', { p_channel: num }).then(r => {
       c.busy = false; c.at = Date.now();
+      c.fail = !r.data?.ok;
       const ppl = r.data?.ok && Array.isArray(r.data.people) ? r.data.people.filter(p => p && typeof p.uid === 'string').map(p => ({ uid: p.uid, nick: String(p.nick || 'игрок').slice(0, 24) })) : [];
+      c.n = sv ? +sv.n : ppl.length;
       const was = JSON.stringify(c.ppl); c.ppl = ppl;
-      if (was !== JSON.stringify(ppl)) document.querySelectorAll('.ds-chans').forEach(box => voicePeople(box));
-    }, () => { c.busy = false; c.at = Date.now(); });
+      // аватары: только тех, чьих профилей ещё нет (и только тогда перерисовка — не каждые 30 с)
+      const miss = ppl.filter(p => !P.prof(p.uid)).map(p => p.uid);
+      if (miss.length) P.profiles?.(miss)?.then?.(() => { document.querySelectorAll('.ds-chans .ds-vppl').forEach(x => { if (miss.some(u => (x._h || '').includes(u))) x._h = null; }); vAll(); });
+      if (was !== JSON.stringify(ppl) || c.fail) vAll();
+    }, () => { c.busy = false; c.at = Date.now(); c.fail = true; vAll(); });
     return c;
   }
-  // пока открыт #/chat и вкладка видна — раз в 25 с обновить счётчики голосовых и «кто внутри»
-  if (VWHO_ON) setInterval(() => { if (document.hidden || !page?.root?.isConnected) return; svLoad(); voicePeople(page.root); }, 25000);
+  const vAll = () => document.querySelectorAll('.ds-chans').forEach(box => voicePeople(box));
+  // site-voice: список каналов на самом деле на экране — страница #/chat (роутер прячет ушедшие страницы display:none, но DOM оставляет)
+  // или открытое 📱 «Сообщества»; и у списка есть место на экране. Иначе таймер стоит.
+  const vRoute = () => { try { return /^#\/chat(\/|$)/.test(window.D37Route?.hash?.() || location.hash || ''); } catch (er) { return false; } };
+  const vPhone = () => { try { return !!P.isOpen?.() && String(P.path?.() || '').split('/')[0] === 'comm'; } catch (er) { return false; } };
+  // на экране по-настоящему: не меньше половины списка в окне (выдвижная колонка телефона, задвинутая на -340 px, — нет) и в середине
+  // видимой части — сам список, а не то, что его накрыло (📱 поверх страницы)
+  function onScreen(el){
+    const r = el.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight;
+    if (r.width < 2 || r.height < 2) return false;
+    const ix = Math.min(r.right, W) - Math.max(r.left, 0), iy = Math.min(r.bottom, H) - Math.max(r.top, 0);
+    if (ix <= 0 || iy <= 0 || ix * iy < 0.5 * Math.min(r.width * r.height, W * H)) return false;
+    const cx = (Math.max(r.left, 0) + Math.min(r.right, W)) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, H)) / 2;
+    for (const t of document.elementsFromPoint(cx, cy)) { if (t.closest?.('.call-pill')) continue; return el.contains(t) || t.contains(el); }
+    return false;
+  }
+  const vShown = () => !document.hidden && (vRoute() || vPhone()) && [...document.querySelectorAll('.ds-chans')].some(b => b.querySelector('.ds-vppl') && onScreen(b));
+  let vT = 0;
+  function vArm(){
+    if (!VLIVE) return;
+    if (vShown()) { if (!vT) { vT = setInterval(vTick, 15000); vKick(true); } }   // список снова на экране — сразу свежий (не чаще раза в 5 с)
+    else if (vT || vkT) { clearInterval(vT); vT = 0; clearTimeout(vkT); vkT = 0; }
+  }
+  function vTick(){ if (!vShown()) { vArm(); return; } vHook(); svLoad(true).then(vAll); }
+  // сигнал «кто-то вошёл / вышел» (свой — d37:vhint из calls.js, чужой — broadcast 'vh' в канале online-users из chat.js; только каналы
+  // сайта — номера каналов сообществ гостям не рассылаем). Каждый зритель — через случайные 0,3–3 с (не все сразу) и не чаще раза в 5 с;
+  // по сигналу — только site_voice_list (одно число на канал), cv_who — лишь там, где число изменилось. В сигнале нет ни имён, ни id —
+  // подделка (сигнал может послать любой, даже гость) даёт каждому зрителю не больше одного лёгкого запроса в 5 с.
+  let vkT = 0, vkAt = 0;
+  function vKick(local){
+    if (!VLIVE || vkT || !vShown()) return;   // уже ждём — второй сигнал ничего не добавляет
+    const wait = Math.max(local === true ? 300 : 300 + Math.random() * 2700, 5000 - (Date.now() - vkAt));
+    vkT = setTimeout(() => { vkT = 0; if (!vShown()) return; vkAt = Date.now(); svLoad(true).then(vAll); }, wait);
+  }
+  // voice-e2e: состояние таймеров; hint() — как будто пришёл чужой сигнал 'vh' (тест не шлёт сигналы настоящим зрителям сайта)
+  DS._vtest = () => ({ timer: !!vT, kick: !!vkT, shown: vShown(), bound: (() => { try { return !!onlineChannel?.__d37vh; } catch (er) { return false; } })(), hint: () => vKick(false) });
+  function vHook(){
+    try { const oc = typeof onlineChannel !== 'undefined' ? onlineChannel : null; if (oc && !oc.__d37vh) { oc.__d37vh = 1; oc.on('broadcast', { event: 'vh' }, () => vKick(false)); } } catch (er) {}
+  }
+  if (VLIVE) {
+    window.addEventListener('d37:vhint', () => vKick(true));
+    window.addEventListener('d37:voice', vAll);   // свой канал: кольцо «говорит» и 🔇 — сразу, без перерисовки всей колонки
+    window.addEventListener('d37:route', () => setTimeout(vArm, 120));   // ушёл со страницы чата — таймер стоп, пришёл — снова
+    // телефон: колонку каналов выдвинули / задвинули (☰, свайп) — без смены адреса; проверяем после анимации
+    let vaT = 0; const vArmSoon = () => { clearTimeout(vaT); vaT = setTimeout(vArm, 60); };
+    document.addEventListener('transitionend', ev => { if (ev.target?.classList?.contains('ds-side')) vArmSoon(); }, true);
+    document.addEventListener('click', () => { clearTimeout(vaT); vaT = setTimeout(vArm, 320); }, true);
+    document.addEventListener('visibilitychange', () => { vArm(); if (!document.hidden) vKick(true); });
+  }
+  // старый путь (VOICE_LIVE_LIST = false): пока открыт #/chat и вкладка видна — раз в 25 с
+  if (VWHO_ON && !VLIVE) setInterval(() => { if (document.hidden || !page?.root?.isConnected) return; svLoad(); voicePeople(page.root); }, 25000);
   // Внизу списка каналов: я (ник, роль) и голосовой, если подключён
   function meHtml(){
     const me = P.me(), nick = (typeof chatNick !== 'undefined' && chatNick) || P.myNick();
@@ -859,8 +948,11 @@
       };
       draw();
       const onSide = () => { if (!parts[1] && !disposed) draw(); };
-      window.addEventListener('d37:voice', onSide); window.addEventListener('d37:events', onSide);
-      return () => { disposed = true; window.removeEventListener('d37:voice', onSide); window.removeEventListener('d37:events', onSide); if (mvHost && el.contains(mvHost)) dropView(); };
+      // site-voice: голосовой поменялся (кольцо «говорит», 🔇, вошёл / вышел) — не перерисовывать весь экран (наведение, фокус, прокрутка):
+      // «кто внутри» обновляет общий слушатель (vAll), здесь — только панель «я и голосовой» внизу
+      const onVoice = !VLIVE ? onSide : () => { if (parts[1] || disposed) return; const m = el.querySelector('.ds-mehost'); if (!m) return; const h = meHtml(); if (m._h !== h) { m._h = h; m.innerHTML = h; } };
+      window.addEventListener('d37:voice', onVoice); window.addEventListener('d37:events', onSide);
+      return () => { disposed = true; window.removeEventListener('d37:voice', onVoice); window.removeEventListener('d37:events', onSide); if (mvHost && el.contains(mvHost)) dropView(); if (VLIVE) setTimeout(vArm, 0); };
     },
   });
 

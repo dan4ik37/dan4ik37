@@ -26,6 +26,25 @@ html.gs-full .call-pill{top:calc(env(safe-area-inset-top) + 56px)}
 html.gs-compact .call-pill{top:calc(env(safe-area-inset-top) + 6px)}
 html.gs-compact:has(#gamesStage.gm-own-bar.gs-fs) .call-pill{left:max(10px,env(safe-area-inset-left));transform:none}
 html.s3-open .call-pill{top:calc(env(safe-area-inset-top) + 48px)}
+/* site-voice (VOICE_PILL_DRAG): плашку тянут мышью и пальцем (своё место — инлайн left/top), круглая кнопка вместо плашки */
+.call-pill.cp-drg{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.call-pill.cp-free{transform:none;right:auto;bottom:auto}
+.call-pill.cp-drag{cursor:grabbing;opacity:.94;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.call-pill.cp-mini{width:46px;height:46px;padding:0;gap:0;justify-content:center;border-radius:50%;max-width:none}
+.call-pill.cp-mini .cp-dot{position:absolute;top:3px;right:3px;width:10px;height:10px;box-shadow:0 0 0 2px rgba(22,101,52,.95)}
+.call-pill.cp-mini .cp-dot.spk{box-shadow:0 0 0 2px rgba(22,101,52,.95),0 0 0 5px rgba(255,255,255,.4)}
+.call-pill.cp-mini .cp-ic{font-size:20px;line-height:1}
+.call-pill.cp-mini .cp-mm{position:absolute;bottom:-3px;right:-3px;font-size:13px;line-height:1}
+[data-theme="light"] .call-pill{box-shadow:0 6px 18px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.6)}
+@media (pointer:coarse){.call-pill button{width:34px;height:34px}.call-pill.cp-mini{width:50px;height:50px}}
+.call-pill.cp-drg b{max-width:min(170px,34vw)}
+.call-pill .cp-min{width:24px;height:24px;font-size:15px;line-height:1;background:rgba(255,255,255,.12);margin:0 -2px}
+@media (pointer:coarse){.call-pill .cp-min{width:28px;height:28px}}
+.call-pill:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.call-pill .cp-pp{flex:none;margin-left:-4px;color:rgba(255,255,255,.85)}
+/* панель «голос подключён» колонки каналов на виду — плашка не дублирует её (как в Дискорде); долгое нажатие — отклик до отпускания */
+.call-pill.cp-dup{display:none}
+.call-pill.cp-free.cp-lp{transform:scale(.94);transition:transform .12s}
 .mv-call .mv-cbtn{background:#16a34a}
 /* мир: кнопка телефона в панели и переключатель чата «🏠 сервер / 🌍 весь мир» */
 .mir-phone{position:relative}
@@ -195,6 +214,9 @@ html.ph-open:has(.ph:not(.docked)) .chat-toast{display:none}
 .ds-phhome .ds-srv,.ds-phhome .ds-sic{width:42px;height:42px}
 .ds-phhome .ds-pill{left:-10px}
 .ds-phhome .ds-side{flex:1;min-width:0;display:flex;flex-direction:column;background:#101018;border:0}
+/* site-voice: правила «каналы выезжают» страницы #/chat (css/ds.css, max-width 860px — сдвиг -340px) задевали и 📱 «Сообщества»: на
+   телефоне экран серверов и каналов был пустым. Здесь панели стоят на месте. */
+@media (max-width:860px){.ds-phhome .ds-rail,.ds-phhome .ds-side{position:relative;left:auto;top:auto;bottom:auto;transform:none;transition:none;box-shadow:none;z-index:auto}.ds-phhome .ds-side{width:auto}}
 .ds-phhome .ds-chans{flex:1;overflow-y:auto}
 .ds-phhome .ds-mehost{padding-bottom:18px}
 

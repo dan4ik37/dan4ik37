@@ -43,8 +43,14 @@
 .ds-ch.soon{opacity:.45;cursor:default}
 .ds-ch.soon:hover{background:none;color:var(--muted)}
 .ds-vppl{display:flex;flex-direction:column;gap:2px;padding:0 0 4px 36px}
-.ds-vppl span{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--c-t4);padding:2px 4px;border-radius:6px}
-.ds-vppl span.spk .ph-ava{box-shadow:0 0 0 2px #22c55e}
+.ds-vppl>span{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--c-t4);padding:2px 4px;border-radius:6px}
+.ds-vppl>span.ds-vp{cursor:pointer}
+.ds-vppl>span.ds-vp:hover,.ds-vppl>span.ds-vp:focus-visible{background:rgba(127,127,127,.14);color:var(--text);outline:none}
+.ds-vppl>span b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-vppl>span i{font-style:normal;font-size:11px;margin-left:auto;flex:none}
+.ds-vppl>span.spk .ph-ava{box-shadow:0 0 0 2px #22c55e}
+.ds-vppl>span.spk b{color:var(--text)}
+.ds-vppl>span.ds-vn{font-size:12px;opacity:.9}
 .ds-memlink{margin:6px 8px}
 /* я и голосовой внизу */
 .ds-mehost{flex:none;background:var(--ds-me);border-top:1px solid var(--line)}
