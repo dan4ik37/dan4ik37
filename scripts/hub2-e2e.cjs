@@ -55,10 +55,10 @@ const READY = `!!window.D37Route && !!window.D37Hub && !!window.D37Hub2 && !!win
 const FAKE_SAVE = `D37Hub._idb.put('planet', { bytes: new TextEncoder().encode('D37S\\u0001\\u0000GAME"progress": "(v:1,stage:2,era:1,field:1,deeds:[],crafted:[plank],heritage:[],journal:[])"'), at: Date.now(), gt: 1500, cloud: { on: false, ver: null } })`;
 const GO = p => `(window.D37Route.go(${JSON.stringify(p)}), true)`;
 // подставной канал Realtime для списка серверов игр сайта: присутствие в памяти страницы + один «чужой» сервер шахмат
-const FAKE_RT = `(() => { if (window.__rt) return true; const st = { 'tother000': [{ g: 'chess', c: 'abc234', n: 'Лиса<i>', t: Date.now() - 60000 }], 'tbad00000': [{ g: 'nosuchgame', c: 'zzzz', n: 'x', t: Date.now() }] };
+const FAKE_RT = `(() => { if (window.__rt) return true; const st = { 'tother000': [{ g: 'chess', c: 'abc234', n: 1, u: '' }], 'tbad00000': [{ g: 'nosuchgame', c: 'zzzz', n: 1 }], 'tfull0000': [{ g: 'chess', c: 'full99', n: 99 }] };
   const subs = []; const ch = { on(t, f, cb) { if (t === 'presence' && window.__rtName === 'site-rooms-1') subs.push(cb); return ch; }, send() { return Promise.resolve(); }, unsubscribe() {}, subscribe(cb) { setTimeout(() => { cb('SUBSCRIBED'); }, 30); return ch; },
     track(m) { st[window.__rtKey] = [m]; setTimeout(() => subs.forEach(f => f()), 10); return Promise.resolve(); }, untrack() { delete st[window.__rtKey]; setTimeout(() => subs.forEach(f => f()), 10); return Promise.resolve(); }, presenceState() { return st; } };
-  window.__rt = { st, client: { channel(name, o) { if (name !== 'site-rooms-1') { const x = { on() { return x; }, subscribe() { return x; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, send() { return Promise.resolve(); }, presenceState() { return {}; }, unsubscribe() {} }; return x; } window.__rtName = name; window.__rtKey = o.config.presence.key; return ch; }, removeChannel() {} } };
+  window.__rt = { st, fire: () => subs.forEach(f => f()), client: { channel(name, o) { if (name !== 'site-rooms-1') { const x = { on() { return x; }, subscribe() { return x; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, send() { return Promise.resolve(); }, presenceState() { return {}; }, unsubscribe() {} }; return x; } window.__rtName = name; window.__rtKey = o.config.presence.key; return ch; }, removeChannel() {} } };
   window.D37RT = Object.assign(window.D37RT || {}, { client: () => window.__rt.client }); return true; })()`;
 const noOverflow = `document.documentElement.scrollWidth <= innerWidth + 1`;
 const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + location.search + location.hash)`;
@@ -120,11 +120,11 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       ok(await C.until(`/Новый сервер/.test(document.querySelector('.hub-sheet .hub-sheet-h')?.textContent || '') && !!document.querySelector('.hub-sheet .jn-mk') && document.querySelectorAll('.hub-sheet .jn-seg').length >= 2`, 4000), 'нажатие «Создать сервер»: лист «Новый сервер» (кто может войти, сколько игроков)');
       await C.ev(`document.querySelector('.hub-sheet-x').click(), true`);
       const k = await C.ev(`(() => { const r = s => document.querySelector(s)?.getBoundingClientRect() || { top: 0, width: 0, left: 0, right: 0 }; return { h1: getComputedStyle(document.querySelector('.md-h1')).fontSize, stat: document.querySelector('.md-stat-now').textContent, mp: document.querySelector('.md-stat-mp')?.textContent || '',
-        art: !!document.querySelector('.md-pic .hv-spr img'), back: r('.md-back').top, rooms: r('.md-rooms').width, now: r('.md-now').width, srvH: document.querySelector('.md-rooms .md-h2').textContent, ph: document.querySelector('.md-rooms .jn-codei').placeholder,
-        dup: !!document.querySelector('.md-rooms .jn-quick') && getComputedStyle(document.querySelector('.md-rooms .jn-quick')).display !== 'none', minis: document.querySelectorAll('.md-minis .md-mini').length, fr: /Войди/.test(document.querySelector('.md-friends')?.textContent || '') }; })()`);
+        art: (document.querySelector('.md-pic img.hv-art')?.getAttribute('src') || '').indexOf('img/hub/art/') === 0, back: r('.md-back').top, rooms: r('.md-rooms').width, now: document.querySelector('.md-now').hidden, srvH: document.querySelector('.md-rooms .md-h2').textContent, ph: document.querySelector('.md-rooms .jn-codei').placeholder,
+        dup: !!document.querySelector('.md-rooms .jn-quick') && getComputedStyle(document.querySelector('.md-rooms .jn-quick')).display !== 'none', minis: document.querySelectorAll('.md-minis .md-mini').length, fr: document.querySelector('.md-friends').hidden }; })()`);
       ok(k.art && /играют|никого/.test(k.stat) && /До 16 игроков/.test(k.mp) && parseFloat(k.h1) <= 34 && await C.ev(noOverflow), 'страница: рисунок без нарисованной кнопки, «сейчас играют», «до 16 игроков», заголовок не громадный', k);
       ok(mobile ? k.back >= 108 : true, '«← Игры» ниже плавающей плашки сайта', Math.round(k.back));
-      ok(/Серверы/.test(k.srvH) && /сервера/.test(k.ph) && !k.dup && k.minis >= 2 && k.fr && (mobile || k.rooms > k.now * 1.3), '«Серверы» — код, список, самый широкий блок на ПК; правила и «Поделиться» — мелкими ссылками; блок «Друзья»', { rooms: Math.round(k.rooms), now: Math.round(k.now) });
+      ok(/Серверы/.test(k.srvH) && /сервера/.test(k.ph) && !k.dup && k.minis >= 2 && k.fr && k.now && (mobile || k.rooms > 700), '«Серверы» — код, список, самый широкий блок на ПК; правила и «Поделиться» — мелкими ссылками; пустые «Сейчас играют» и «Друзья» спрятаны', { rooms: Math.round(k.rooms) });
       await C.shot(`hub2-${tag}-klet.png`);
       // вход на сервер из списка (строка подставлена вместо ответа канала) и «Один, с ботами» — настоящими нажатиями
       await C.ev(`(D37JoinP2P.list = async () => [{ game: 'klet2', id: '', code: 'QWERTY', vis: 'open', players: 3, max: 16, mode: '', map: '', name: 'Сервер Барсука', ages: 'all', region: '', full: false, p2p: true }], document.querySelector('.md-rooms .jn')._refresh(), true)`);
@@ -146,19 +146,18 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       await C.ev(GO('/hub/mode/e-play'));
       ok(await C.until(`!!document.querySelector('.md2 .md-opts .hub-path')`, 8000), 'страница «Твой мир»: блок настроек');
       let p = await C.ev(`(() => ({ play: document.querySelector('a.md-play').getAttribute('href'), txt: document.querySelector('a.md-play').textContent, chips: [...document.querySelectorAll('.md-opts a.hub-chip')].map(a => a.getAttribute('href')), utils: [...document.querySelectorAll('.md-minis [data-tile]')].map(b => b.dataset.tile), h: document.querySelector('.md-h1').textContent.trim(),
-        mp: !!document.querySelector('.md-acts button.md-play-mp'), pic: document.querySelector('.md-pic img')?.getAttribute('src') || '', srv: !!document.querySelector('.md-rooms.md-srv .jn-codei') }))()`);
+        mp: !!document.querySelector('.md-acts button.md-play-mp'), pic: document.querySelector('.md-pic img')?.getAttribute('src') || '' }))()`);
       ok(p.play === '/hub/play/new' && /Новый мир/.test(p.txt) && p.chips.includes('/hub/play/tribe') && p.chips.includes('/hub/play/large') && p.chips.includes('/hub/play/random') && /Твой мир/.test(p.h), 'без сохранения: «Новый мир», «Пропустить к племени», другие планеты', p);
-      ok(p.mp && p.srv && p.pic.indexOf('img/hub/') === 0, '«Играть с людьми» — большая кнопка рядом с «Играть», блок «Серверы», чистый кадр игры', p.pic);
+      ok(p.mp && p.pic.indexOf('img/hub/') === 0, '«Играть с людьми» — большая кнопка рядом с «Играть», чистый кадр игры', p.pic);
       ok(['save', 'gfx', 'howto', 'shots'].every(t => p.utils.includes(t)) && !p.utils.includes('invite'), 'кнопки мира: сохранение, графика, как играть, снимки (без повтора «Позвать друга»)', p.utils);
       await C.ev(`document.querySelector('.md-acts button.md-play-mp').click(), true`);
       ok(await C.until(`/^[A-HJKMNP-Z2-9]{6}$/.test(document.querySelector('.hub-sheet .md-wcode')?.textContent || '') && !!document.querySelector('.hub-sheet .md-wgo') && !!document.querySelector('.hub-sheet .md-wjoin .jn-codei')`, 4000), 'нажатие «Играть с людьми»: код сервера, «Запустить сервер», вход по коду друга');
-      ok(await C.ev(`(() => { const b = [...document.querySelectorAll('.hub-sheet .jn-seg button')]; b[1].click(); return /любой/.test(document.querySelector('.hub-sheet').textContent) && b[1].classList.contains('on'); })()`), 'выбор «Все — сервер виден в списке» с честным предупреждением');
+      ok(await C.ev(`!document.querySelector('.hub-sheet .jn-seg') && /только те, кому ты дал код/.test(document.querySelector('.hub-sheet .md-wnote').textContent)`), 'сервер мира — только по коду и ссылке, с объяснением почему (открытого для всех нет)');
       const wcode = await C.ev(`document.querySelector('.hub-sheet .md-wcode').textContent`);
       await C.ev(`document.querySelector('.hub-sheet .md-wgo').click(), true`);
-      ok(await C.until(`location.pathname === '/hub/play' && new URLSearchParams(location.search).get('join') === ${JSON.stringify(wcode)}`, 5000) && await C.ev(`JSON.parse(sessionStorage.getItem('d37_world_pub') || '{}').code === ${JSON.stringify(wcode)}`), '«Запустить сервер» открывает мир с этим кодом, выбор «виден всем» запомнен');
+      ok(await C.until(`location.pathname === '/hub/play' && new URLSearchParams(location.search).get('join') === ${JSON.stringify(wcode)}`, 5000) , '«Запустить сервер» открывает мир с этим кодом');
       await C.ev(`history.back(), true`);
       await C.until(`location.pathname === '/hub/mode/e-play' && !!document.querySelector('.md2 .md-opts')`, 10000);
-      await C.ev(`(sessionStorage.removeItem('d37_world_pub'), D37JoinP2P.list = async g => g === 'world' ? [{ game: 'world', code: 'ABCDEF', players: 2, max: 4, name: 'Мир Совы', full: false }] : [], true)`);
       await C.ev(FAKE_SAVE);
       await C.ev(`(D37Hub.render('mode/e-play'), true)`);
       ok(await C.until(`/Продолжить/.test(document.querySelector('a.md-play')?.textContent || '') && !!document.querySelector('.md-opts a.hub-chip[href="/hub/play/orbit"]')`, 8000), 'с сохранением: «Продолжить» и выбор места');
@@ -166,20 +165,19 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
         fresh: !!document.querySelector('.md-opts button.hub-chip-x'), optsH: Math.round(document.querySelector('.md-opts').getBoundingClientRect().height) }))()`);
       ok(p.play === '/hub/play' && ['/hub/play', '/hub/play/home', '/hub/play/orbit', '/hub/play/large', '/hub/play/random'].every(x => p.chips.includes(x)) && p.fresh, '«Где я был», «Домой в лагерь», «С орбиты», «Новый мир…», планеты', p.chips);
       ok(p.on === 'Посёлок' && /25 мин/.test(p.saved) && await C.ev(noOverflow) && p.optsH <= (mobile ? 300 : 170), '«Твой путь» показывает шаг из сохранения; блок настроек невысокий', { on: p.on, h: p.optsH });
-      ok(await C.until(`/Мир Совы/.test(document.querySelector('.md-srv .jn-row .jn-name')?.textContent || '') && document.querySelector('.md-srv .jn-row .jn-n').textContent === '2 / 4'`, 16000), 'открытый сервер мира виден в списке: название и «2 / 4»');
       await C.shot(`hub2-${tag}-world.png`);
-      await C.ev(`document.querySelector('.md-srv .jn-row .jn-go').click(), true`);
-      ok(await C.until(`location.pathname === '/hub/play' && new URLSearchParams(location.search).get('join') === 'ABCDEF'`, 5000), 'нажатие «Войти» ведёт в мир друга');
       await C.ev(GO('/hub'));
       ok(await C.until(`/25 мин/.test(document.querySelector('[data-row="continue"] .hv-cont[data-game="e-play"] .hv-tag')?.textContent || '') && document.querySelector('[data-row="continue"] .hv-cont[data-game="e-play"] .hv-go').getAttribute('href') === '/hub/play'`, 10000), 'меню: «Продолжить» — время в игре и ▶ в свой мир');
 
       // ── игра сайта со столом: «Шахматы» — сначала мультиплеер, свой список серверов ──
       await C.ev(GO('/hub/mode/chess'));
       ok(await C.until(`/Шахматы/.test(document.querySelector('.md2 .md-h1')?.textContent || '') && !!document.querySelector('.md-srv')`, 8000), 'страница «Шахматы»');
-      const c = await C.ev(`(() => ({ mp: document.querySelector('.md-acts .md-play')?.textContent || '', mk: !!document.querySelector('.md-acts .md-mk'), solo: document.querySelector('a.md-solo')?.textContent || '', soloHref: document.querySelector('a.md-solo')?.getAttribute('href') || '', pill: document.querySelector('.md-stat-mp')?.textContent || '', art: !!document.querySelector('.md-pic .hv-spr img'), full: !!document.querySelector('.md-pic > img') }))()`);
+      const c = await C.ev(`(() => ({ mp: document.querySelector('.md-acts .md-play')?.textContent || '', mk: !!document.querySelector('.md-acts .md-mk'), solo: document.querySelector('a.md-solo')?.textContent || '', soloHref: document.querySelector('a.md-solo')?.getAttribute('href') || '', pill: document.querySelector('.md-stat-mp')?.textContent || '', art: (document.querySelector('.md-pic img.hv-art')?.getAttribute('src') || '') === 'img/hub/art/chess.webp', full: !!document.querySelector('.md-pic img:not(.hv-art)'), stat: document.querySelector('.md-stat-now').textContent }))()`);
       ok(/Играть с людьми/.test(c.mp) && c.mk && /Один, с ботом/.test(c.solo) && /chess/.test(c.soloHref) && /До 2 игроков/.test(c.pill), 'главная «Играть с людьми», «Создать сервер», «Один, с ботом», метка «до 2 игроков»', c);
-      ok(c.art && !c.full, 'картинка — рисунок целиком в рамке (не увеличенный кусок открытки)');
-      ok(await C.until(`document.querySelectorAll('.md-srv .jn-row').length === 1 && /^Сервер Лиса/.test(document.querySelector('.md-srv .jn-row .jn-name').textContent)`, 8000) && await C.ev(`!document.querySelector('.md-srv .jn-row .jn-name i')`), 'в списке серверов — чужой сервер шахмат (ник текстом), мусорная запись отброшена', await C.ev(`document.querySelector('.md-srv .jn-row .jn-name')?.textContent`));
+      ok(c.art && !c.full, 'картинка — вырезанный рисунок игры на цветном фоне (не кусок открытки)');
+      ok(await C.until(`document.querySelectorAll('.md-srv .jn-row').length === 2 && document.querySelector('.md-srv .jn-row .jn-name').textContent === 'Сервер гостя'`, 8000), 'в списке серверов — чужие серверы шахмат; мусорная запись отброшена; ник из записи не берётся («Сервер гостя»)', await C.ev(`[...document.querySelectorAll('.md-srv .jn-row')].map(r => r.textContent).join(' | ')`));
+      ok(await C.ev(`[...document.querySelectorAll('.md-srv .jn-row .jn-n')].every(x => x.textContent === '1 / 2') && /Ждут игроков: 2 сервера/.test(document.querySelector('.md-stat-now').textContent)`), 'число игроков из записи обрезано по правилам игры (99 → «1 / 2»); под названием — «Ждут игроков: 2 сервера», а не «никого»', await C.ev(`document.querySelector('.md-stat-now').textContent`));
+      await C.ev(`(window.__rt.st['thijack00'] = [{ g: 'chess', c: 'abc234', n: 1, u: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9', t: 1 }], window.__rt.fire(), true)`);
       await C.shot(`hub2-${tag}-chess.png`);
       await C.ev(`document.querySelector('.md-acts .md-mk').click(), true`);
       ok(await C.until(`/Новый сервер/.test(document.querySelector('.hub-sheet .hub-sheet-h')?.textContent || '') && document.querySelectorAll('.hub-sheet .jn-seg button').length === 2`, 4000), 'нажатие «Создать сервер»: лист «Новый сервер» — все или по ссылке');
@@ -188,9 +186,10 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       ok(await C.until(`(() => { const m = D37SiteRooms.mine; return !!m && m.g === 'chess' && Object.values(window.__rt.st).some(x => x[0] && x[0].c === m.c); })()`, 5000), 'сервер сразу стоит в списке серверов (запись присутствия)');
       await C.ev(`history.back(), true`);
       ok(await C.until(`location.pathname === '/hub/mode/chess' && !!document.querySelector('.md-srv')`, 10000) && await C.until(`!D37SiteRooms.mine`, 5000), '«Назад» — страница игры; ушёл из комнаты — запись сервера снята');
-      await C.until(`document.querySelectorAll('.md-srv .jn-row').length === 1`, 5000);
+      await C.until(`document.querySelectorAll('.md-srv .jn-row').length === 2`, 5000);
+      ok(await C.ev(`D37SiteRooms.list('chess').filter(r => r.code === 'abc234').length === 1 && D37SiteRooms.list('chess').find(r => r.code === 'abc234').uid === ''`), 'та же комната от другого ключа (со «старым» временем и чужим номером) не заменила первую запись');
       await C.ev(`document.querySelector('.md-acts .md-play-mp').click(), true`);
-      ok(await C.until(HERE('chess/abc234$'), 6000), 'нажатие «Играть с людьми»: есть открытый сервер — вход на него', await C.ev(`location.pathname + location.hash`));
+      ok(await C.until(HERE('chess/(abc234|full99)$'), 6000), 'нажатие «Играть с людьми»: есть открытый сервер — вход на него', await C.ev(`location.pathname + location.hash`));
       await C.ev(`history.back(), true`);
       await C.until(`location.pathname === '/hub/mode/chess'`, 10000);
       // ── метки «сколько игроков» ──

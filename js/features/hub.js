@@ -789,12 +789,7 @@
     const go = () => {
       if (gen !== st.gen || !st.active) return;
       if (!st.h) { if (++n < 50) setTimeout(go, 100); return; }
-      P.enter(st.h, { game: 'world', code: st.join }, { world: true, toast }).then(ok => {
-        // HUB_V2 (владелец 04.12: сервер «было видно в списке серверов»): хозяин сам выбрал «Все» на странице мира — запись сервера открытая
-        // (список — join-p2p.js list('world'); до 4 человек, как и было). Без этого выбора мир, как раньше, только по коду.
-        let pub = null; try { pub = JSON.parse(sessionStorage.getItem('d37_world_pub') || 'null'); } catch (e) {}
-        if (ok && V2() && pub && pub.code === st.join && Date.now() - (+pub.t || 0) < 6 * 3600e3 && P.meta) P.meta({ vis: 'open', name: ('Мир ' + String((prof() && prof().nick) || 'игрока')).slice(0, 24) });
-      }).catch(e => { report('p2p-world', e && e.message); toast('Не получилось войти в общий мир — играешь в своём'); });
+      P.enter(st.h, { game: 'world', code: st.join }, { world: true, toast }).catch(e => { report('p2p-world', e && e.message); toast('Не получилось войти в общий мир — играешь в своём'); });
     };
     go();
   }

@@ -122,7 +122,7 @@
     const ch = channel(`${game}-duel-${code}`, { config: { broadcast: { self: false }, presence: { key } } });
     // Служебное поле отправителя — _by (не from: у ходов шашек from — это клетка)
     room.send = payload => { if (!room.closed) ch.send({ type: 'broadcast', event: 'm', payload: { ...payload, _by: myId } }).catch(() => {}); };
-    room.leave = () => { if (room.closed) return; room.closed = true; clearTimeout(room.peerTimer); window.removeEventListener('pagehide', room.leave); ch.close(); };
+    room.leave = () => { if (room.closed) return; room.closed = true; try { window.dispatchEvent(new CustomEvent('d37:room', { detail: { game, code, closed: true } })); } catch (e) {} clearTimeout(room.peerTimer); window.removeEventListener('pagehide', room.leave); ch.close(); };
     // Закрыл/обновил страницу — сразу уходим из комнаты (иначе старое «присутствие» висит и комната кажется занятой)
     window.addEventListener('pagehide', room.leave);
     ch.on('broadcast', { event: 'm' }, ({ payload }) => { if (!room.closed && payload?._by !== myId) handlers.onMessage?.(clean(payload), room); });
@@ -134,6 +134,8 @@
       }).sort((a, b) => a.t - b.t);
       const me = players.findIndex(p => p.id === myId);
       if (me === -1) return;
+      // сколько человек в комнате — списку серверов (js/features/hub-rooms.js): полная комната из списка уходит
+      try { window.dispatchEvent(new CustomEvent('d37:room', { detail: { game, code, n: Math.min(players.length, 2), max: 2 } })); } catch (e) {}
       if (me > 1) { room.leave(); handlers.onFull?.(); return; }
       room.isHost = me === 0;
       const opp = players[me === 0 ? 1 : 0] || null;

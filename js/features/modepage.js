@@ -235,11 +235,13 @@
     const nowH = el('h2', 'md-h2', '🟢 Сейчас играют'), nowB = el('div', 'md-people');
     now.append(nowH, nowB);
     grid.append(now);
+    let srvN = 0;   // сколько серверов ждёт игроков (игры сайта; список — ниже)
     const paintNow = () => {
       if (!now.isConnected) { window.removeEventListener('d37:online', paintNow); return; }
       const L = playing(m);
       nowH.textContent = L.length ? `🟢 Сейчас играют: ${L.length}` : '🟢 Сейчас играют';
-      statNow.textContent = L.length ? '🟢 Сейчас играют: ' + L.length : '⚪ Сейчас никого не видно';
+      statNow.textContent = L.length ? '🟢 Сейчас играют: ' + L.length : srvN ? '🖥 Ждут игроков: ' + srvN + ' ' + plural(srvN, 'сервер', 'сервера', 'серверов') : '⚪ Сейчас никого не видно';
+      if (v2) now.hidden = !L.length;   // пустую карточку не показываем: об этом уже говорит строка под названием
       nowB.textContent = '';
       if (!L.length) { nowB.append(el('p', 'md-dim', 'Прямо сейчас никого не видно — зайди первым. Здесь видно только тех, кто сам показывает, чем занят.')); return; }
       const cap = v2 && now.dataset.all ? 200 : 24;
@@ -263,8 +265,7 @@
       grid.append(rooms);
     } else if (v2) {
       // игры сайта с комнатой или столом — свой список серверов; главный мир — открытые миры; остальным блок не нужен (метка под названием)
-      if (SR) siteServers(grid, m, pl);
-      else if (m.id === 'e-play') worldServers(grid);
+      if (SR) siteServers(grid, m, pl, n => { srvN = n; paintNow(); });
     } else if (m.kind === 'site') {
       const rooms = el('section', 'md-card md-rooms');
       rooms.append(el('h2', 'md-h2', '👥 Играть с людьми'), el('p', 'md-dim', 'Комната создаётся в самой игре: нажми «▶ Играть», потом «Позвать» — и скинь ссылку другу. Комнаты игр нового движка — в общем списке.'));
@@ -277,7 +278,8 @@
       fr.append(el('h2', 'md-h2', '👥 Друзья'));
       const fb = el('div', 'hv-frs'); fr.append(fb);
       grid.append(fr);
-      const frTick = () => { if (!fb.isConnected) { clearInterval(frT); return; } if (!document.hidden) window.D37Hub2.friendsPanel(fb, { game: m.join || '', actG: m.actG || '', full: true }).catch(() => {}); };
+      fr.hidden = true;   // показываем, только когда есть кто-то из друзей онлайн
+      const frTick = () => { if (!fb.isConnected) { clearInterval(frT); return; } if (!document.hidden) window.D37Hub2.friendsPanel(fb, { game: m.join || '', actG: m.actG || '', full: true }).then(n => { fr.hidden = !n; }).catch(() => {}); };
       const frT = setInterval(frTick, 20000); frTick();
     }
     // ── автор (игры игроков): ник, «Следить», сколько сыграли ──
@@ -390,7 +392,7 @@
     U.sheet('＋ Новый сервер', (box, close) => {
       box.appendChild(el('p', 'hub-sheet-p jn-muted', m.icon + ' ' + m.title + ' · до ' + (pl.max || 2) + ' игроков'));
       box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['pub', '🌍 Все — сервер виден в списке'], ['link', '🔒 Только по ссылке']], 'pub', v => { pub = v === 'pub'; }));
-      box.appendChild(el('p', 'hub-sheet-p jn-muted', 'Игра начнётся, когда зайдёт ' + ((pl.max || 2) > 2 ? 'хотя бы ещё один игрок' : 'второй игрок') + '. Ссылку для друга покажет сама игра.'));
+      box.appendChild(el('p', 'hub-sheet-p jn-muted', pl.via === 'table' ? 'Ты — хозяин стола: когда все зашли, нажми «▶ Начать»' + (pl.bots ? ' (пустые места можно занять ботами)' : '') + '. Ссылку для друга покажет сама игра.' : 'Игра начнётся, когда зайдёт второй игрок. Ссылку для друга покажет сама игра.'));
       const goB = el('button', 'hub-btn jn-mk', '▶ Создать и играть'); goB.type = 'button';
       goB.addEventListener('click', () => { close(); SR.create(m.id, pub); });
       box.appendChild(goB);
@@ -398,16 +400,17 @@
   }
   // главный мир: лист «Играть с людьми» — свой сервер (код и ссылка, по ссылке или виден всем) или вход по коду друга
   const WORLD_CODE = /^[A-HJKMNP-Z2-9]{6}$/;
+  // «Все — виден в списке» у мира НЕ предлагаем: у хозяина общего мира пока нет способа убрать или заблокировать зашедшего (в движке
+  // для мира этого нет) и нет выбора возраста — чужой человек мог бы зайти в мир ребёнка и менять его. Поэтому только по коду и ссылке.
   function worldSheet(){
-    const h = window.D37Hub, U = h._ui, code = h.newJoinCode(), path = '/hub/play?join=' + code; let pub = false;
+    const h = window.D37Hub, U = h._ui, code = h.newJoinCode(), path = '/hub/play?join=' + code;
     U.sheet('👥 Играть с людьми', (box, close) => {
       box.appendChild(el('p', 'hub-sheet-p', 'Твой мир станет сервером — до 4 человек. Дай другу код или ссылку и запусти сервер.'));
       const cr = el('div', 'jn-code'); cr.append(el('span', 'jn-codel', 'Код сервера'), el('b', 'jn-codev md-wcode', code), copyBtn('hub-btn hub-btn3', location.origin + path));
       box.appendChild(cr);
-      const warn = el('p', 'hub-sheet-p jn-muted', 'Войдут только те, кому ты дал код или ссылку.');
-      box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['code', '🔒 По коду и ссылке'], ['pub', '🌍 Все — сервер виден в списке']], 'code', v => { pub = v === 'pub'; warn.textContent = pub ? 'Сервер будет в общем списке: зайти и менять твой мир сможет любой.' : 'Войдут только те, кому ты дал код или ссылку.'; }), warn);
+      box.appendChild(el('p', 'hub-sheet-p jn-muted md-wnote', '🔒 Войдут только те, кому ты дал код или ссылку. Открытого для всех сервера мира пока нет: хозяин ещё не может убрать зашедшего игрока — сначала это появится в игре.'));
       const goB = el('button', 'hub-btn jn-mk md-wgo', '▶ Запустить сервер'); goB.type = 'button';
-      goB.addEventListener('click', () => { try { if (pub) sessionStorage.setItem('d37_world_pub', JSON.stringify({ code, t: Date.now() })); else sessionStorage.removeItem('d37_world_pub'); } catch (e) {} close(); go(path); });
+      goB.addEventListener('click', () => { close(); go(path); });
       box.appendChild(goB);
       box.append(el('small', 'jn-muted', 'Или войди к другу'), codeForm('jn-codef md-wjoin', WORLD_CODE, true, 'Код друга', v => { close(); go('/hub/play?join=' + v); }, () => U.toast('Код — 6 знаков: буквы и цифры (без O, I, L, 0, 1)')));
     });
@@ -421,44 +424,27 @@
     return d;
   }
   // «Серверы» игры сайта: вход по коду и открытые серверы (js/features/hub-rooms.js)
-  function siteServers(grid, m, pl){
+  function siteServers(grid, m, pl, onCount){
     const SR = window.D37SiteRooms, U = window.D37Hub._ui;
     const sec = el('section', 'md-card md-rooms md-srv');
     sec.append(el('h2', 'md-h2', '🖥 Серверы'));
     sec.append(codeForm('jn-codef', SR.CODE_RE, false, 'Код сервера', v => SR.join(m.id, v), () => U.toast('Код — от 4 до 12 знаков: латинские буквы и цифры')));
     const box = el('div', 'jn-list'); box.setAttribute('aria-live', 'polite'); sec.append(box);
+    grid.append(sec);
+    const stop = () => { off(); window.removeEventListener('d37:route', onRoute); };
+    const onRoute = () => setTimeout(() => { if (!sec.isConnected) stop(); }, 0);   // ушли со страницы — канал списка не держим
     const paint = () => {
-      if (!sec.isConnected) { off(); return; }
+      if (!sec.isConnected) { stop(); return; }
       const rows = SR.list(m.id);
       box.textContent = '';
+      try { onCount && onCount(rows.length); } catch (e) {}
       if (!rows.length) { box.appendChild(el('div', 'jn-empty', SR.avail() ? 'Серверов пока нет. Нажми «Играть с людьми» или «Создать сервер» — твой сервер сразу появится в этом списке.' : 'Нет связи с сайтом — список серверов не виден. Попробуй позже.')); return; }
-      for (const r of rows.slice(0, 30)) box.appendChild(serverRow(m.icon, 'Сервер ' + r.nick + (r.mine ? ' (твой)' : ''), m.title + ' · ждёт игроков', 'до ' + r.max, () => SR.join(m.id, r.code)));
+      // ник — только найденный в профилях сайта по номеру аккаунта хозяина; без аккаунта — «гость» (hub-rooms.js)
+      for (const r of rows.slice(0, 30)) { const nick = SR.nickOf(r); box.appendChild(serverRow(m.icon, (nick ? 'Сервер ' + nick : 'Сервер гостя') + (r.mine ? ' (твой)' : ''), m.title + ' · ждёт игроков', r.n + ' / ' + r.max, () => SR.join(m.id, r.code))); }
     };
-    grid.append(sec);
     const off = SR.watch(paint);
+    window.addEventListener('d37:route', onRoute);
     paint();
-  }
-  // «Серверы» главного мира: открытые миры игроков (lane N: прямое соединение, список — join-p2p.js) и вход по коду
-  function worldServers(grid){
-    const P = window.D37JoinP2P, U = window.D37Hub._ui;
-    const sec = el('section', 'md-card md-rooms md-srv');
-    sec.append(el('h2', 'md-h2', '🖥 Серверы'));
-    sec.append(codeForm('jn-codef', WORLD_CODE, true, 'Код сервера', v => go('/hub/play?join=' + v), () => U.toast('Код — 6 знаков: буквы и цифры (без O, I, L, 0, 1)')));
-    const box = el('div', 'jn-list'); box.setAttribute('aria-live', 'polite'); sec.append(box);
-    const empty = t => { box.textContent = ''; box.appendChild(el('div', 'jn-empty', t)); };
-    empty('Ищем серверы…');
-    const tick = async () => {
-      if (!sec.isConnected) { clearInterval(t); return; }
-      if (document.hidden) return;
-      let rows = null; try { rows = P && P.on() ? await P.list('world') : null; } catch (e) {}
-      if (!sec.isConnected) return;
-      if (!rows) { empty('Список серверов сейчас недоступен. Войти к другу можно по коду.'); return; }
-      if (!rows.length) { empty('Открытых серверов пока нет. Нажми «Играть с людьми» — создай свой и выбери «Все», чтобы он появился здесь.'); return; }
-      box.textContent = '';
-      for (const r of rows.slice(0, 30)) { const row = serverRow('🌍', String(r.name || 'Мир игрока').slice(0, 40), 'Твой мир · общий', r.players + ' / ' + r.max, () => go('/hub/play?join=' + r.code)); if (r.full) row.querySelector('.jn-go').disabled = true; box.appendChild(row); }
-    };
-    grid.append(sec);
-    const t = setInterval(tick, 10000); tick();
   }
 
   // ═══ Ссылки «ⓘ» на карточках игр и плитках (внутри ссылки на игру — поэтому не <a>, а .md-dot[data-md] + обработчик; имя data-md своё: data-mode уже есть у чата) ═══
