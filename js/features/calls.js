@@ -1003,7 +1003,10 @@
   // свернуть: круглая кнопка встаёт под палец / курсор (там, где был «–» или долгое нажатие); развернуть: плашка возвращается ровно туда,
   // где была (если круглую кнопку не двигали), иначе — от круглой кнопки к ближнему краю. Без «уплывания» туда-сюда.
   function pillMini(on, at){
-    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {}, free = pillEl.classList.contains('cp-free');
+    const free = pillEl.classList.contains('cp-free');
+    // плашка стояла на месте по умолчанию (своего нет) — запомнить его, чтобы развернуть ровно туда же
+    if (on && free && !pillEl.classList.contains('cp-mini') && !savedXY(PD.pos[PD.ctx], 'bar')) pillRemember();
+    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {};
     clearTimeout(PD.acT);
     pillEl.classList.toggle('cp-mini', on);
     pillUpd(true);
