@@ -6993,4 +6993,4 @@ async function __wbg_init_once(module_or_path) {
 
 export { initSync, __wbg_init as default };
 
-export const D37_GLUE_BUILD = 'ffb83447d7';
+export const D37_GLUE_BUILD = 'c4601ec4a7';

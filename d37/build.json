@@ -1,9 +1,9 @@
 {
- "id": "ffa50ca7db",
+ "id": "0a1c867a3a",
  "bridge": 1,
  "config_build": 1,
- "wasm_raw": 24493740,
- "made": "2026-12-04T15:55:13.014Z",
+ "wasm_raw": 24495148,
+ "made": "2026-12-09T21:30:09.211Z",
  "files": {
   "blocks.json": 43322,
   "build-id.txt": 11,
@@ -11,8 +11,8 @@
   "d37-terrain-worker.js": 12189,
   "d37-world-worker.js": 8492,
   "d37_web.js": 293765,
-  "d37_web_bg.wasm": 24493740,
-  "engine-host.js": 105043,
+  "d37_web_bg.wasm": 24495148,
+  "engine-host.js": 105623,
   "index.html": 9521,
   "LICENSES.txt": 224,
   "planet-cache.js": 2734,

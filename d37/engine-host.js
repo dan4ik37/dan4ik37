@@ -84,7 +84,7 @@ function collectDevices(list) {
 }
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = 'ffb83447d7';
+export const PAGE_BUILD = 'c4601ec4a7';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -1103,6 +1103,11 @@ export async function start(o) {
     if (!capGate(hs.gate, now, cap)) { st.raf = requestAnimationFrame(frame); return; }
     pollPad();
     // a world Worker that died without a word (killed for memory): no frame for o.worldTimeoutMs while the game runs
+    // train-1204: only the time the PAGE itself was running counts. A long block of the page's own thread (measured:
+    // a first frame waits 15-18 s inside queue.writeTexture while the GPU process compiles the new pipelines, phone
+    // WebGPU) holds the Worker's frames in the message queue — that silence is not the Worker's. A Worker that is
+    // really gone still fails after o.worldTimeoutMs of running page time (its frames and its 'alive' every 2 s stop).
+    if (st.worldAt && now - last > 1000) st.worldAt += Math.max(0, Math.min(now - last, now - st.worldAt));
     if (ww && st.worldAt && now - st.worldAt > (o.worldTimeoutMs || 20000) && document.visibilityState !== 'hidden') { fail('world-worker', 'no world frame for ' + Math.round((now - st.worldAt) / 1000) + ' s'); return; }
     if (fit()) a.resize(canvas.width, canvas.height);
     let idle = st.pool.filter((s) => s.ready && !s.busy && !s.dead);
