@@ -195,7 +195,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       await C.until(`location.pathname === '/hub/mode/chess'`, 10000);
       // ── метки «сколько игроков» ──
       const pills = {};
-      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'e-hole2', 'raid']) {
+      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'raid', 'e-hole2']) {   // e-hole2 последним: проверка обложки ниже смотрит на открытую страницу
         await C.ev(GO('/hub/mode/' + id));
         await C.until(`location.pathname === '/hub/mode/${id}' && !!document.querySelector('.md2 .md-stats .md-stat-now') && !!document.querySelector('.md2 .md-play, .md2 a.md-solo')`, 8000);
         await sleep(300);
