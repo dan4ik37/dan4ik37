@@ -197,7 +197,7 @@ async function run(port){
     if (want('hub')) {
       // studio3: хаб и студия — один канал движка (/d37/) и ОДИН экземпляр wasm на страницу. Сначала игра хаба
       // («Творческий режим»), потом студия в той же вкладке: игра хаба закрыта, движок студии запускается, wasm один.
-      await B.ev(`D37Route.go('/hub/creative'); 1`);
+      await B.ev(`performance.setResourceTimingBufferSize(20000); performance.clearResourceTimings(); D37Route.go('/hub/creative'); 1`);   // буфер больше 250 записей: игра хаба не вытеснит записи студии
       ok(await B.until(`!!window.D37Hub?.active && !!window.D37Hub?._st?.ready`, 180000), 'хаб → студия: «Творческий режим» хаба запустился', await B.ev(`({ a: window.D37Hub?.active, r: window.D37Hub?._st?.ready })`));
       await sleep(1500);
       const s1 = await open(B, '#/games/studio3d/new/m-obby', 'хаб → студия');
@@ -207,7 +207,7 @@ async function run(port){
       await sleep(2000);
       await B.shot('hub-then-studio');
       const mods = await B.ev(`[...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /d37_web(_bg)?\.(js|wasm)/.test(n)).map(n => new URL(n).pathname + new URL(n).search))]`);
-      ok(Array.isArray(mods) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
+      ok(Array.isArray(mods) && mods.some(n => /\/d37\/d37_web\.js$/.test(n)) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
       ok(await B.ev(`(async () => { const m = await import('/d37/d37_web.js'); return String(m.last_panic?.() || ''); })()`) === '', 'хаб → студия: движок не падал');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await B.until(`${ST}?.playing === false`, 15000);

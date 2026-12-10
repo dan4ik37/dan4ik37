@@ -354,7 +354,18 @@
   }
 
   // ═══ Запуск файла на нашем движке (общий для «Проверить» и страницы игры) ═══
+  // studio3: арены делят движок страницы с хабом и «Студией 3D» (один экземпляр wasm): перед запуском игра хаба закрыта, а если
+  // движок этой страницы уже падал (last_panic), страница один раз перезагружается сюда же (как studio3d-d37.js fresh)
+  async function freshEngine(){
+    try { if (window.D37Hub?.active) await window.D37Hub.close('arena'); } catch (e) {}
+    let panic = ''; try { const m = await wasm(); panic = typeof m.last_panic === 'function' ? String(m.last_panic() || '') : ''; } catch (e) { return; }
+    if (!panic) { try { sessionStorage.removeItem('d37_s3_reset'); } catch (e) {} return; }
+    let again = true; try { again = sessionStorage.getItem('d37_s3_reset') === '1'; sessionStorage.setItem('d37_s3_reset', '1'); } catch (e) {}
+    if (again) return;
+    location.reload(); await new Promise(() => {});   // страница уходит — дальше не идём
+  }
   async function startEngine(stage, text, on){
+    await freshEngine();
     const b = await build();
     const host = await import(BASE + 'engine-host.js' + (/^[0-9a-f]{6,16}$/.test(String(b.id || '')) ? '?v=' + b.id : ''));
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

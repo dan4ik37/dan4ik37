@@ -55,8 +55,14 @@
     if (!panic) { try { sessionStorage.removeItem(RELOAD_KEY); } catch (e) {} return true; }
     let again = false; try { again = sessionStorage.getItem(RELOAD_KEY) === '1'; sessionStorage.setItem(RELOAD_KEY, '1'); } catch (e) { again = true; }
     if (again) return false;   // уже перезагружали — второй раз не крутим, движок честно скажет о сбое
-    S.resetting = true; location.reload(); return false;
+    S.resetting = true;
+    try { api?.core?.save?.(true); } catch (e) {}   // мир редактора — в сохранение, перезагрузка откроет его
+    try { const w = S.stage?.querySelector('.s3d-wait'); if (w) { w.hidden = false; w.textContent = '🔄 Перезапускаем наш движок…'; } api?.msg?.('🔄 Перезапускаем наш движок…'); } catch (e) {}
+    location.reload(); return false;
   }
+  // одна проверка на вход в студию: и ворота (studio_check), и картинка идут после неё
+  let freshP = null;
+  const freshOnce = () => (freshP ||= fresh());
   const optKey = () => 'd37_s3_r0_' + (api?.ed?.placeId || '');
   const optedOut = () => { try { return localStorage.getItem(optKey()) === '1'; } catch (e) { return false; } };
   const setOpt = v => { try { if (v) localStorage.setItem(optKey(), '1'); else localStorage.removeItem(optKey()); } catch (e) {} };
@@ -74,6 +80,7 @@
     const sig = sigNow();
     if (!force && S.gate && sig === S.gateSig) return S.gate;
     const text = worldText(); if (!text) return null;
+    if (!(await freshOnce()) && S.resetting) return null;   // испорченный движок — не верить его проверке, страница перезагружается
     let r;
     try { const m = await wasm(); r = typeof m.studio_check === 'function' ? JSON.parse(m.studio_check(text)) : { ok: false, fits: false, error: 'на канале движка старая сборка (нет studio_check)' }; }
     catch (e) { r = { ok: false, fits: false, error: 'движок не загрузился: ' + String(e && e.message || e).slice(0, 120) }; }
@@ -137,7 +144,7 @@
     S.ready = new Promise(res => { S.readyRes = res; });
     s.querySelector('.s3d-wait').hidden = false;
     hostP = (async () => {
-      if (!(await fresh()) && S.resetting) throw new Error('перезапускаем движок…');
+      if (!(await freshOnce()) && S.resetting) throw new Error('перезапускаем движок…');
       const b = await build();
       const host = await import(BASE + 'engine-host.js' + (/^[0-9a-f]{6,16}$/.test(String(b.id || '')) ? '?v=' + b.id : ''));
       const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -394,7 +401,7 @@
     const s = stage();
     s.querySelector('.s3d-hud')?.remove(); s.querySelector('.s3d-toast')?.remove(); s.querySelector('.s3d-use')?.remove();
     s.insertAdjacentHTML('beforeend', hudHtml());
-    try { await engine(); await S.ready; } catch (e) { stopPlay(); api.msg('⚠ Наш движок не запустился — играем на старом', false); S.forceR0 = true; api.core.play(); return; }
+    try { await engine(); await S.ready; } catch (e) { if (S.resetting) return; stopPlay(); api.msg('⚠ Наш движок не запустился — играем на старом', false); S.forceR0 = true; api.core.play(); return; }
     if (S.play !== pl) return;
     if (HOST_SIDE) playInput(pl);
     S.loadedSig = '';
@@ -494,7 +501,7 @@
       window.removeEventListener('keyup', onKeyUp, true);
       S.leaving = true; stopPlay(); S.leaving = false;
       try { H?.studio.quit(); H?.dispose(); } catch (e) {}
-      H = null; hostP = null; S.stage?.remove(); S.stage = null; S.ui?.remove(); S.ui = null; S.side = false; S.gate = null; api = null;
+      H = null; hostP = null; freshP = null; S.stage?.remove(); S.stage = null; S.ui?.remove(); S.ui = null; S.side = false; S.gate = null; api = null;
     },
     // «▶ Играть»: мир, которому хватает движка, — на нашем движке; «■ Стоп» во время такой игры — назад. Возврат true — студия
     // свою игру не начинает (крючок в studio3d.js startPlay). «Тест вдвоём», чужой мир — пока на старом движке.
