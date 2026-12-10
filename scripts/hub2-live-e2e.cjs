@@ -87,6 +87,23 @@ const PAGE = `!!window.D37Route && !!window.D37Hub && !!window.D37SiteRooms && d
     await A.send('Page.reload', {});
     ok(await A.until(`!!window.D37SiteRooms && !!D37SiteRooms.mine && D37SiteRooms.mine.c === ${JSON.stringify(code)} && D37SiteRooms.listed === true`, 40000), 'A: после перезагрузки страницы комнаты сервер снова стоит в списке');
     ok(await B.until(`D37SiteRooms.list('chess').some(r => r.code === ${JSON.stringify(code)})`, 20000), 'B: сервер A на месте после перезагрузки A');
+    // настоящая партия двух клиентов: B снова входит по списку, хозяин A жмёт «▶ Начать», ходы идут через стол туда и обратно
+    await B.ev(`(() => { const i = D37SiteRooms.list('chess').findIndex(r => r.code === ${JSON.stringify(code)}); const r = document.querySelectorAll('.md-srv .jn-row')[i]; if (!r) return false; r.querySelector('.jn-go').click(); return true; })()`);
+    ok(await B.until(`new RegExp('chess/${code}$').test(location.pathname + location.hash) && !!document.querySelector('.tb-lobby')`, 15000), 'B: снова за столом A (экран ожидания)');
+    ok(await A.until(`!!document.querySelector('.tb-lobby [data-act="go"]:not([disabled])')`, 25000), 'A: двое за столом — «▶ Начать» доступна');
+    await A.ev(`document.querySelector('.tb-lobby [data-act="go"]').click(), true`);
+    const SQ = (n) => `document.querySelector('#gamesStage [data-sq][aria-label="${n}"]')`;
+    const HAS = (n) => `!!${SQ(n)}?.querySelector('svg.ch-svg')`;
+    ok(await A.until(`!document.querySelector('.tb-lobby') && !!${SQ('e2')}`, 10000) && await B.until(`!document.querySelector('.tb-lobby') && !!${SQ('e7')}`, 20000), 'партия началась у обоих (доска у A и у B)');
+    ok(await A.until(`D37SiteRooms.listed === false`, 8000), 'A: партия идёт — сервер не в списке');
+    const tapSq = async (C, n) => { await C.ev(`(${SQ(n)}.click(), true)`); await sleep(250); };
+    await tapSq(A, 'e2'); await tapSq(A, 'e4'); await tapSq(A, 'e4');
+    ok(await A.until(`${HAS('e4')} && !${HAS('e2')}`, 5000), 'A (белые): ход e2–e4 на своей доске');
+    ok(await B.until(`${HAS('e4')} && !${HAS('e2')}`, 15000), 'B: ход A пришёл по сети — пешка на e4');
+    await tapSq(B, 'e7'); await tapSq(B, 'e5'); await tapSq(B, 'e5');
+    ok(await A.until(`${HAS('e5')} && !${HAS('e7')}`, 15000), 'A: ответ B (e7–e5) пришёл и принят хозяином стола');
+    ok(await B.until(`${HAS('e5')} && !${HAS('e7')}`, 15000), 'B: свой ход подтверждён хозяином (e5 на доске B)');
+    await A.shot('live-a-game.png'); await B.shot('live-b-game.png');
     // A ушёл из комнаты — запись пропала у B
     await A.ev(GO('/hub'));
     ok(await A.until(`!D37SiteRooms.mine`, 8000), 'A: ушёл из комнаты — свой сервер снят');
