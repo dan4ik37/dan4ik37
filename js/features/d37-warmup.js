@@ -3,7 +3,7 @@
 //  подгружать всё чтобы не грузить в игре в будущем»)
 // ═══════════════════════════════════════
 // Пока игрок на сайте (главная, чат, хаб — любая страница, кроме самой игры), через 12 с после загрузки и только в простое
-// (requestIdleCallback) берём движок из той же папки, что игра (HUB_ENGINE), и зовём его warm() (engine-host.js): файлы движка —
+// (requestIdleCallback) берём ту сборку движка, которую запустит хаб для «Играть» (resolveGame в js/features/hub.js: канал игры или закреплённая сборка; не узнать — не греем), и зовём его warm() (engine-host.js): файлы движка —
 // в кэш браузера с низким приоритетом, wasm компилируется один раз, скрытый Worker один раз собирает шейдеры игры (кэш шейдеров
 // браузера потом отдаёт их игре; WebGL2 без кэша — минуты, с кэшем — секунды). Один раз на сборку движка (localStorage).
 // Не начинаем и сразу останавливаем: экономия трафика (Save-Data), сеть 2G/3G, батарея < 30 % без зарядки, памяти < 4 ГБ,
@@ -13,7 +13,6 @@
   let forced = false;
   try { forced = localStorage.getItem('d37_warm_force') === '1'; } catch (e) { /* storage off */ }
   if ((typeof SITE_WARMUP === 'undefined' || !SITE_WARMUP) && !forced) return;
-  const BASE = () => { try { return typeof HUB_ENGINE === 'string' && /^\/[a-z0-9/_-]*\/$/i.test(HUB_ENGINE) ? HUB_ENGINE : '/d37/'; } catch (e) { return '/d37/'; } };
   const KEY = 'd37_warm_build';
   const st = window.D37Warm = { state: 'idle', report: null, why: '' };
   let job = null;
@@ -47,15 +46,21 @@
   async function run() {
     const w = await why();
     if (w) { end('skipped', w); return; }
-    let build = '';
-    try { const r = await fetch(BASE() + 'build.json', { cache: 'no-cache' }); if (r.ok) build = String((await r.json()).id || ''); } catch (e) { /* offline */ }
-    if (!/^[0-9a-f]{6,16}$/.test(build)) { end('skipped', 'no build'); return; }
+    // the build the hub will launch for «Играть» (game 'valley'): the launcher's own resolver (js/features/hub.js
+    // resolveGame: the game's pack, its channel — stable / preview — or its pinned build); none known — no warm-up
+    let base = '', build = '';
+    try {
+      const H = window.D37Hub;
+      const g = H && typeof H.resolveGame === 'function' ? await H.resolveGame('valley') : null;
+      if (g && g.build && /^[0-9a-f]{6,16}$/.test(String(g.build.id || '')) && /^\/[a-z0-9/_-]*\/$/i.test(String(g.base || ''))) { base = g.base; build = String(g.build.id); }
+    } catch (e) { /* no launcher */ }
+    if (!build) { end('skipped', 'launch build unknown'); return; }
     const n = tries(build);
     if (n >= 99) { end('done-before'); return; }
     if (n >= 2) { end('skipped', 'failed twice'); return; }
     let host;
-    // the same address the hub imports (js/features/hub.js): the same module — a game opened later reuses its compiled wasm
-    try { host = await import(BASE() + 'engine-host.js?v=' + build + '&k=3'); } catch (e) { end('error', 'import'); return; }
+    // the same address the hub imports (hub.js: game.base + 'engine-host.js?v=<id>&k=3'): the same module instance
+    try { host = await import(base + 'engine-host.js?v=' + build + '&k=3'); } catch (e) { end('error', 'import'); return; }
     if (typeof host.warm !== 'function') { end('skipped', 'engine has no warm()'); return; }
     const w2 = await why();
     if (w2) { end('skipped', w2); return; }
