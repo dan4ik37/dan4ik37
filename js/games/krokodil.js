@@ -1216,6 +1216,8 @@
     const lobby = !S || S.ph === 'lobby';
     el.lobby.hidden = !lobby; el.board.hidden = lobby;
     el.top.classList.toggle('lob', lobby);
+    // список серверов на хабе (js/features/hub-rooms.js): сколько человек в комнате — как room.js / table.js
+    if (R && R.joined && ON.roomN !== R.players.length) { ON.roomN = R.players.length; try { window.dispatchEvent(new CustomEvent('d37:room', { detail: { game: 'krokodil', code: ON.code, n: R.players.length, max: R.max } })); } catch (e) {} }
     if (!lobby) return;
     if (!R.joined) return;
     const host = R.isHost, set = S?.set || { r: 3, t: 80, mode: 'all', own: 0 };

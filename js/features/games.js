@@ -180,7 +180,7 @@ const GAME_PLAYERS = {
   checkers: { max: 2, via: 'room', bots: 1 }, sea: { max: 2, via: 'room', bots: 1 }, ttt: { max: 2, via: 'room', bots: 1 }, pool: { max: 2, via: 'room', bots: 1 },
   balda: { max: 2, via: 'room', bots: 1 }, arena: { max: 2, via: 'room', bots: 1 }, horde: { max: 2, via: 'room' }, td: { max: 2, via: 'room' }, cities: { max: 2, via: 'room' },
   krokodil: { max: 10, via: 'room' },
-  world: { via: 'own', note: 'Онлайн-мир: сервер выбирается в игре' }, kletochki: { via: 'own', note: 'Онлайн-арена: люди и боты' }, chervyachki: { via: 'own', note: 'Онлайн-арена: люди и боты' },
+  world: { via: 'own', note: 'Онлайн-мир: сервер выбирается в игре' }, raid: { via: 'own', note: 'Нападай на базы других игроков' }, kletochki: { via: 'own', note: 'Онлайн-арена: люди и боты' }, chervyachki: { via: 'own', note: 'Онлайн-арена: люди и боты' },
   kubomir: { via: 'own', note: 'Один или с друзьями — «Играть вместе» в игре' }, unity: { via: 'own', note: 'Зависит от игры игрока' }, studio3d: { via: 'own', note: 'Свои миры; в гости — по ссылке' },
   fillword: { max: 2, via: 'duel' }, sudoku: { max: 2, via: 'duel' }, mahjong: { max: 2, via: 'duel' }, miner: { max: 2, via: 'duel' }, kosynka: { max: 2, via: 'duel' }, freecell: { max: 2, via: 'duel' },
   pauk: { max: 2, via: 'duel' }, blocks: { max: 2, via: 'duel' }, words: { max: 2, via: 'duel' }, guess: { max: 2, via: 'duel' }, '2048': { max: 2, via: 'duel' }, catch: { max: 2, via: 'duel' },

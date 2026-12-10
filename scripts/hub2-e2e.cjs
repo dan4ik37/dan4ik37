@@ -122,7 +122,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       const k = await C.ev(`(() => { const r = s => document.querySelector(s)?.getBoundingClientRect() || { top: 0, width: 0, left: 0, right: 0 }; return { h1: getComputedStyle(document.querySelector('.md-h1')).fontSize, stat: document.querySelector('.md-stat-now').textContent, mp: document.querySelector('.md-stat-mp')?.textContent || '',
         art: (document.querySelector('.md-pic img.hv-art')?.getAttribute('src') || '').indexOf('img/hub/art/') === 0, back: r('.md-back').top, rooms: r('.md-rooms').width, now: document.querySelector('.md-now').hidden, srvH: document.querySelector('.md-rooms .md-h2').textContent, ph: document.querySelector('.md-rooms .jn-codei').placeholder,
         dup: !!document.querySelector('.md-rooms .jn-quick') && getComputedStyle(document.querySelector('.md-rooms .jn-quick')).display !== 'none', minis: document.querySelectorAll('.md-minis .md-mini').length, fr: document.querySelector('.md-friends').hidden }; })()`);
-      ok(k.art && /играют|никого/.test(k.stat) && /До 16 игроков/.test(k.mp) && parseFloat(k.h1) <= 34 && await C.ev(noOverflow), 'страница: рисунок без нарисованной кнопки, «сейчас играют», «до 16 игроков», заголовок не громадный', k);
+      ok(k.art && /играют|никого/.test(k.stat) && /8 игроков \(можно до 16\)/.test(k.mp) && parseFloat(k.h1) <= 34 && await C.ev(noOverflow), 'страница: рисунок без нарисованной кнопки, «сейчас играют», «до 16 игроков», заголовок не громадный', k);
       ok(mobile ? k.back >= 108 : true, '«← Игры» ниже плавающей плашки сайта', Math.round(k.back));
       ok(/Серверы/.test(k.srvH) && /сервера/.test(k.ph) && !k.dup && k.minis >= 2 && k.fr && k.now && (mobile || k.rooms > 700), '«Серверы» — код, список, самый широкий блок на ПК; правила и «Поделиться» — мелкими ссылками; пустые «Сейчас играют» и «Друзья» спрятаны', { rooms: Math.round(k.rooms) });
       await C.shot(`hub2-${tag}-klet.png`);
@@ -194,7 +194,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       await C.until(`location.pathname === '/hub/mode/chess'`, 10000);
       // ── метки «сколько игроков» ──
       const pills = {};
-      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'e-hole2']) {
+      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'e-hole2', 'raid']) {
         await C.ev(GO('/hub/mode/' + id));
         await C.until(`location.pathname === '/hub/mode/${id}' && !!document.querySelector('.md2 .md-stats .md-stat-now') && !!document.querySelector('.md2 .md-play, .md2 a.md-solo')`, 8000);
         await sleep(300);
@@ -204,6 +204,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       ok(/Для одного игрока/.test(pills.snake) && /соревноваться/.test(pills.snake) && /Соревнование с другом/.test(pills.snake) && !/серверы/.test(pills.snake), '«Змейка»: для одного игрока, можно соревноваться с другом', pills.snake);
       ok(/Для одного игрока/.test(pills.tower) && /Для одного игрока/.test(pills.planet) && !/Играть с людьми/.test(pills.planet) && /Для одного игрока/.test(pills['e-creative']), 'мини-игра, «Планета» и творческий мир: «Для одного игрока»', [pills.tower, pills.planet]);
       ok(/сервер выбирается в игре/.test(pills.world) && /Играть вместе/.test(pills.kubomir), '«Мир Денчика» и «Кубомир»: честная метка, как играть вместе', [pills.world, pills.kubomir]);
+      ok(/базы других игроков/.test(pills.raid) && !/Для одного игрока/.test(pills.raid), '«Набеги»: честная метка — нападаешь на базы других игроков (не «для одного»)', pills.raid);
       ok(/До 8 игроков/.test(pills['e-hole2']) && await C.ev(`!document.querySelector('.md-pic img') && /gradient/.test(document.querySelector('.md-pic').style.background)`), '«Чёрная дыра 2»: яркая обложка со значком вместо тёмного овала', pills['e-hole2']);
       await C.ev(`D37Hub._idb.put('planet', null).then(() => true)`);
     }
