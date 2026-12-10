@@ -188,10 +188,10 @@ async function run(port){
       await sleep(1500); await B.shot('gate-island-r0');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await sleep(800);
-      const blank = await B.ev(`Object.keys(window.D37E.studioTemplates || {})[0] || ''`);
+      const blank = await B.ev(`'m-race' in (window.D37E.studioTemplates || {}) ? 'm-race' : ''`);   // studio3: m-obby теперь наш (hosted); «Гонка» ждёт part.alpha
       if (blank) {
         const s2 = await open(B, '#/games/studio3d/new/' + blank, 'заготовка режима ' + blank);
-        ok(s2?.gate?.fits === false && (s2.gate.missing || []).some(m => m.startsWith('game.')), `ворота: заготовка режима «${blank}» — на старом движке (режимы игры — следующий этап)`, s2?.gate?.missing);
+        ok(s2?.gate?.fits === false && s2?.gate?.fits_hosted === false && s2?.r1 !== true && (s2.gate.missing || []).includes('part.alpha'), `ворота: заготовка режима «${blank}» — на старом движке (полупрозрачные зоны — следующий шаг)`, s2?.gate?.missing);
       }
     }
     if (want('modes')) {
