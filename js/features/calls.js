@@ -1008,7 +1008,7 @@
     const free = pillEl.classList.contains('cp-free');
     // плашка стояла на месте по умолчанию (своего нет) — запомнить его, чтобы развернуть ровно туда же
     if (on && free && !pillEl.classList.contains('cp-mini') && !savedXY(PD.pos[PD.ctx], 'bar')) pillRemember();
-    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {};
+    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {}, had = pillEl.contains(document.activeElement);
     clearTimeout(PD.acT);
     pillEl.classList.toggle('cp-mini', on);
     pillUpd(true);
@@ -1025,7 +1025,7 @@
         pillRemember({ mini: false });
       }
     } else pillRemember({ mini: on });
-    if (on && !auto) pillEl.focus?.({ preventScroll: true });   // сама свернулась в игре — фокус у игры не отнимаем
+    if (on && (!auto || had)) pillEl.focus?.({ preventScroll: true });   // сама свернулась в игре — фокус у игры не отнимаем (был на кнопке плашки — остаётся на круглой)
     else pillAuto();
     pillVis();
   }
