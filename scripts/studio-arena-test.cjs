@@ -10,7 +10,7 @@
 const fs = require('fs'), path = require('path');
 const { pathToFileURL } = require('url');
 const SITE = path.join(__dirname, '..');
-const PRE = path.join(SITE, 'd37-preview');
+const PRE = path.join(SITE, 'd37');   // studio3: канал хаба (HUB_ENGINE)
 let pass = 0, fail = 0;
 const ok = (c, name, extra) => { if (c) pass++; else { fail++; console.log('FAIL', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 600)); } };
 

@@ -38,7 +38,25 @@
 
   // ── движок: build.json, wasm (проверка мира), engine-host (картинка) ──
   const build = () => (buildP ||= fetch(BASE + 'build.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})));
-  const wasm = () => (wasmP ||= build().then(b => import(BASE + 'd37_web.js' + (b.id ? '?v=' + b.id : ''))).then(async m => { await m.default({ module_or_path: BASE + 'd37_web_bg.wasm' }); return m; }));
+  // studio3 (11.12): ОДИН экземпляр wasm на страницу — тот же модуль, что берёт engine-host.js (`./d37_web.js` без ?v, тот же
+  // адрес): проверка мира и картинка больше не держат две копии движка в памяти (24 МБ кода + своя память у каждой).
+  // Свежесть — по build.json: engine-host при старте сам сверяет сборку (reloadForBuild).
+  const wasm = () => (wasmP ||= import(BASE + 'd37_web.js').then(async m => { await m.default({ module_or_path: BASE + 'd37_web_bg.wasm' }); return m; }));
+  // studio3: студия делит экземпляр движка с хабом (тот же канал). Вход в студию — чистый движок: игра хаба закрыта (её
+  // мир сохранён хабом), а если движок этой страницы уже падал (last_panic не пуст — экземпляр испорчен, wasm не
+  // перезапускается без перезагрузки), страница один раз перезагружается сюда же. Откат — RESET_ON_OPEN = false.
+  const RESET_ON_OPEN = true;
+  const RELOAD_KEY = 'd37_s3_reset';
+  async function fresh(){
+    if (!RESET_ON_OPEN) return true;
+    try { if (window.D37Hub?.active) await window.D37Hub.close('studio'); } catch (e) {}
+    let panic = '';
+    try { const m = await wasm(); panic = typeof m.last_panic === 'function' ? String(m.last_panic() || '') : ''; } catch (e) { return true; }
+    if (!panic) { try { sessionStorage.removeItem(RELOAD_KEY); } catch (e) {} return true; }
+    let again = false; try { again = sessionStorage.getItem(RELOAD_KEY) === '1'; sessionStorage.setItem(RELOAD_KEY, '1'); } catch (e) { again = true; }
+    if (again) return false;   // уже перезагружали — второй раз не крутим, движок честно скажет о сбое
+    S.resetting = true; location.reload(); return false;
+  }
   const optKey = () => 'd37_s3_r0_' + (api?.ed?.placeId || '');
   const optedOut = () => { try { return localStorage.getItem(optKey()) === '1'; } catch (e) { return false; } };
   const setOpt = v => { try { if (v) localStorage.setItem(optKey(), '1'); else localStorage.removeItem(optKey()); } catch (e) {} };
@@ -119,6 +137,7 @@
     S.ready = new Promise(res => { S.readyRes = res; });
     s.querySelector('.s3d-wait').hidden = false;
     hostP = (async () => {
+      if (!(await fresh()) && S.resetting) throw new Error('перезапускаем движок…');
       const b = await build();
       const host = await import(BASE + 'engine-host.js' + (/^[0-9a-f]{6,16}$/.test(String(b.id || '')) ? '?v=' + b.id : ''));
       const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

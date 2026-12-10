@@ -6,7 +6,7 @@
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,modes,oldshots,s8,adv,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,hub,modes,oldshots,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -193,6 +193,24 @@ async function run(port){
         const s2 = await open(B, '#/games/studio3d/new/' + blank, 'заготовка режима ' + blank);
         ok(s2?.gate?.fits === false && s2?.gate?.fits_hosted === false && s2?.r1 !== true && (s2.gate.missing || []).includes('part.alpha'), `ворота: заготовка режима «${blank}» — на старом движке (полупрозрачные зоны — следующий шаг)`, s2?.gate?.missing);
       }
+    }
+    if (want('hub')) {
+      // studio3: хаб и студия — один канал движка (/d37/) и ОДИН экземпляр wasm на страницу. Сначала игра хаба
+      // («Творческий режим»), потом студия в той же вкладке: игра хаба закрыта, движок студии запускается, wasm один.
+      await B.ev(`D37Route.go('/hub/creative'); 1`);
+      ok(await B.until(`!!window.D37Hub?.active && !!window.D37Hub?._st?.ready`, 180000), 'хаб → студия: «Творческий режим» хаба запустился', await B.ev(`({ a: window.D37Hub?.active, r: window.D37Hub?._st?.ready })`));
+      await sleep(1500);
+      const s1 = await open(B, '#/games/studio3d/new/m-obby', 'хаб → студия');
+      ok(await B.ev(`!window.D37Hub?.active`), 'хаб → студия: игра хаба закрыта при входе в студию');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), 'хаб → студия: «Обби» играется на нашем движке после хаба', s1?.gate?.missing);
+      await sleep(2000);
+      await B.shot('hub-then-studio');
+      const mods = await B.ev(`[...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /d37_web(_bg)?\.(js|wasm)/.test(n)).map(n => new URL(n).pathname + new URL(n).search))]`);
+      ok(Array.isArray(mods) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
+      ok(await B.ev(`(async () => { const m = await import('/d37/d37_web.js'); return String(m.last_panic?.() || ''); })()`) === '', 'хаб → студия: движок не падал');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      await B.until(`${ST}?.playing === false`, 15000);
     }
     if (want('modes')) {
       // lane S: режимы игры без кода, [E] и клик — на НАШЕМ движке (правила режима считает страница, мир — движок)

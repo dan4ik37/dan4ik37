@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════
 //  «АРЕНА» — РЕДАКТОР РЕЖИМА НА НАШЕМ ДВИЖКЕ (T-176, EDITOR_ONE S2: «создание режимов на нашем движке»). Флаг STUDIO_ARENA (config.js)
 // ═══════════════════════════════════════
-// #/games/studio/arena/new — с нуля; …/arena/demo — из примера (файл движка /d37-preview/modes/trigger_demo.mode.json);
+// #/games/studio/arena/new — с нуля; …/arena/demo — из примера (файл движка /d37/modes/trigger_demo.mode.json);
 // …/arena/open/<id> — проект этого браузера. Человек собирает режим-арену из блоков движка и нажимает «▶ Проверить»: файл режима
 // (формат 1, движок — источник правды, docs/BLOCKS.md движка) уходит в НАШ движок (канал preview) — engine-host.js runMode().
 // ВСЁ про блоки — из blocks.json движка: разделы (file.sections + categories), меню «Добавить», формы (params: тип, подпись, единица,
@@ -13,7 +13,9 @@
 // ep39: «Вдвоём» = ОБЩИЕ комнаты движка (D37Join, игра umode) — тот же блок, что у klet2 на странице режима; файл арены
 // движок сам раздаёт всем вошедшим (MODE_DATA_V1) — своего «вдвоём для арен» нет.
 (() => {
-  const BASE = '/d37-preview/';
+  // studio3 (11.12): тот же канал, что у хаба и «Студии 3D» (HUB_ENGINE, по умолчанию /d37/) — одна сборка движка на сайт.
+  // Откат — '/d37-preview/'.
+  const BASE = (() => { try { return typeof HUB_ENGINE === 'string' && /^\/[a-z0-9/_-]*\/$/i.test(HUB_ENGINE) ? HUB_ENGINE : '/d37/'; } catch (e) { return '/d37/'; } })();
   const IDX = 'd37_arena_index', KEY = id => 'd37_arena_' + id;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ver = () => (typeof GAMES_VER !== 'undefined' ? GAMES_VER : '1');
