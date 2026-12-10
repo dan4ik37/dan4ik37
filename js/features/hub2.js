@@ -41,7 +41,7 @@
     chess: 'Онлайн и с ботом', words: 'Слово дня', durak: 'До 4 игроков', studio3d: 'Свой 3D-мир со скриптами', unity: 'Игры игроков на Unity', photo: 'Обрежь, поправь, подпиши' };
   // настоящий кадр игры вместо рисунка с открытки: у этих игр открытка — плоский значок (пешка, пика, трефа) или её нет вовсе (инструменты).
   // img/hub/shot/<id>.webp — кадр самой игры на сайте (тёмная тема, 1280×800), 4:3 под карточку; страница игры кадрирует его в 16:9
-  const SHOT = new Set(['durak', 'checkers', 'freecell']);
+  const SHOT = new Set(['chess', 'durak', 'checkers', 'freecell', 'studio', 'photo']);
   // без картинки-открытки (значок на цвете)
   const NO_ART = new Set(['studio', 'wardrobe', 'clicker', 'quiz', 'wheel', 'random', 'typing', 'photo', 'cps', 'fonts', 'sprites']);
   const ROWS = [
