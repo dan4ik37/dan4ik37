@@ -153,6 +153,13 @@ async function run(port){
     ok(await B.until(READY, 90000), 'сайт загрузился');
     ok(await B.ev(`typeof STUDIO_D37 !== 'undefined' && STUDIO_D37 === true`), 'флаг STUDIO_D37 включён');
 
+    // раздел прервался: один FAIL, клавиши отпущены, игра остановлена, страница ушла с мира — следующий раздел начинает с чистого места
+    const abort = async (name, e) => {
+      fail++; console.log('FAIL', 'раздел «' + name + '» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400));
+      for (const k of ['KeyW', 'ShiftLeft', 'KeyE', 'KeyA', 'KeyD', 'KeyS', 'Space']) { try { await B.key(k, false); } catch (er) {} }
+      try { if (await B.ev(`!!(${ST}?.playing || window.__s3?.ed?.playing)`, 10000)) { await B.ev(`document.querySelector('.s3-play')?.click(); 1`, 10000); await B.until(`!(${ST}?.playing || window.__s3?.ed?.playing)`, 15000); } } catch (er) {}
+      try { await B.ev(`document.querySelector('.s3d-sheet .s3d-x')?.click(); D37Route.go('#/'); 1`, 10000); await sleep(1500); } catch (er) {}
+    };
     if (want('lesson')) try {
       // первый раз в студии: урок открывается сам, мир — «Площадка»
       const s = await open(B, '#/games/studio3d', 'урок');
@@ -167,13 +174,15 @@ async function run(port){
       await B.shot('lesson-side');
       await B.ev(`document.querySelector('.s3d-side').click(); 1`);
       await play(B, 'lesson');
-    } catch (e) { fail++; console.log('FAIL', 'раздел «lesson» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('lesson', e); }
     for (const [k, tpl] of [['empty', 'empty'], ['obby', 'obby'], ['grass', 'grass']]) {
       if (!want(k) && !(k === 'grass' && want('empty'))) continue;
+      try {
       const s = await open(B, '#/games/studio3d/new/' + tpl, 'шаблон ' + tpl);
       ok(s?.gate?.fits === true, `шаблон ${tpl}: проходит ворота`, s?.gate?.missing);
       await play(B, 'tpl-' + tpl, tpl !== 'grass');
       if (tpl === 'obby') ok((await B.ev(OUT)).includes('Скрипты запущены (наш движок)'), 'обби: скрипты (JavaScript) запущены на нашем движке', (await B.ev(OUT)).slice(-400));
+      } catch (e) { await abort('tpl-' + tpl, e); }
     }
     if (want('gate')) try {
       const s = await open(B, '#/games/studio3d/new/island', 'ворота «Остров»');
@@ -193,7 +202,7 @@ async function run(port){
         const s2 = await open(B, '#/games/studio3d/new/' + blank, 'заготовка режима ' + blank);
         ok(s2?.gate?.fits === false && (s2.gate.missing || []).some(m => m.startsWith('game.')), `ворота: заготовка режима «${blank}» — на старом движке (режимы игры — следующий этап)`, s2?.gate?.missing);
       }
-    } catch (e) { fail++; console.log('FAIL', 'раздел «gate» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('gate', e); }
     if (want('modes')) try {
       // lane S: режимы игры без кода, [E] и клик — на НАШЕМ движке (правила режима считает страница, мир — движок)
       const s1 = await open(B, '#/games/studio3d/new/m-obby', 'режим «Обби»');
@@ -243,19 +252,19 @@ async function run(port){
       ok(await B.until(`${ST}?.r1 === true && (${ST}?.gate?.hosted || []).includes('script.prompt')`, 10000), '[E]: мир со скриптами Prompt и Clicked — на нашем движке', (await B.ev(ST))?.gate?.missing);
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), '[E]: играем на нашем движке');
-      ok(await B.until(`${ST}?.near?.id && !document.querySelector('.s3d-use')?.hidden && /Открыть/.test(document.querySelector('.s3d-use').textContent)`, 15000), '[E]: у двери подсказка «[E] Открыть»', await B.ev(`${ST}?.near`));
+      ok(await B.until(`${ST}?.near?.id && document.querySelector('.s3d-use')?.hidden === false && /Открыть/.test(document.querySelector('.s3d-use').textContent)`, 15000), '[E]: у двери подсказка «[E] Открыть»', await B.ev(`${ST}?.near`));
       await B.shot('use-hint');
       await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
       await B.key('KeyE', true); await sleep(120); await B.key('KeyE', false);
       ok(await B.until(`/дверь открыта/.test(document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '')`, 8000), '[E]: клавиша E — скрипт двери сработал');
-      await B.ev(`document.querySelector('.s3d-use').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 1`);
+      await B.ev(`document.querySelector('.s3d-use')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 1`);
       await sleep(600);
       ok((await B.ev(`((document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '').match(/дверь открыта/g) || []).length`)) >= 2, '[E]: кнопка подсказки (палец) — тоже');
       await B.ev(`(() => { const c = document.querySelector('.s3d-stage canvas'), r = c.getBoundingClientRect(), o = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 7 }; c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); return 1; })()`);
       ok(await B.until(`/кнопка нажата/.test(document.querySelector('.s3-out')?.textContent || document.querySelector('.s3')?.textContent || '')`, 8000), 'клик: по детали на линии взгляда — скрипт Clicked сработал');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await B.until(`${ST}?.playing === false`, 15000);
-    } catch (e) { fail++; console.log('FAIL', 'раздел «modes» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('modes', e); }
     if (want('oldshots')) try {
       // lane S: снимки СТАРОГО движка для пар «старый | наш» (наши — d37 play scenarios/studio-camp|fx|glass.ron движка): те же миры
       const r0 = async (tag, hash, objs) => {
@@ -270,7 +279,7 @@ async function run(port){
       await r0('fx', '#/games/studio3d/new/empty', FXW);
       await r0('glass', '#/games/studio3d/new/empty', GLW);
       for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race']) await r0(k, '#/games/studio3d/new/' + k);
-    } catch (e) { fail++; console.log('FAIL', 'раздел «oldshots» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('oldshots', e); }
     if (want('s8')) try {
       // S8: незакреплённые детали (падают), огонь, зомби (догоняет и кусает) — на нашем движке
       await open(B, '#/games/studio3d/new/empty', 'S8 физика, огонь, зомби');
@@ -308,7 +317,7 @@ async function run(port){
       // тот же адрес new/empty дальше открывает тот же мир — убрать своё
       await B.ev(`(() => { const a = window.__s3, SC = a.ed.SC; for (const o of SC.all().filter(x => x.name.startsWith('Ящик ') || ['Шар', 'Огонь', 'Зомби'].includes(x.name))) SC.remove(o); a.refresh(); return SC.all().length; })()`);
       await sleep(400);
-    } catch (e) { fail++; console.log('FAIL', 'раздел «s8» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('s8', e); }
     if (want('adv')) try {
       // проверка 26.11: скрипты с кликами, [E], Game.*, Camera.* — на старом движке (там они работают); поток команд, 10 000
       // деталей и огромная память — на нашем движке игра живёт, автору сказано, что лишнее отброшено
@@ -336,7 +345,7 @@ async function run(port){
         await sleep(600);
       }
       await B.ev(`(() => { const SC = window.__s3.ed.SC; for (const o of SC.all().filter(x => x.cls === 'Script' || x.name === 'Цель')) SC.remove(o); window.__s3.refresh(); return 1; })()`);
-    } catch (e) { fail++; console.log('FAIL', 'раздел «adv» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('adv', e); }
     if (want('langs')) try {
       await open(B, '#/games/studio3d/new/empty', 'шесть языков');
       const L = await B.ev(`(() => { const E = window.D37E; return Object.keys(E.langs || {}); })()`);
@@ -395,7 +404,7 @@ async function run(port){
       ok(await B.ev(`${ST}?.playing === true`), 'игра на движке живёт после убитого скрипта');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await sleep(600);
-    } catch (e) { fail++; console.log('FAIL', 'раздел «langs» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('langs', e); }
     if (want('old')) try {
       // мир, сохранённый ДО этого изменения (старый формат), открывается тем же после игры на движке
       const old = { v: 1, objects: [{ id: 'o1', cls: 'Part', parent: null, name: 'Старая деталь', shape: 'block', pos: [0, 0.5, 0], rot: [0, 0, 0], size: [8, 1, 8], color: '#a3a2a5', mat: 'plastic', alpha: 0, collide: true, anchored: true, shadow: true },
@@ -409,7 +418,7 @@ async function run(port){
       await sleep(600);
       const b = await B.ev(`JSON.stringify(JSON.parse(localStorage.getItem('d37_s3_oldw1')).objects)`);
       ok(a === b, 'старый мир: после игры на движке и сохранения — те же объекты', { a: a.slice(0, 200), b: b.slice(0, 200) });
-    } catch (e) { fail++; console.log('FAIL', 'раздел «old» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('old', e); }
     if (want('pairs')) try {
       // R2: «старый | наш» — один кадр «🪟 Рядом» (слева старый движок, справа наш, та же камера) для урока, двух шаблонов
       // и двух заготовок режимов (заготовки играют на старом движке — «Рядом» всё равно рисует их мир нашим)
@@ -433,7 +442,7 @@ async function run(port){
         ok(up && !!f, `пара ${name}: «Рядом» — старый | наш, кадр снят`);
         await B.ev(`document.querySelector('.s3d-side')?.click(); 1`);
       }
-    } catch (e) { fail++; console.log('FAIL', 'раздел «pairs» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('pairs', e); }
     if (want('starts')) try {
       // R2 круг 3: «старый | наш» — первый кадр после «▶ Играть» (листы закрыты): урок и два шаблона — на нашем движке (R1),
       // затем тот же мир на старом (R0: галочка «наш движок» в окне ярлыка снята), затем галочка возвращена
@@ -459,7 +468,7 @@ async function run(port){
         ok(await B.ev(engOpt(true)) !== false, `старт ${name}: галочка «наш движок» снова включена`);
         await sleep(600);
       }
-    } catch (e) { fail++; console.log('FAIL', 'раздел «starts» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('starts', e); }
     if (want('bar')) try {
       // R2: верхняя панель — «👥 Тест вдвоём», «📤 Выложить», «▶ Играть» видны целиком без прокрутки (1920 и шире; телефон —
       // своё меню ☰). Ширины кнопок — в лог (что занимает место)
@@ -473,7 +482,7 @@ async function run(port){
       if (VIEWN !== 'phone' && VIEWN !== '800') ok(r && r.test && r.pub && r.play, `панель ${VIEWN}: «Тест вдвоём», «Выложить», «Играть» видны (${r?.sw}/${r?.cw})`, r);
       else ok(r && r.play, `панель ${VIEWN}: «Играть» видна`, r);
       await B.shot('bar');
-    } catch (e) { fail++; console.log('FAIL', 'раздел «bar» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('bar', e); }
     if (want('repeat')) try {
       // R2: «Играть» много раз подряд в одной странице (зависание R1 после 2–3 запусков на 1920 / 3440): новый мир
       // (новый запуск движка) через раз, между ними — тот же мир ещё раз; после каждой игры — память (JS, wasm, GPU)
@@ -513,7 +522,7 @@ async function run(port){
         const per = (g[g.length - 1] - g[1]) / Math.max(1, g.length - 2);
         ok(per < 150, `подряд: видеопамять не растёт от игры к игре (${g.join(' → ')} МБ, ${Math.round(per)} МБ за игру)`, g);
       }
-    } catch (e) { fail++; console.log('FAIL', 'раздел «repeat» прервался (дальше — следующие разделы)', String(e && e.stack || e).slice(0, 400)); }
+    } catch (e) { await abort('repeat', e); }
     const errs = realErrors(B.errs);
     ok(errs.length === 0, 'ошибок в консоли нет', errs.slice(0, 6));
   } finally { await B.close(); }
