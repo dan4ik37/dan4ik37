@@ -16,6 +16,7 @@ const SHOTS = path.join(TMP, 'shots');
 const A = {}; for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
 const GL = A.gl === '1' ? '1' : '0', VIEWN = A.view || 'pc', ONLY = A.only ? new Set(A.only.split(/[,+]/)) : null;
 const want = k => !ONLY || ONLY.has(k);
+const EB = /^\/[a-z0-9_-]+\/$/i.test(process.env.D37_E2E_ENGINE || '') ? process.env.D37_E2E_ENGINE : '/d37/';   // the engine folder the page uses
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (c, name, extra) => { if (c) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 900)); } };
@@ -55,12 +56,17 @@ async function chrome(){
   // D37_E2E_FLAG=1: the page gets js/core/config.js with STUDIO_D37 = true (the flag as it would be after the switch-on
   // commit; the file on disk is not changed) — the check that decides the switch-on runs before it
   const FLAG = process.env.D37_E2E_FLAG === '1';
-  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }, ...(FLAG ? [{ urlPattern: '*/js/core/config.js*', requestStage: 'Request' }] : [])] });
+  // studio3: D37_E2E_ENGINE=/d37-s3/ — the page's engine folder (HUB_ENGINE in config.js) is that one: a lane's own pack, copied
+  // next to d37/ for this test only (the site's d37/ stays the release's)
+  const ENG = /^\/[a-z0-9_-]+\/$/i.test(process.env.D37_E2E_ENGINE || '') ? process.env.D37_E2E_ENGINE : '';
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }, ...(FLAG || ENG ? [{ urlPattern: '*/js/core/config.js*', requestStage: 'Request' }] : [])] });
   subs.add(d => {
     if (d.method !== 'Fetch.requestPaused') return;
     const rq = d.params.request, u = rq.url, rid = d.params.requestId;
-    if (FLAG && /\/js\/core\/config\.js/.test(u)) {
-      const body = fs.readFileSync(path.join(SITE, 'js/core/config.js'), 'utf8').replace(/const STUDIO_D37 = false/, 'const STUDIO_D37 = true');
+    if ((FLAG || ENG) && /\/js\/core\/config\.js/.test(u)) {
+      let body = fs.readFileSync(path.join(SITE, 'js/core/config.js'), 'utf8');
+      if (FLAG) body = body.replace(/const STUDIO_D37 = false/, 'const STUDIO_D37 = true');
+      if (ENG) body = body.replace(/const HUB_ENGINE = '\/d37\/'/, `const HUB_ENGINE = '${ENG}'`);
       return send('Fetch.fulfillRequest', { requestId: rid, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
     }
     const reply = (code, body, type = 'application/json') => send('Fetch.fulfillRequest', { requestId: rid, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: '*' }, { name: 'Access-Control-Allow-Methods', value: '*' }, { name: 'Content-Range', value: '0-0/0' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
@@ -207,8 +213,8 @@ async function run(port){
       await sleep(2000);
       await B.shot('hub-then-studio');
       const mods = await B.ev(`[...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /d37_web(_bg)?\.(js|wasm)/.test(n)).map(n => new URL(n).pathname + new URL(n).search))]`);
-      ok(Array.isArray(mods) && mods.some(n => /\/d37\/d37_web\.js$/.test(n)) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
-      ok(await B.ev(`(async () => { const m = await import('/d37/d37_web.js'); return String(m.last_panic?.() || ''); })()`) === '', 'хаб → студия: движок не падал');
+      ok(Array.isArray(mods) && mods.some(n => new RegExp(EB.replace(/\//g, '\/') + 'd37_web\.js$').test(n)) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
+      ok(await B.ev(`(async () => { const m = await import('${EB}d37_web.js'); return String(m.last_panic?.() || ''); })()`) === '', 'хаб → студия: движок не падал');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await B.until(`${ST}?.playing === false`, 15000);
     }
@@ -497,7 +503,7 @@ async function run(port){
       // (новый запуск движка) через раз, между ними — тот же мир ещё раз; после каждой игры — память (JS, wasm, GPU)
       // и отвечает ли страница. --n N (по умолчанию 10), --mode mix|new|same
       const N = Math.max(1, +A.n || 10), MODE = A.mode || 'mix', TPL = ['empty', 'obby', 'grass'];
-      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('/d37/d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
+      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('${EB}d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
         return { heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), wasm: w, canvases: document.querySelectorAll('canvas').length }; })()`;
       const mem = [];
       let opened = 0;
