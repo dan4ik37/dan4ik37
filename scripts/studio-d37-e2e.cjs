@@ -1,5 +1,5 @@
 // «Студия 3D» на НАШЕМ движке (EDITOR_ONE S7 / S8, js/games/studio3d-d37.js, флаг STUDIO_D37) в настоящем Chrome (headless,
-// DevTools Protocol, без npm) на scripts/serve.py; движок — папка d37-preview/ этого сайта. Путь человека через саму страницу студии:
+// DevTools Protocol, без npm) на scripts/serve.py; движок — папка d37/ этого сайта (канал хаба, HUB_ENGINE). Путь человека через саму страницу студии:
 //   урок «Первый мир за 5 минут» на месте → ярлык «⚡ Наш движок» → «🪟 Рядом» (старый | наш, тот же мир, та же камера) → «▶ Играть» —
 //   мир идёт на нашем движке, кадры в движении (идём, бежим) → «■ Стоп» — мир как был;
 //   шаблоны «Пустой», «Обби» (скрипты JS), «Площадка»; ворота: «Остров» (холмы, вода) и заготовка режима остаются на старом движке и
@@ -71,7 +71,7 @@ async function chrome(){
   const L = { d37_perf: 'mid', d37_age_ask: String(Date.now() + 864e6), d37_app: JSON.stringify({ x: 1, v: 1 }), d37_fsr: 'native', d37_theme: 'dark' };
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `try{${Object.entries(L).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)});`).join('')}}catch(e){}` });
   const shot = async name => { fs.mkdirSync(SHOTS, { recursive: true }); const r = await Promise.race([send('Page.captureScreenshot', { format: 'jpeg', quality: 82 }), sleep(45000).then(() => null)]); if (!r) { errs.push('снимок ' + name + ': страница не ответила за 45 с (зависла?)'); console.log('FAIL', 'снимок ' + name + ' — страница не ответила за 45 с'); fail++; await hang('снимок ' + name); return null; } const f = path.join(SHOTS, `s3d-${name}-gl${GL}-${VIEWN}.jpg`); fs.writeFileSync(f, Buffer.from(r.data, 'base64')); console.log('  снимок', f); return f; };
-  const key = async (code, down) => { const k = { KeyW: ['w', 87], ShiftLeft: ['Shift', 16], Space: [' ', 32], KeyA: ['a', 65], KeyD: ['d', 68] }[code]; await send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key: k[0], windowsVirtualKeyCode: k[1], nativeVirtualKeyCode: k[1] }); };
+  const key = async (code, down) => { const k = { KeyW: ['w', 87], ShiftLeft: ['Shift', 16], Space: [' ', 32], KeyA: ['a', 65], KeyD: ['d', 68], KeyE: ['e', 69] }[code]; await send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key: k[0], windowsVirtualKeyCode: k[1], nativeVirtualKeyCode: k[1] }); };
   const close = async () => { try { ws.close(); } catch (e) {} try { proc.kill(); } catch (e) {} await sleep(500); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
   // видеопамять процесса GPU этого Chrome (счётчик Windows «GPU Process Memory», МБ; null, если не узнать)
   const gpuMem = () => { try {
@@ -479,7 +479,7 @@ async function run(port){
       // (новый запуск движка) через раз, между ними — тот же мир ещё раз; после каждой игры — память (JS, wasm, GPU)
       // и отвечает ли страница. --n N (по умолчанию 10), --mode mix|new|same
       const N = Math.max(1, +A.n || 10), MODE = A.mode || 'mix', TPL = ['empty', 'obby', 'grass'];
-      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('/d37-preview/d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
+      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('/d37/d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
         return { heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), wasm: w, canvases: document.querySelectorAll('canvas').length }; })()`;
       const mem = [];
       let opened = 0;
