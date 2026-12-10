@@ -108,6 +108,24 @@ const PAGE = `!!window.D37Route && !!window.D37Hub && !!window.D37SiteRooms && d
     await A.ev(GO('/hub'));
     ok(await A.until(`!D37SiteRooms.mine`, 8000), 'A: ушёл из комнаты — свой сервер снят');
     ok(await B.until(`!D37SiteRooms.list('chess').some(r => r.code === ${JSON.stringify(code)})`, 25000), 'B: сервер A пропал из списка');
+    // «Крокодил» (своя комната, не room.js / table.js): список серверов видит, сколько в ней людей, и что игра началась
+    const KPAGE = `!!window.D37SiteRooms && /Крокодил/.test(document.querySelector('.md2 .md-h1')?.textContent || '') && !!document.querySelector('.md-srv')`;
+    await A.ev(GO('/hub/mode/krokodil')); await B.ev(GO('/hub/mode/krokodil'));
+    ok(await A.until(KPAGE, 20000) && await B.until(KPAGE, 20000), 'обе страницы открыли «Крокодил»');
+    await A.ev(`document.querySelector('.md-acts .md-mk').click(), true`);
+    await A.until(`!!document.querySelector('.hub-sheet .jn-mk')`, 5000);
+    ok(await A.ev(`/Начать игру/.test(document.querySelector('.hub-sheet')?.textContent || '')`), 'A: лист «Новый сервер» «Крокодила» говорит про «▶ Начать игру»');
+    await A.ev(`document.querySelector('.hub-sheet .jn-mk').click(), true`);
+    ok(await A.until(`!!D37SiteRooms.mine && D37SiteRooms.mine.g === 'krokodil' && D37SiteRooms.listed === true`, 25000), 'A: сервер «Крокодила» в списке');
+    const kc = await A.ev(`D37SiteRooms.mine && D37SiteRooms.mine.c`);
+    ok(await B.until(`D37SiteRooms.list('krokodil').some(r => r.code === ${JSON.stringify(kc)})`, 20000), 'B: видит сервер «Крокодила»');
+    await B.ev(`(() => { const i = D37SiteRooms.list('krokodil').findIndex(r => r.code === ${JSON.stringify(kc)}); document.querySelectorAll('.md-srv .jn-row')[i].querySelector('.jn-go').click(); return true; })()`);
+    ok(await A.until(`D37SiteRooms.mine && D37SiteRooms.mine.n === 2 && D37SiteRooms.listed === true`, 30000), 'A: комната «Крокодила» сообщила списку «2 / 10» (было вечно 1 / 10), место ещё есть — в списке', await A.ev(`JSON.stringify([D37SiteRooms.mine, D37SiteRooms.listed])`));
+    ok(await A.until(`!!document.querySelector('.kr-lobby [data-act="start"]:not([disabled])')`, 15000), 'A: «▶ Начать игру» доступна (двое)');
+    await A.ev(`document.querySelector('.kr-lobby [data-act="start"]').click(), true`);
+    ok(await A.until(`D37SiteRooms.listed === false`, 15000), 'A: игра «Крокодила» началась — сервер снят из списка');
+    await A.ev(GO('/hub')); await B.ev(GO('/hub'));
+    ok(await A.until(`!D37SiteRooms.mine`, 8000), 'A: ушёл — сервер «Крокодила» снят');
     ok(!A.errs.length && !B.errs.length, 'ошибок JavaScript нет', [...A.errs, ...B.errs].slice(0, 4));
   } finally { await A.close(); await B.close(); site.stop(); }
   console.log(fails ? `\nhub2-live-e2e: упало ${fails}` : '\nhub2-live-e2e: всё прошло');
