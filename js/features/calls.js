@@ -1132,6 +1132,8 @@
     const onRz = () => {
       clearTimeout(PD.rzT);
       PD.rzT = setTimeout(() => { if (!pillEl || pillEl.hidden || PD.drag) return; if (PD.wide !== wideBar()) pillUpd(true); pillPos(); }, 150);
+      // экранная клавиатура: чат перекладывает поле ввода уже после нашего «resize» — ещё раз проверить, не легла ли плашка на поле
+      clearTimeout(PD.rz2T); PD.rz2T = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag) pillVis(); }, 450);
     };
     addEventListener('resize', onRz);
     window.visualViewport?.addEventListener('resize', onRz); window.visualViewport?.addEventListener('scroll', onRz);
