@@ -128,7 +128,9 @@
     // HUB_V2: открытка для соцсетей — только рисунок (без нарисованной кнопки и названия; js/features/hub2.js art); у режима без картинки — свой цвет
     const artId = v2 && window.D37Hub2.art ? (/^img\/games\/([a-z0-9]+)\.png$/.exec(m.img || '') || [])[1] : '';
     if (v2 && m.cover) pic.style.background = m.cover;
-    if (artId && window.D37Hub2.art(pic, artId, 16 / 9, false)) pic.classList.add('has', 'md-pic-art');
+    const shotId = v2 && window.D37Hub2.SHOT && window.D37Hub2.SHOT.has(artId || m.id) ? (artId || m.id) : '';   // настоящий кадр игры (hub2.js SHOT)
+    if (shotId) { const im = new Image(); im.alt = 'Кадр игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); im.src = 'img/hub/shot/' + shotId + '.webp'; pic.append(im); }
+    else if (artId && window.D37Hub2.art(pic, artId, 16 / 9, false)) pic.classList.add('has', 'md-pic-art');
     else if (m.img) { const im = new Image(); im.alt = 'Картинка игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); im.src = m.img; pic.append(im); }
     const info = el('div', 'md-info');
     const kick = el('div', 'md-kick', m.lead);

@@ -39,6 +39,9 @@
   // короткая подпись под названием (без неё — начало описания игры, одной строкой)
   const TAGS = { world: 'Онлайн-город с играми', planet: 'Круглая планета в 3D', terra: 'Копай, насыпай, летай', kubomir: 'Свой мир из кубиков', horde: 'Выживи 10 минут: вдвоём или наперегонки',
     chess: 'Онлайн и с ботом', words: 'Слово дня', durak: 'До 4 игроков', studio3d: 'Свой 3D-мир со скриптами', unity: 'Игры игроков на Unity', photo: 'Обрежь, поправь, подпиши' };
+  // настоящий кадр игры вместо рисунка с открытки: у этих игр открытка — плоский значок (пешка, пика, трефа) или её нет вовсе (инструменты).
+  // img/hub/shot/<id>.webp — кадр самой игры на сайте (тёмная тема, 1280×800), 4:3 под карточку; страница игры кадрирует его в 16:9
+  const SHOT = new Set(['durak', 'checkers', 'freecell']);
   // без картинки-открытки (значок на цвете)
   const NO_ART = new Set(['studio', 'wardrobe', 'clicker', 'quiz', 'wheel', 'random', 'typing', 'photo', 'cps', 'fonts', 'sprites']);
   const ROWS = [
@@ -54,7 +57,7 @@
     if (ENGINE[id]) return Object.assign({ id, href: page(id), play: ((H() && H().TILES || []).find(t => t.id === ENGINE[id].tile) || {}).href || page(id) }, ENGINE[id]);
     const g = games().find(x => x.id === id); if (!g) return null;
     const play = g.href ? (root.D37Route && D37Route.href ? D37Route.href(g.href) : g.href) : '/play/' + g.id;
-    return { id, href: page(id), play, title: g.title, icon: g.icon, tag: TAGS[id] || String(g.desc || ''), age: g.age && g.age !== '0+' ? g.age : '', art: NO_ART.has(id) ? '' : id, color: g.color || '', actG: g.id };
+    return { id, href: page(id), play, title: g.title, icon: g.icon, tag: TAGS[id] || String(g.desc || ''), age: g.age && g.age !== '0+' ? g.age : '', art: NO_ART.has(id) ? '' : id, shot: SHOT.has(id) ? 'img/hub/shot/' + id + '.webp' : '', color: g.color || '', actG: g.id };
   }
   // сколько играют сейчас (общее «кто онлайн»: только те, кто сам показывает, чем занят) — то же правило, что на странице игры
   function nowCount(it){
@@ -316,5 +319,5 @@
     root.addEventListener('d37:route', onRoute);
   }
 
-  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, artBg, ENGINE, ROWS, ART };
+  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, artBg, ENGINE, ROWS, ART, SHOT };
 })();
