@@ -121,7 +121,7 @@ const PAGE = `!!window.D37Route && !!window.D37Hub && !!window.D37SiteRooms && d
     ok(await B.until(`D37SiteRooms.list('krokodil').some(r => r.code === ${JSON.stringify(kc)})`, 20000), 'B: видит сервер «Крокодила»');
     await B.ev(`(() => { const i = D37SiteRooms.list('krokodil').findIndex(r => r.code === ${JSON.stringify(kc)}); document.querySelectorAll('.md-srv .jn-row')[i].querySelector('.jn-go').click(); return true; })()`);
     ok(await A.until(`D37SiteRooms.mine && D37SiteRooms.mine.n === 2 && D37SiteRooms.listed === true`, 30000), 'A: комната «Крокодила» сообщила списку «2 / 10» (было вечно 1 / 10), место ещё есть — в списке', await A.ev(`JSON.stringify([D37SiteRooms.mine, D37SiteRooms.listed])`));
-    ok(await A.until(`!!document.querySelector('.kr-lobby [data-act="start"]:not([disabled])')`, 15000), 'A: «▶ Начать игру» доступна (двое)');
+    ok(await A.until(`!!document.querySelector('.kr-lobby [data-act="start"]:not([disabled])')`, 15000), 'A: «▶ Начать игру» доступна (двое)', await A.ev(`(() => { const l = document.querySelector('.kr-lobby'); return l ? { hidden: l.hidden, btn: (l.querySelector('[data-act="start"]') || {}).outerHTML || null, text: l.innerText.slice(0, 300), url: location.pathname + location.search } : { url: location.pathname + location.search, h1: document.querySelector('h1')?.textContent }; })()`));
     await A.ev(`document.querySelector('.kr-lobby [data-act="start"]').click(), true`);
     ok(await A.until(`D37SiteRooms.listed === false`, 15000), 'A: игра «Крокодила» началась — сервер снят из списка');
     await A.ev(GO('/hub')); await B.ev(GO('/hub'));
