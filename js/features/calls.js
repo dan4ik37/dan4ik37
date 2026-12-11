@@ -1004,11 +1004,11 @@
   }
   // свернуть: круглая кнопка встаёт под палец / курсор (там, где был «–» или долгое нажатие); развернуть: плашка возвращается ровно туда,
   // где была (если круглую кнопку не двигали), иначе — от круглой кнопки к ближнему краю. Без «уплывания» туда-сюда.
-  function pillMini(on, at){
+  function pillMini(on, at, auto){
     const free = pillEl.classList.contains('cp-free');
     // плашка стояла на месте по умолчанию (своего нет) — запомнить его, чтобы развернуть ровно туда же
     if (on && free && !pillEl.classList.contains('cp-mini') && !savedXY(PD.pos[PD.ctx], 'bar')) pillRemember();
-    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {};
+    const r0 = pillEl.getBoundingClientRect(), s0 = PD.pos[PD.ctx] || {}, had = pillEl.contains(document.activeElement);
     clearTimeout(PD.acT);
     pillEl.classList.toggle('cp-mini', on);
     pillUpd(true);
@@ -1025,15 +1025,18 @@
         pillRemember({ mini: false });
       }
     } else pillRemember({ mini: on });
-    if (on) pillEl.focus?.({ preventScroll: true });
+    if (on && (!auto || had)) pillEl.focus?.({ preventScroll: true });   // сама свернулась в игре — фокус у игры не отнимаем (был на кнопке плашки — остаётся на круглой)
     else pillAuto();
     pillVis();
   }
+  // клавиатура внутри плашки (фокус виден: Tab / Enter) — не сворачивать из-под неё. Фокус после касания (круглая кнопка получает его
+  // при нажатии пальцем) не считается: из-за него плашка в игре движка не сворачивалась никогда (voice-e2e B, 6 с)
+  const kbdIn = () => { const a = document.activeElement; if (!a || !pillEl.contains(a)) return false; try { return a.matches(':focus-visible'); } catch (er) { return a !== pillEl; } };
   // игра движка: открытая плашка сама сворачивается через 6 с без касаний (она над полем игры)
   function pillAuto(){
     clearTimeout(PD.acT);
     if (!canvasGame() || !pillEl || pillEl.hidden || pillEl.classList.contains('cp-mini')) return;
-    PD.acT = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag && canvasGame() && !pillEl.classList.contains('cp-mini') && !pillEl.contains(document.activeElement)) pillMini(true); }, 6000);
+    PD.acT = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag && canvasGame() && !pillEl.classList.contains('cp-mini') && !kbdIn()) pillMini(true, null, true); }, 6000);
   }
   // на экране по-настоящему: больше половины в окне и в середине видимой части — сам элемент (не то, что его накрыло; плашку не считаем)
   function seen(el){
@@ -1129,6 +1132,8 @@
     const onRz = () => {
       clearTimeout(PD.rzT);
       PD.rzT = setTimeout(() => { if (!pillEl || pillEl.hidden || PD.drag) return; if (PD.wide !== wideBar()) pillUpd(true); pillPos(); }, 150);
+      // экранная клавиатура: чат перекладывает поле ввода уже после нашего «resize» — ещё раз проверить, не легла ли плашка на поле
+      clearTimeout(PD.rz2T); PD.rz2T = setTimeout(() => { if (pillEl && !pillEl.hidden && !PD.drag) pillVis(); }, 450);
     };
     addEventListener('resize', onRz);
     window.visualViewport?.addEventListener('resize', onRz); window.visualViewport?.addEventListener('scroll', onRz);
@@ -1205,7 +1210,7 @@
         const b = ev.target.closest('[data-p]');
         if (!b) { if (PILL_DRAG && pillEl.classList.contains('cp-mini')) pillMini(false); else P.open('incall'); return; }
         const k = b.dataset.p;
-        if (k === 'mute') C.voiceMute(); else if (k === 'deaf') C.voiceDeaf(); else if (k === 'leave') C.leave(); else if (k === 'mini') pillMini(true);
+        if (k === 'mute') C.voiceMute(); else if (k === 'deaf') C.voiceDeaf(); else if (k === 'leave') C.leave(); else if (k === 'mini') { const rb = b.getBoundingClientRect(); pillMini(true, { x: rb.left + rb.width / 2, y: rb.top + rb.height / 2 }); }   // круглая кнопка — там, где был «–» (под курсором / пальцем)
       });
       document.body.appendChild(pillEl);
       document.addEventListener('fullscreenchange', () => { const fs = document.fullscreenElement; const host = fs && fs.tagName !== 'IFRAME' && fs.tagName !== 'VIDEO' && fs !== document.documentElement ? fs : document.body; if (pillEl.parentElement !== host) host.appendChild(pillEl); if (PILL_DRAG && !pillEl.hidden) pillPlace(); });

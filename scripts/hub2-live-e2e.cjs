@@ -87,10 +87,45 @@ const PAGE = `!!window.D37Route && !!window.D37Hub && !!window.D37SiteRooms && d
     await A.send('Page.reload', {});
     ok(await A.until(`!!window.D37SiteRooms && !!D37SiteRooms.mine && D37SiteRooms.mine.c === ${JSON.stringify(code)} && D37SiteRooms.listed === true`, 40000), 'A: после перезагрузки страницы комнаты сервер снова стоит в списке');
     ok(await B.until(`D37SiteRooms.list('chess').some(r => r.code === ${JSON.stringify(code)})`, 20000), 'B: сервер A на месте после перезагрузки A');
+    // настоящая партия двух клиентов: B снова входит по списку, хозяин A жмёт «▶ Начать», ходы идут через стол туда и обратно
+    await B.ev(`(() => { const i = D37SiteRooms.list('chess').findIndex(r => r.code === ${JSON.stringify(code)}); const r = document.querySelectorAll('.md-srv .jn-row')[i]; if (!r) return false; r.querySelector('.jn-go').click(); return true; })()`);
+    ok(await B.until(`new RegExp('chess/${code}$').test(location.pathname + location.hash) && !!document.querySelector('.tb-lobby')`, 15000), 'B: снова за столом A (экран ожидания)');
+    ok(await A.until(`!!document.querySelector('.tb-lobby [data-act="go"]:not([disabled])')`, 25000), 'A: двое за столом — «▶ Начать» доступна');
+    await A.ev(`document.querySelector('.tb-lobby [data-act="go"]').click(), true`);
+    const SQ = (n) => `document.querySelector('#gamesStage [data-sq][aria-label="${n}"]')`;
+    const HAS = (n) => `!!${SQ(n)}?.querySelector('svg.ch-svg')`;
+    ok(await A.until(`!document.querySelector('.tb-lobby') && !!${SQ('e2')}`, 10000) && await B.until(`!document.querySelector('.tb-lobby') && !!${SQ('e7')}`, 20000), 'партия началась у обоих (доска у A и у B)');
+    ok(await A.until(`D37SiteRooms.listed === false`, 8000), 'A: партия идёт — сервер не в списке');
+    const tapSq = async (C, n) => { await C.ev(`(${SQ(n)}.click(), true)`); await sleep(250); };
+    await tapSq(A, 'e2'); await tapSq(A, 'e4'); await tapSq(A, 'e4');
+    ok(await A.until(`${HAS('e4')} && !${HAS('e2')}`, 5000), 'A (белые): ход e2–e4 на своей доске');
+    ok(await B.until(`${HAS('e4')} && !${HAS('e2')}`, 15000), 'B: ход A пришёл по сети — пешка на e4');
+    await tapSq(B, 'e7'); await tapSq(B, 'e5'); await tapSq(B, 'e5');
+    ok(await A.until(`${HAS('e5')} && !${HAS('e7')}`, 15000), 'A: ответ B (e7–e5) пришёл и принят хозяином стола');
+    ok(await B.until(`${HAS('e5')} && !${HAS('e7')}`, 15000), 'B: свой ход подтверждён хозяином (e5 на доске B)');
+    await A.shot('live-a-game.png'); await B.shot('live-b-game.png');
     // A ушёл из комнаты — запись пропала у B
     await A.ev(GO('/hub'));
     ok(await A.until(`!D37SiteRooms.mine`, 8000), 'A: ушёл из комнаты — свой сервер снят');
     ok(await B.until(`!D37SiteRooms.list('chess').some(r => r.code === ${JSON.stringify(code)})`, 25000), 'B: сервер A пропал из списка');
+    // «Крокодил» (своя комната, не room.js / table.js): список серверов видит, сколько в ней людей, и что игра началась
+    const KPAGE = `!!window.D37SiteRooms && /Крокодил/.test(document.querySelector('.md2 .md-h1')?.textContent || '') && !!document.querySelector('.md-srv')`;
+    await A.ev(GO('/hub/mode/krokodil')); await B.ev(GO('/hub/mode/krokodil'));
+    ok(await A.until(KPAGE, 20000) && await B.until(KPAGE, 20000), 'обе страницы открыли «Крокодил»');
+    await A.ev(`document.querySelector('.md-acts .md-mk').click(), true`);
+    await A.until(`!!document.querySelector('.hub-sheet .jn-mk')`, 5000);
+    ok(await A.ev(`/Начать игру/.test(document.querySelector('.hub-sheet')?.textContent || '')`), 'A: лист «Новый сервер» «Крокодила» говорит про «▶ Начать игру»');
+    await A.ev(`document.querySelector('.hub-sheet .jn-mk').click(), true`);
+    ok(await A.until(`!!D37SiteRooms.mine && D37SiteRooms.mine.g === 'krokodil' && D37SiteRooms.listed === true`, 25000), 'A: сервер «Крокодила» в списке');
+    const kc = await A.ev(`D37SiteRooms.mine && D37SiteRooms.mine.c`);
+    ok(await B.until(`D37SiteRooms.list('krokodil').some(r => r.code === ${JSON.stringify(kc)})`, 20000), 'B: видит сервер «Крокодила»');
+    await B.ev(`(() => { const i = D37SiteRooms.list('krokodil').findIndex(r => r.code === ${JSON.stringify(kc)}); document.querySelectorAll('.md-srv .jn-row')[i].querySelector('.jn-go').click(); return true; })()`);
+    ok(await A.until(`D37SiteRooms.mine && D37SiteRooms.mine.n === 2 && D37SiteRooms.listed === true`, 30000), 'A: комната «Крокодила» сообщила списку «2 / 10» (было вечно 1 / 10), место ещё есть — в списке', await A.ev(`JSON.stringify([D37SiteRooms.mine, D37SiteRooms.listed])`));
+    ok(await A.until(`!!document.querySelector('.kr-lobby [data-act="start"]:not([disabled])')`, 15000), 'A: «▶ Начать игру» доступна (двое)', await A.ev(`(() => { const l = document.querySelector('.kr-lobby'); return l ? { hidden: l.hidden, btn: (l.querySelector('[data-act="start"]') || {}).outerHTML || null, text: l.innerText.slice(0, 300), url: location.pathname + location.search } : { url: location.pathname + location.search, h1: document.querySelector('h1')?.textContent }; })()`));
+    await A.ev(`document.querySelector('.kr-lobby [data-act="start"]').click(), true`);
+    ok(await A.until(`D37SiteRooms.listed === false`, 15000), 'A: игра «Крокодила» началась — сервер снят из списка');
+    await A.ev(GO('/hub')); await B.ev(GO('/hub'));
+    ok(await A.until(`!D37SiteRooms.mine`, 8000), 'A: ушёл — сервер «Крокодила» снят');
     ok(!A.errs.length && !B.errs.length, 'ошибок JavaScript нет', [...A.errs, ...B.errs].slice(0, 4));
   } finally { await A.close(); await B.close(); site.stop(); }
   console.log(fails ? `\nhub2-live-e2e: упало ${fails}` : '\nhub2-live-e2e: всё прошло');

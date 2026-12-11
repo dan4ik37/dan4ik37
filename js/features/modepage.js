@@ -128,7 +128,9 @@
     // HUB_V2: открытка для соцсетей — только рисунок (без нарисованной кнопки и названия; js/features/hub2.js art); у режима без картинки — свой цвет
     const artId = v2 && window.D37Hub2.art ? (/^img\/games\/([a-z0-9]+)\.png$/.exec(m.img || '') || [])[1] : '';
     if (v2 && m.cover) pic.style.background = m.cover;
-    if (artId && window.D37Hub2.art(pic, artId, 16 / 9, false)) pic.classList.add('has', 'md-pic-art');
+    const shotId = v2 && window.D37Hub2.SHOT && window.D37Hub2.SHOT.has(artId || m.id) ? (artId || m.id) : '';   // настоящий кадр игры (hub2.js SHOT)
+    if (shotId) { const im = new Image(); im.alt = 'Кадр игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); im.src = 'img/hub/shot/' + shotId + '.webp'; pic.append(im); }
+    else if (artId && window.D37Hub2.art(pic, artId, 16 / 9, false)) pic.classList.add('has', 'md-pic-art');
     else if (m.img) { const im = new Image(); im.alt = 'Картинка игры «' + m.title + '»'; im.decoding = 'async'; im.loading = 'eager'; im.onload = () => { pic.classList.add('has'); }; im.onerror = () => im.remove(); im.src = m.img; pic.append(im); }
     const info = el('div', 'md-info');
     const kick = el('div', 'md-kick', m.lead);
@@ -189,7 +191,7 @@
       // строка под названием: сколько играют сейчас (обновляется) и сколько человек в игре (владелец 04.12: «где один — писать, что режим для одного игрока»)
       stats.appendChild(statNow);
       const pill = (cls, t) => stats.appendChild(el('span', 'md-stat ' + cls, t));
-      if (JN) pill('md-stat-mp', '👥 До ' + ((D37Join.GAMES[m.join] || {}).max || 8) + ' игроков · с ботами');
+      if (JN) { const mx = (D37Join.GAMES[m.join] || {}).max || 8; pill('md-stat-mp', '👥 ' + (mx > 8 ? '8 игроков (можно до ' + mx + ')' : 'До ' + mx + ' игроков') + ' · с ботами'); }   // «Играть с людьми» и «Создать сервер» ставят 8 (join.js); больше — только если хозяин выберет сам
       else if (SR) pill('md-stat-mp', '👥 До ' + (pl.max || 2) + ' игроков' + (pl.bots ? ' · есть бот' : ''));
       else if (m.id === 'e-play') pill('md-stat-mp', '👥 Один или с людьми (до 4)');
       else if (m.id === 'e-creative' || (pl && pl.via === 'solo')) pill('md-stat-solo', '👤 Для одного игрока');
@@ -392,8 +394,8 @@
     const U = window.D37Hub._ui, SR = window.D37SiteRooms; let pub = true;
     U.sheet('＋ Новый сервер', (box, close) => {
       box.appendChild(el('p', 'hub-sheet-p jn-muted', m.icon + ' ' + m.title + ' · до ' + (pl.max || 2) + ' игроков'));
-      box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['pub', '🌍 Все — сервер виден в списке'], ['link', '🔒 Только по ссылке']], 'pub', v => { pub = v === 'pub'; }));
-      box.appendChild(el('p', 'hub-sheet-p jn-muted', pl.via === 'table' ? 'Ты — хозяин стола: когда все зашли, нажми «▶ Начать»' + (pl.bots ? ' (пустые места можно занять ботами)' : '') + '. Ссылку для друга покажет сама игра.' : 'Игра начнётся, когда зайдёт второй игрок. Ссылку для друга покажет сама игра.'));
+      box.append(el('small', 'jn-muted', 'Кто может войти'), seg('Кто может войти', [['pub', '🌍 Все — виден в списке, пока ждёт игроков'], ['link', '🔒 Только по ссылке']], 'pub', v => { pub = v === 'pub'; }));
+      box.appendChild(el('p', 'hub-sheet-p jn-muted', pl.via === 'table' ? 'Ты — хозяин стола: когда все зашли, нажми «▶ Начать»' + (pl.bots ? ' (пустые места можно занять ботами)' : '') + '. Ссылку для друга покажет сама игра.' : (m.id === 'krokodil' ? 'Когда соберётесь (хотя бы двое), нажми «▶ Начать игру»' : 'Игра начнётся, когда зайдёт второй игрок') + '. Ссылку для друга покажет сама игра.'));
       const goB = el('button', 'hub-btn jn-mk', '▶ Создать и играть'); goB.type = 'button';
       goB.addEventListener('click', () => { close(); SR.create(m.id, pub); });
       box.appendChild(goB);

@@ -106,7 +106,7 @@
     clearInterval(startT);
     startT = setInterval(() => {
       if (!mine) { clearInterval(startT); startT = 0; return; }
-      const lobby = !!document.querySelector('.tb-lobby, .ct-lobby');
+      const lobby = !!document.querySelector('.tb-lobby, .ct-lobby, .kr-lobby:not([hidden])');   // .kr-lobby — «Крокодил» (прячет экран ожидания атрибутом hidden)
       if (lobby) mine.sawLobby = true;
       const started = mine.sawLobby && !lobby;
       if (started !== mine.started) { mine.started = started; track(); }

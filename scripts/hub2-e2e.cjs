@@ -122,7 +122,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       const k = await C.ev(`(() => { const r = s => document.querySelector(s)?.getBoundingClientRect() || { top: 0, width: 0, left: 0, right: 0 }; return { h1: getComputedStyle(document.querySelector('.md-h1')).fontSize, stat: document.querySelector('.md-stat-now').textContent, mp: document.querySelector('.md-stat-mp')?.textContent || '',
         art: (document.querySelector('.md-pic img.hv-art')?.getAttribute('src') || '').indexOf('img/hub/art/') === 0, back: r('.md-back').top, rooms: r('.md-rooms').width, now: document.querySelector('.md-now').hidden, srvH: document.querySelector('.md-rooms .md-h2').textContent, ph: document.querySelector('.md-rooms .jn-codei').placeholder,
         dup: !!document.querySelector('.md-rooms .jn-quick') && getComputedStyle(document.querySelector('.md-rooms .jn-quick')).display !== 'none', minis: document.querySelectorAll('.md-minis .md-mini').length, fr: document.querySelector('.md-friends').hidden }; })()`);
-      ok(k.art && /играют|никого/.test(k.stat) && /До 16 игроков/.test(k.mp) && parseFloat(k.h1) <= 34 && await C.ev(noOverflow), 'страница: рисунок без нарисованной кнопки, «сейчас играют», «до 16 игроков», заголовок не громадный', k);
+      ok(k.art && /играют|никого/.test(k.stat) && /8 игроков \(можно до 16\)/.test(k.mp) && parseFloat(k.h1) <= 34 && await C.ev(noOverflow), 'страница: рисунок без нарисованной кнопки, «сейчас играют», «до 16 игроков», заголовок не громадный', k);
       ok(mobile ? k.back >= 108 : true, '«← Игры» ниже плавающей плашки сайта', Math.round(k.back));
       ok(/Серверы/.test(k.srvH) && /сервера/.test(k.ph) && !k.dup && k.minis >= 2 && k.fr && k.now && (mobile || k.rooms > 700), '«Серверы» — код, список, самый широкий блок на ПК; правила и «Поделиться» — мелкими ссылками; пустые «Сейчас играют» и «Друзья» спрятаны', { rooms: Math.round(k.rooms) });
       await C.shot(`hub2-${tag}-klet.png`);
@@ -172,9 +172,10 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       // ── игра сайта со столом: «Шахматы» — сначала мультиплеер, свой список серверов ──
       await C.ev(GO('/hub/mode/chess'));
       ok(await C.until(`/Шахматы/.test(document.querySelector('.md2 .md-h1')?.textContent || '') && !!document.querySelector('.md-srv')`, 8000), 'страница «Шахматы»');
-      const c = await C.ev(`(() => ({ mp: document.querySelector('.md-acts .md-play')?.textContent || '', mk: !!document.querySelector('.md-acts .md-mk'), solo: document.querySelector('a.md-solo')?.textContent || '', soloHref: document.querySelector('a.md-solo')?.getAttribute('href') || '', pill: document.querySelector('.md-stat-mp')?.textContent || '', art: (document.querySelector('.md-pic img.hv-art')?.getAttribute('src') || '') === 'img/hub/art/chess.webp', full: !!document.querySelector('.md-pic img:not(.hv-art)'), stat: document.querySelector('.md-stat-now').textContent }))()`);
+      const c = await C.ev(`(() => ({ mp: document.querySelector('.md-acts .md-play')?.textContent || '', mk: !!document.querySelector('.md-acts .md-mk'), solo: document.querySelector('a.md-solo')?.textContent || '', soloHref: document.querySelector('a.md-solo')?.getAttribute('href') || '', pill: document.querySelector('.md-stat-mp')?.textContent || '', art: (document.querySelector('.md-pic img')?.getAttribute('src') || '') === 'img/hub/shot/chess.webp' && document.querySelectorAll('.md-pic img').length === 1, full: !!document.querySelector('.md-pic img[src^="img/games/"]'), stat: document.querySelector('.md-stat-now').textContent }))()`);
       ok(/Играть с людьми/.test(c.mp) && c.mk && /Один, с ботом/.test(c.solo) && /chess/.test(c.soloHref) && /До 2 игроков/.test(c.pill), 'главная «Играть с людьми», «Создать сервер», «Один, с ботом», метка «до 2 игроков»', c);
-      ok(c.art && !c.full, 'картинка — вырезанный рисунок игры на цветном фоне (не кусок открытки)');
+      ok(c.art && !c.full, 'картинка — настоящий кадр игры (доска), не открытка с нарисованной кнопкой и не плоский значок');
+      ok(await C.ev(`(() => { const i = document.querySelector('.md-pic img'); return !!i && i.complete && i.naturalWidth >= 400 && document.querySelector('.md-pic').classList.contains('has'); })()`), 'кадр «Шахмат» загрузился (img/hub/shot/chess.webp)');
       ok(await C.until(`document.querySelectorAll('.md-srv .jn-row').length === 2 && document.querySelector('.md-srv .jn-row .jn-name').textContent === 'Сервер гостя'`, 8000), 'в списке серверов — чужие серверы шахмат; мусорная запись отброшена; ник из записи не берётся («Сервер гостя»)', await C.ev(`[...document.querySelectorAll('.md-srv .jn-row')].map(r => r.textContent).join(' | ')`));
       ok(await C.ev(`[...document.querySelectorAll('.md-srv .jn-row .jn-n')].every(x => x.textContent === '1 / 2') && /Ждут игроков: 2 сервера/.test(document.querySelector('.md-stat-now').textContent)`), 'число игроков из записи обрезано по правилам игры (99 → «1 / 2»); под названием — «Ждут игроков: 2 сервера», а не «никого»', await C.ev(`document.querySelector('.md-stat-now').textContent`));
       await C.ev(`(window.__rt.st['thijack00'] = [{ g: 'chess', c: 'abc234', n: 1, u: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9', t: 1 }], window.__rt.fire(), true)`);
@@ -194,7 +195,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       await C.until(`location.pathname === '/hub/mode/chess'`, 10000);
       // ── метки «сколько игроков» ──
       const pills = {};
-      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'e-hole2']) {
+      for (const id of ['durak', 'snake', 'tower', 'planet', 'world', 'kubomir', 'e-creative', 'raid', 'e-hole2']) {   // e-hole2 последним: проверка обложки ниже смотрит на открытую страницу
         await C.ev(GO('/hub/mode/' + id));
         await C.until(`location.pathname === '/hub/mode/${id}' && !!document.querySelector('.md2 .md-stats .md-stat-now') && !!document.querySelector('.md2 .md-play, .md2 a.md-solo')`, 8000);
         await sleep(300);
@@ -204,6 +205,7 @@ const HERE = re => `new RegExp(${JSON.stringify(re)}).test(location.pathname + l
       ok(/Для одного игрока/.test(pills.snake) && /соревноваться/.test(pills.snake) && /Соревнование с другом/.test(pills.snake) && !/серверы/.test(pills.snake), '«Змейка»: для одного игрока, можно соревноваться с другом', pills.snake);
       ok(/Для одного игрока/.test(pills.tower) && /Для одного игрока/.test(pills.planet) && !/Играть с людьми/.test(pills.planet) && /Для одного игрока/.test(pills['e-creative']), 'мини-игра, «Планета» и творческий мир: «Для одного игрока»', [pills.tower, pills.planet]);
       ok(/сервер выбирается в игре/.test(pills.world) && /Играть вместе/.test(pills.kubomir), '«Мир Денчика» и «Кубомир»: честная метка, как играть вместе', [pills.world, pills.kubomir]);
+      ok(/базы других игроков/.test(pills.raid) && !/Для одного игрока/.test(pills.raid), '«Набеги»: честная метка — нападаешь на базы других игроков (не «для одного»)', pills.raid);
       ok(/До 8 игроков/.test(pills['e-hole2']) && await C.ev(`!document.querySelector('.md-pic img') && /gradient/.test(document.querySelector('.md-pic').style.background)`), '«Чёрная дыра 2»: яркая обложка со значком вместо тёмного овала', pills['e-hole2']);
       await C.ev(`D37Hub._idb.put('planet', null).then(() => true)`);
     }

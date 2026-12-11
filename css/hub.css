@@ -430,7 +430,7 @@ body.hub-on .bottom-tabbar,body.hub-on #donateFab,body.hub-on #scrollTop,body.hu
 .hv-cov{--gc:var(--accent);position:relative;display:grid;place-items:center;aspect-ratio:4/3;border-radius:12px;overflow:hidden;margin-bottom:3px;
   background:linear-gradient(135deg,color-mix(in srgb,var(--gc) 70%,#000),color-mix(in srgb,var(--gc) 25%,#0b0b14));border:1px solid var(--line);transition:transform .15s,box-shadow .15s}
 .hv-card:hover .hv-cov,.hv-cont-main:hover .hv-cov{transform:translateY(-2px);box-shadow:var(--sh-1)}
-.hv-emo{font-size:40px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
+.hv-emo{font-size:58px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
 .hv-cov.has .hv-emo{display:none}
 .hv-cov img{position:absolute;max-width:none;display:block}
 .hv-shot{inset:0;width:100%;height:100%;object-fit:cover}

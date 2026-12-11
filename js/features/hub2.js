@@ -29,16 +29,19 @@
   const ENGINE = {
     'e-play': { tile: 'play', title: 'Твой мир', icon: '🌍', tag: 'Планета D37: от клетки до космоса', shot: 'img/hub/world.webp', pic: 'img/hub/world.webp', g: 'linear-gradient(135deg,#14532d,#22c55e)' },
     'e-creative': { tile: 'creative', title: 'Творческий режим', icon: '🪐', tag: 'Строй без материалов, летай', shot: 'img/hub/creative.webp', pic: 'img/hub/creative.webp', g: 'linear-gradient(135deg,#0b1030,#1e3a8a 60%,#60a5fa)' },
-    'e-klet': { tile: 'klet', title: 'Клеточки', icon: '🟢', tag: 'Ешь и расти · серверы', desc: 'Ешь, расти, делись — на движке D37: на сервере с людьми и друзьями, а пока людей мало — с ботами.', art: 'kletochki', pic: 'img/games/kletochki.png', join: 'klet2', g: 'linear-gradient(135deg,#065f46,#10b981)' },
-    'e-hole2': { tile: 'hole2', title: 'Чёрная дыра 2', icon: '🕳️', tag: 'Глотай всё вокруг · серверы', desc: 'Глотай всё вокруг и расти — на движке D37: на сервере с людьми и друзьями, а пока людей мало — с ботами.', join: 'hole2', g: 'radial-gradient(circle at 50% 55%,#fde68a 0 18%,#f97316 34%,#7c3aed 62%,#1e1b4b 100%)' },   // открытка «Чёрной дыры» — тёмный овал на тёмном: вместо неё яркий фон и значок
+    'e-klet': { tile: 'klet', title: 'Клеточки', icon: '🟢', tag: 'Ешь и расти · с людьми и ботами', desc: 'Ешь, расти, делись — на движке D37: в комнате с людьми и друзьями (комната живёт, пока её хозяин в игре), а пока людей мало — с ботами.', art: 'kletochki', pic: 'img/games/kletochki.png', join: 'klet2', g: 'linear-gradient(135deg,#065f46,#10b981)' },
+    'e-hole2': { tile: 'hole2', title: 'Чёрная дыра 2', icon: '🕳️', tag: 'Глотай всё вокруг · с людьми и ботами', desc: 'Глотай всё вокруг и расти — на движке D37: в комнате с людьми и друзьями (комната живёт, пока её хозяин в игре), а пока людей мало — с ботами.', join: 'hole2', g: 'radial-gradient(circle at 50% 55%,#fde68a 0 18%,#f97316 34%,#7c3aed 62%,#1e1b4b 100%)' },   // открытка «Чёрной дыры» — тёмный овал на тёмном: вместо неё яркий фон и значок
   };
   // Рисунки игр: img/hub/art/<id>.webp — рисунок, вырезанный из открытки img/games/<id>.png (без фона, названия и нарисованной кнопки;
   // до 220 px, 2–12 КБ — вместо открытки в 100 КБ на каждую карточку). Таблица: [тон рисунка 0–360, 1 — рисунок-картинка с углами
   // (поле игры), 0 — значок]. Фон карточки — яркий цвет рядом с тоном рисунка: одинаково в тёмной и светлой теме.
   const ART = {'2048':[74,0],arena:[49,0],balda:[44,1],blocks:[238,1],bricks:[18,0],bubbles:[270,0],cannon:[8,0],catch:[33,0],checkers:[309,0],chervyachki:[234,1],chess:[250,0],cities:[179,0],colorjump:[34,0],cuberun:[18,0],darts:[350,0],descent:[0,0],domino:[43,0],drone:[28,0],durak:[250,0],emoji:[33,0],evolve:[133,0],fifteen:[197,0],fillword:[71,1],flip:[231,0],freecell:[250,0],gates:[30,0],guess:[263,0],hole:[276,0],horde:[192,0],jumper:[28,0],kletochki:[168,1],kosynka:[1,0],krokodil:[77,0],kubomir:[126,0],lights:[47,0],lock:[41,0],ludo:[274,0],mahjong:[320,0],memory:[301,0],miner:[303,0],nardy:[350,0],parking:[343,0],pauk:[250,0],pegs:[300,0],pet:[250,0],planet:[31,0],planets:[31,0],podzem:[179,1],pool:[250,0],popit:[265,0],pour:[212,0],raid:[274,0],reaction:[24,0],repeat:[277,0],riddles:[323,0],road:[26,0],sea:[286,0],shield:[212,0],slice:[42,0],sling:[2,0],snake:[146,0],spinner:[221,0],studio3d:[18,0],sudoku:[225,1],td:[333,0],terra:[104,0],tiles:[300,0],tower:[24,0],ttt:[345,0],twolanes:[353,0],unity:[313,0],uno:[301,0],watersort:[1,0],words:[197,0],world:[179,0],zigzag:[24,0]};
   // короткая подпись под названием (без неё — начало описания игры, одной строкой)
-  const TAGS = { world: 'Онлайн-город с играми', planet: 'Круглая планета в 3D', terra: 'Копай, насыпай, летай', kubomir: 'Свой мир из кубиков', horde: 'Выживи с друзьями',
+  const TAGS = { world: 'Онлайн-город с играми', planet: 'Круглая планета в 3D', terra: 'Копай, насыпай, летай', kubomir: 'Свой мир из кубиков', horde: 'Выживи 10 минут: вдвоём или наперегонки',
     chess: 'Онлайн и с ботом', words: 'Слово дня', durak: 'До 4 игроков', studio3d: 'Свой 3D-мир со скриптами', unity: 'Игры игроков на Unity', photo: 'Обрежь, поправь, подпиши' };
+  // настоящий кадр игры вместо рисунка с открытки: у этих игр открытка — плоский значок (пешка, пика, трефа) или её нет вовсе (инструменты).
+  // img/hub/shot/<id>.webp — кадр самой игры на сайте (тёмная тема, 1280×800), 4:3 под карточку; страница игры кадрирует его в 16:9
+  const SHOT = new Set(['chess', 'durak', 'checkers', 'freecell', 'studio', 'photo']);
   // без картинки-открытки (значок на цвете)
   const NO_ART = new Set(['studio', 'wardrobe', 'clicker', 'quiz', 'wheel', 'random', 'typing', 'photo', 'cps', 'fonts', 'sprites']);
   const ROWS = [
@@ -54,7 +57,7 @@
     if (ENGINE[id]) return Object.assign({ id, href: page(id), play: ((H() && H().TILES || []).find(t => t.id === ENGINE[id].tile) || {}).href || page(id) }, ENGINE[id]);
     const g = games().find(x => x.id === id); if (!g) return null;
     const play = g.href ? (root.D37Route && D37Route.href ? D37Route.href(g.href) : g.href) : '/play/' + g.id;
-    return { id, href: page(id), play, title: g.title, icon: g.icon, tag: TAGS[id] || String(g.desc || ''), age: g.age && g.age !== '0+' ? g.age : '', art: NO_ART.has(id) ? '' : id, color: g.color || '', actG: g.id };
+    return { id, href: page(id), play, title: g.title, icon: g.icon, tag: TAGS[id] || String(g.desc || ''), age: g.age && g.age !== '0+' ? g.age : '', art: NO_ART.has(id) ? '' : id, shot: SHOT.has(id) ? 'img/hub/shot/' + id + '.webp' : '', color: g.color || '', actG: g.id };
   }
   // сколько играют сейчас (общее «кто онлайн»: только те, кто сам показывает, чем занят) — то же правило, что на странице игры
   function nowCount(it){
@@ -316,5 +319,5 @@
     root.addEventListener('d37:route', onRoute);
   }
 
-  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, artBg, ENGINE, ROWS, ART };
+  root.D37Hub2 = { menu, item, seen, recent, friendsPanel, art, artBg, ENGINE, ROWS, ART, SHOT };
 })();
