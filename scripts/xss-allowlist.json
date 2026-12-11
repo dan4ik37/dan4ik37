@@ -3038,6 +3038,16 @@
    ]
   },
   {
+   "f": "js/features/d37-warmup.js",
+   "fn": "run",
+   "k": "sink:import() [import(base + 'engine-host.js?v=' + buil]",
+   "c": "const",
+   "n": "startup2 шаг 6 (SITE_WARMUP, выкл.): тот же адрес, что импортирует хаб (hub.js open) — base из D37Hub.resolveGame проверен регуляркой /^\/[a-z0-9/_-]*\/$/i (своя папка сайта), build — регуляркой hex 6–16; чужого текста нет",
+   "xs": [
+    "base + 'engine-host.js?v=' + build + '&k=3'"
+   ]
+  },
+  {
    "f": "js/features/hub2.js",
    "fn": "card",
    "k": "sink:href [a]",
