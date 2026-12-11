@@ -6,7 +6,7 @@
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,hub,modes,oldshots,s8,adv,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,hub,modes,pairs,oldshots,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -293,7 +293,35 @@ async function run(port){
       await r0('camp', '#/games/studio3d/new/camp');
       await r0('fx', '#/games/studio3d/new/empty', FXW);
       await r0('glass', '#/games/studio3d/new/empty', GLW);
-      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race']) await r0(k, '#/games/studio3d/new/' + k);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race', 'm-side', 'm-cams', 'm-survival']) await r0(k, '#/games/studio3d/new/' + k);
+    }
+    if (want('pairs')) {
+      // studio3 1b: the same worlds on OUR engine for the old | ours pairs (shots ours-<k>, the old ones — section oldshots);
+      // the worlds the engine now plays must open on it (part.alpha: race, koth; view.side; view.fixed + night: cams, camp)
+      const MUST = new Set(['m-race', 'm-koth', 'm-side']);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race', 'm-side', 'm-cams', 'camp', 'm-survival']) {
+        const g = await open(B, '#/games/studio3d/new/' + k, 'наш движок: ' + k);
+        if (MUST.has(k)) ok(g?.r1 === true, `пары: «${k}» — на нашем движке`, g?.gate?.missing);
+        if (!g?.r1) { console.log('pairs: ' + k + ' stays on the old engine:', JSON.stringify(g?.gate?.missing || [])); continue; }
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), `пары: «${k}» играется на нашем движке`);
+        await sleep(3500); await B.shot('ours-' + k);
+        if (k === 'm-side') {
+          // «сбоку»: вперёд не двигает, вправо — идёт
+          await B.until(`!${ST}?.mode || ${ST}?.mode?.ph === 'play'`, 15000);   // после отсчёта
+          const p0 = await B.ev(`${ST}?.me`);
+          await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
+          await B.key('KeyW', true); await sleep(900); await B.key('KeyW', false);
+          const p1 = await B.ev(`${ST}?.me`);
+          await B.key('KeyD', true); await sleep(900); await B.key('KeyD', false);
+          const p2 = await B.ev(`${ST}?.me`);
+          ok(Array.isArray(p1) && Math.abs(p1[2] - p0[2]) < 0.05, 'пары: «сбоку» — W не уводит из плоскости', [p0, p1]);
+          ok(Array.isArray(p2) && Math.abs(p2[0] - p1[0]) > 0.8 && Math.abs(p2[2] - p0[2]) < 0.05, 'пары: «сбоку» — D идёт вдоль плоскости', [p1, p2]);
+          await B.shot('ours-m-side-walk');
+        }
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        await B.until(`${ST}?.playing === false`, 15000);
+      }
     }
     if (want('s8')) {
       // S8: незакреплённые детали (падают), огонь, зомби (догоняет и кусает) — на нашем движке
