@@ -115,7 +115,7 @@ const ENGINE_BOARD = false;   // train-1204: ВЫКЛ — клетки 1, 2, 5 �
 // кнопки пишут «после обновления базы»). Откат — STUDIO_SHARE = false (кнопки «скоро», как в S2).
 const STUDIO_SHARE = true;
 // «Студия 3D» на нашем движке (EDITOR_ONE S7 / S8, js/games/studio3d-d37.js): мир, которому хватает движка (проверяет сам движок —
-// канал /d37-preview/), по «▶ Играть» играется на нашем движке D37; «🪟 Рядом» — тот же мир справа на нашем движке; ярлык в верхней
+// канал HUB_ENGINE, /d37/), по «▶ Играть» играется на нашем движке D37; «🪟 Рядом» — тот же мир справа на нашем движке; ярлык в верхней
 // панели говорит, на каком движке мир. Редактор, кнопки и урок — те же; файлы миров не меняются. Откат — STUDIO_D37 = false.
 const STUDIO_D37 = true;   // 27.11 R2: back ON — the full studio e2e passed on WebGPU + WebGL2 at 390x844, 1920 and 3440 (10 plays in a row included); the R1 freeze did not come back in 4 x 10 plays + 4 R1-sequence runs + 2 pages at once; rollback = false
 

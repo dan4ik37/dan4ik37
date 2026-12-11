@@ -4,7 +4,7 @@
 // ═══════════════════════════════════════
 // Редактор тот же (кнопки, места, урок); меняется только, ГДЕ мир рисуется и играется. Мир, которому хватает того, что
 // уже умеет движок (проверка — сам движок: wasm studio_check, «ворота» EDITOR_ONE §2.2), по «▶ Играть» играется на нашем
-// движке (Rust → wasm, канал /d37-preview/, сцена 'studio', game/sys/studio движка). Остальные — на старом, как раньше,
+// движке (Rust → wasm, канал движка хаба /d37/, сцена 'studio', game/sys/studio движка). Остальные — на старом, как раньше,
 // и ярлык в верхней панели говорит, чего движку пока не хватает. «🪟 Рядом» — тот же мир справа на нашем движке,
 // с той же камеры, что редактор (правки видны сразу).
 // Скрипты на всех шести языках (JavaScript, Lua, C#, Java, C++, Rust) работают там же, где сегодня (песочница
@@ -14,7 +14,9 @@
 (() => {
   const E = window.D37E = window.D37E || {};
   const on = () => typeof STUDIO_D37 !== 'undefined' && !!STUDIO_D37;
-  const BASE = '/d37-preview/';
+  // studio3 (11.12): движок студии — тот же канал, что у хаба (HUB_ENGINE, по умолчанию /d37/ — живая сборка). На /d37-preview/
+  // лежала сборка 03.12 без списка hosted: заготовки режимов, [E] и клики уходили на старый движок. Откат — '/d37-preview/'.
+  const BASE = (() => { try { return typeof HUB_ENGINE === 'string' && /^\/[a-z0-9/_-]*\/$/i.test(HUB_ENGINE) ? HUB_ENGINE : '/d37/'; } catch (e) { return '/d37/'; } })();
   // lane S (03.12): режимы игры без кода, Game.* в скриптах, клики и подсказки [E] — на нашем движке: правила режима считает
   // страница (тот же js/engine/modes.js через studio3d-play.js — как у хозяина комнаты), движок двигает игрока, монетки и
   // зоны (game studio host …). Откат одной строкой: false — такие миры снова играются на старом движке.
@@ -36,7 +38,31 @@
 
   // ── движок: build.json, wasm (проверка мира), engine-host (картинка) ──
   const build = () => (buildP ||= fetch(BASE + 'build.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})));
-  const wasm = () => (wasmP ||= build().then(b => import(BASE + 'd37_web.js' + (b.id ? '?v=' + b.id : ''))).then(async m => { await m.default({ module_or_path: BASE + 'd37_web_bg.wasm' }); return m; }));
+  // studio3 (11.12): ОДИН экземпляр wasm на страницу — тот же модуль, что берёт engine-host.js (`./d37_web.js` без ?v, тот же
+  // адрес): проверка мира и картинка больше не держат две копии движка в памяти (24 МБ кода + своя память у каждой).
+  // Свежесть — по build.json: engine-host при старте сам сверяет сборку (reloadForBuild).
+  const wasm = () => (wasmP ||= import(BASE + 'd37_web.js').then(async m => { await m.default({ module_or_path: BASE + 'd37_web_bg.wasm' }); return m; }));
+  // studio3: студия делит экземпляр движка с хабом (тот же канал). Вход в студию — чистый движок: игра хаба закрыта (её
+  // мир сохранён хабом), а если движок этой страницы уже падал (last_panic не пуст — экземпляр испорчен, wasm не
+  // перезапускается без перезагрузки), страница один раз перезагружается сюда же. Откат — RESET_ON_OPEN = false.
+  const RESET_ON_OPEN = true;
+  const RELOAD_KEY = 'd37_s3_reset';
+  async function fresh(){
+    if (!RESET_ON_OPEN) return true;
+    try { if (window.D37Hub?.active) await window.D37Hub.close('studio'); } catch (e) {}
+    let panic = '';
+    try { const m = await wasm(); panic = typeof m.last_panic === 'function' ? String(m.last_panic() || '') : ''; } catch (e) { return true; }
+    if (!panic) { try { sessionStorage.removeItem(RELOAD_KEY); } catch (e) {} return true; }
+    let again = false; try { again = sessionStorage.getItem(RELOAD_KEY) === '1'; sessionStorage.setItem(RELOAD_KEY, '1'); } catch (e) { again = true; }
+    if (again) return false;   // уже перезагружали — второй раз не крутим, движок честно скажет о сбое
+    S.resetting = true;
+    try { api?.core?.save?.(true); } catch (e) {}   // мир редактора — в сохранение, перезагрузка откроет его
+    try { const w = S.stage?.querySelector('.s3d-wait'); if (w) { w.hidden = false; w.textContent = '🔄 Перезапускаем наш движок…'; } api?.msg?.('🔄 Перезапускаем наш движок…'); } catch (e) {}
+    location.reload(); return false;
+  }
+  // одна проверка на вход в студию: и ворота (studio_check), и картинка идут после неё
+  let freshP = null;
+  const freshOnce = () => (freshP ||= fresh());
   const optKey = () => 'd37_s3_r0_' + (api?.ed?.placeId || '');
   const optedOut = () => { try { return localStorage.getItem(optKey()) === '1'; } catch (e) { return false; } };
   const setOpt = v => { try { if (v) localStorage.setItem(optKey(), '1'); else localStorage.removeItem(optKey()); } catch (e) {} };
@@ -54,6 +80,7 @@
     const sig = sigNow();
     if (!force && S.gate && sig === S.gateSig) return S.gate;
     const text = worldText(); if (!text) return null;
+    if (!(await freshOnce()) && S.resetting) return null;   // испорченный движок — не верить его проверке, страница перезагружается
     let r;
     try { const m = await wasm(); r = typeof m.studio_check === 'function' ? JSON.parse(m.studio_check(text)) : { ok: false, fits: false, error: 'на канале движка старая сборка (нет studio_check)' }; }
     catch (e) { r = { ok: false, fits: false, error: 'движок не загрузился: ' + String(e && e.message || e).slice(0, 120) }; }
@@ -117,6 +144,7 @@
     S.ready = new Promise(res => { S.readyRes = res; });
     s.querySelector('.s3d-wait').hidden = false;
     hostP = (async () => {
+      if (!(await freshOnce()) && S.resetting) throw new Error('перезапускаем движок…');
       const b = await build();
       const host = await import(BASE + 'engine-host.js' + (/^[0-9a-f]{6,16}$/.test(String(b.id || '')) ? '?v=' + b.id : ''));
       const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -373,7 +401,7 @@
     const s = stage();
     s.querySelector('.s3d-hud')?.remove(); s.querySelector('.s3d-toast')?.remove(); s.querySelector('.s3d-use')?.remove();
     s.insertAdjacentHTML('beforeend', hudHtml());
-    try { await engine(); await S.ready; } catch (e) { stopPlay(); api.msg('⚠ Наш движок не запустился — играем на старом', false); S.forceR0 = true; api.core.play(); return; }
+    try { await engine(); await S.ready; } catch (e) { if (S.resetting) return; stopPlay(); api.msg('⚠ Наш движок не запустился — играем на старом', false); S.forceR0 = true; api.core.play(); return; }
     if (S.play !== pl) return;
     if (HOST_SIDE) playInput(pl);
     S.loadedSig = '';
@@ -437,7 +465,7 @@
 .s3d-stage.s3d-full{border-left:0}.s3d-host{position:absolute;inset:0}.s3d-full .s3d-tag{top:28px;left:10px}.s3-compact.s3-playing .s3d-hud .s3-stats{bottom:150px}@media (max-width:2400px){.s3-top .s3d-ui button span{display:none}}
 .s3d-tag{position:absolute;left:8px;top:8px;z-index:6;background:rgba(245,158,11,.92);color:#111;font:600 12px/1.2 system-ui,sans-serif;padding:4px 8px;border-radius:8px;pointer-events:none}
 .s3d-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:600 15px system-ui,sans-serif;background:rgba(11,18,32,.75);z-index:7;text-align:center;padding:16px}
-.s3d-toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);z-index:8;background:rgba(17,24,39,.88);color:#fff;font:600 16px system-ui,sans-serif;padding:8px 14px;border-radius:10px;max-width:86%;text-align:center;pointer-events:none}
+.s3d-toast{position:absolute;left:50%;top:12%;transform:translateX(-50%);z-index:8;background:rgba(12,10,24,.82);color:#fff;font:800 16px system-ui,sans-serif;padding:8px 16px;border-radius:12px;max-width:min(86%,560px);text-align:center;pointer-events:none}
 .s3d-use{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);z-index:7;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:rgba(17,24,39,.88);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer;max-width:86%}.s3d-use[hidden]{display:none}
 .s3d-hud{z-index:6}.s3-ext .s3d-eng{font-weight:600}.s3-ext .s3d-eng.s3d-r1{background:#f59e0b;color:#111}.s3-ext .s3d-side.on{outline:2px solid #f59e0b}
 .s3d-sheet{position:absolute;right:12px;top:52px;z-index:40;max-width:min(360px,calc(100% - 24px));background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:12px;padding:12px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -473,7 +501,7 @@
       window.removeEventListener('keyup', onKeyUp, true);
       S.leaving = true; stopPlay(); S.leaving = false;
       try { H?.studio.quit(); H?.dispose(); } catch (e) {}
-      H = null; hostP = null; S.stage?.remove(); S.stage = null; S.ui?.remove(); S.ui = null; S.side = false; S.gate = null; api = null;
+      H = null; hostP = null; freshP = null; S.stage?.remove(); S.stage = null; S.ui?.remove(); S.ui = null; S.side = false; S.gate = null; api = null;
     },
     // «▶ Играть»: мир, которому хватает движка, — на нашем движке; «■ Стоп» во время такой игры — назад. Возврат true — студия
     // свою игру не начинает (крючок в studio3d.js startPlay). «Тест вдвоём», чужой мир — пока на старом движке.

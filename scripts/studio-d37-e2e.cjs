@@ -1,12 +1,12 @@
 // «Студия 3D» на НАШЕМ движке (EDITOR_ONE S7 / S8, js/games/studio3d-d37.js, флаг STUDIO_D37) в настоящем Chrome (headless,
-// DevTools Protocol, без npm) на scripts/serve.py; движок — папка d37-preview/ этого сайта. Путь человека через саму страницу студии:
+// DevTools Protocol, без npm) на scripts/serve.py; движок — папка d37/ этого сайта (канал хаба, HUB_ENGINE). Путь человека через саму страницу студии:
 //   урок «Первый мир за 5 минут» на месте → ярлык «⚡ Наш движок» → «🪟 Рядом» (старый | наш, тот же мир, та же камера) → «▶ Играть» —
 //   мир идёт на нашем движке, кадры в движении (идём, бежим) → «■ Стоп» — мир как был;
 //   шаблоны «Пустой», «Обби» (скрипты JS), «Площадка»; ворота: «Остров» (холмы, вода) и заготовка режима остаются на старом движке и
 //   говорят почему; мир со скриптом на КАЖДОМ из шести языков (JS — дверь на касание, Lua — счётчик, C# — плавное движение, Java —
 //   сообщение, Rust — монетка, C++ — крутилка; C++ и Rust собираются кнопкой сайта «⚙️ Собрать» — компиляторы с CDN, как у людей);
 //   зависший скрипт убит за 3 с и на нашем движке; старый мир после игры открывается тем же.
-// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,modes,oldshots,s8,adv,langs,old]
+// Запуск из корня сайта: node scripts/studio-d37-e2e.cjs [--gl 0|1] [--view phone|800|1920|3440|pc] [--only lesson,empty,obby,gate,hub,modes,pairs,oldshots,s8,adv,langs,old]
 // Снимки — <D37_TMP>\shots\s3d-*.jpg (по умолчанию M:/d37/claude-tmp/studio/shots).
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const SITE = path.join(__dirname, '..');
@@ -16,6 +16,7 @@ const SHOTS = path.join(TMP, 'shots');
 const A = {}; for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
 const GL = A.gl === '1' ? '1' : '0', VIEWN = A.view || 'pc', ONLY = A.only ? new Set(A.only.split(/[,+]/)) : null;
 const want = k => !ONLY || ONLY.has(k);
+const EB = /^\/[a-z0-9_-]+\/$/i.test(process.env.D37_E2E_ENGINE || '') ? process.env.D37_E2E_ENGINE : '/d37/';   // the engine folder the page uses
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (c, name, extra) => { if (c) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 900)); } };
@@ -55,12 +56,17 @@ async function chrome(){
   // D37_E2E_FLAG=1: the page gets js/core/config.js with STUDIO_D37 = true (the flag as it would be after the switch-on
   // commit; the file on disk is not changed) — the check that decides the switch-on runs before it
   const FLAG = process.env.D37_E2E_FLAG === '1';
-  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }, ...(FLAG ? [{ urlPattern: '*/js/core/config.js*', requestStage: 'Request' }] : [])] });
+  // studio3: D37_E2E_ENGINE=/d37-s3/ — the page's engine folder (HUB_ENGINE in config.js) is that one: a lane's own pack, copied
+  // next to d37/ for this test only (the site's d37/ stays the release's)
+  const ENG = /^\/[a-z0-9_-]+\/$/i.test(process.env.D37_E2E_ENGINE || '') ? process.env.D37_E2E_ENGINE : '';
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*supabase.co/*', requestStage: 'Request' }, ...(FLAG || ENG ? [{ urlPattern: '*/js/core/config.js*', requestStage: 'Request' }] : [])] });
   subs.add(d => {
     if (d.method !== 'Fetch.requestPaused') return;
     const rq = d.params.request, u = rq.url, rid = d.params.requestId;
-    if (FLAG && /\/js\/core\/config\.js/.test(u)) {
-      const body = fs.readFileSync(path.join(SITE, 'js/core/config.js'), 'utf8').replace(/const STUDIO_D37 = false/, 'const STUDIO_D37 = true');
+    if ((FLAG || ENG) && /\/js\/core\/config\.js/.test(u)) {
+      let body = fs.readFileSync(path.join(SITE, 'js/core/config.js'), 'utf8');
+      if (FLAG) body = body.replace(/const STUDIO_D37 = false/, 'const STUDIO_D37 = true');
+      if (ENG) body = body.replace(/const HUB_ENGINE = '\/d37\/'/, `const HUB_ENGINE = '${ENG}'`);
       return send('Fetch.fulfillRequest', { requestId: rid, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
     }
     const reply = (code, body, type = 'application/json') => send('Fetch.fulfillRequest', { requestId: rid, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: '*' }, { name: 'Access-Control-Allow-Methods', value: '*' }, { name: 'Content-Range', value: '0-0/0' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
@@ -197,12 +203,30 @@ async function run(port){
       await sleep(1500); await B.shot('gate-island-r0');
       await B.ev(`document.querySelector('.s3-play').click(); 1`);
       await sleep(800);
-      const blank = await B.ev(`Object.keys(window.D37E.studioTemplates || {})[0] || ''`);
+      const blank = await B.ev(`'m-race' in (window.D37E.studioTemplates || {}) ? 'm-race' : ''`);   // studio3: m-obby теперь наш (hosted); «Гонка» ждёт part.alpha
       if (blank) {
         const s2 = await open(B, '#/games/studio3d/new/' + blank, 'заготовка режима ' + blank);
-        ok(s2?.gate?.fits === false && (s2.gate.missing || []).some(m => m.startsWith('game.')), `ворота: заготовка режима «${blank}» — на старом движке (режимы игры — следующий этап)`, s2?.gate?.missing);
+        ok(s2?.gate?.fits === false && s2?.gate?.fits_hosted === false && s2?.r1 !== true && (s2.gate.missing || []).includes('part.alpha'), `ворота: заготовка режима «${blank}» — на старом движке (полупрозрачные зоны — следующий шаг)`, s2?.gate?.missing);
       }
     } catch (e) { await abort('gate', e); }
+    if (want('hub')) try {
+      // studio3: хаб и студия — один канал движка (/d37/) и ОДИН экземпляр wasm на страницу. Сначала игра хаба
+      // («Творческий режим»), потом студия в той же вкладке: игра хаба закрыта, движок студии запускается, wasm один.
+      await B.ev(`performance.setResourceTimingBufferSize(20000); performance.clearResourceTimings(); D37Route.go('/hub/creative'); 1`);   // буфер больше 250 записей: игра хаба не вытеснит записи студии
+      ok(await B.until(`!!window.D37Hub?.active && !!window.D37Hub?._st?.ready`, 180000), 'хаб → студия: «Творческий режим» хаба запустился', await B.ev(`({ a: window.D37Hub?.active, r: window.D37Hub?._st?.ready })`));
+      await sleep(1500);
+      const s1 = await open(B, '#/games/studio3d/new/m-obby', 'хаб → студия');
+      ok(await B.ev(`!window.D37Hub?.active`), 'хаб → студия: игра хаба закрыта при входе в студию');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), 'хаб → студия: «Обби» играется на нашем движке после хаба', s1?.gate?.missing);
+      await sleep(2000);
+      await B.shot('hub-then-studio');
+      const mods = await B.ev(`[...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /d37_web(_bg)?\.(js|wasm)/.test(n)).map(n => new URL(n).pathname + new URL(n).search))]`);
+      ok(Array.isArray(mods) && mods.some(n => new RegExp(EB.replace(/\//g, '\/') + 'd37_web\.js$').test(n)) && !mods.some(n => /d37-preview|d37_web\.js\?/.test(n)), 'хаб → студия: один модуль движка на страницу (/d37/d37_web.js без копий)', mods);
+      ok(await B.ev(`(async () => { const m = await import('${EB}d37_web.js'); return String(m.last_panic?.() || ''); })()`) === '', 'хаб → студия: движок не падал');
+      await B.ev(`document.querySelector('.s3-play').click(); 1`);
+      await B.until(`${ST}?.playing === false`, 15000);
+    } catch (e) { await abort('hub', e); }
     if (want('modes')) try {
       // lane S: режимы игры без кода, [E] и клик — на НАШЕМ движке (правила режима считает страница, мир — движок)
       const s1 = await open(B, '#/games/studio3d/new/m-obby', 'режим «Обби»');
@@ -278,8 +302,36 @@ async function run(port){
       await r0('camp', '#/games/studio3d/new/camp');
       await r0('fx', '#/games/studio3d/new/empty', FXW);
       await r0('glass', '#/games/studio3d/new/empty', GLW);
-      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race']) await r0(k, '#/games/studio3d/new/' + k);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race', 'm-side', 'm-cams', 'm-survival']) await r0(k, '#/games/studio3d/new/' + k);
     } catch (e) { await abort('oldshots', e); }
+    if (want('pairs')) try {
+      // studio3 1b: the same worlds on OUR engine for the old | ours pairs (shots ours-<k>, the old ones — section oldshots);
+      // the worlds the engine now plays must open on it (part.alpha: race, koth; view.side; view.fixed + night: cams, camp)
+      const MUST = new Set(['m-race', 'm-koth', 'm-side']);
+      for (const k of ['m-obby', 'm-coins', 'm-koth', 'm-race', 'm-side', 'm-cams', 'camp', 'm-survival']) {
+        const g = await open(B, '#/games/studio3d/new/' + k, 'наш движок: ' + k);
+        if (MUST.has(k)) ok(g?.r1 === true, `пары: «${k}» — на нашем движке`, g?.gate?.missing);
+        if (!g?.r1) { console.log('pairs: ' + k + ' stays on the old engine:', JSON.stringify(g?.gate?.missing || [])); continue; }
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        ok(await B.until(`${ST}?.playing === true && ${ST}?.engine === true && !document.querySelector('.s3d-wait:not([hidden])')`, 180000), `пары: «${k}» играется на нашем движке`);
+        await sleep(3500); await B.shot('ours-' + k);
+        if (k === 'm-side') {
+          // «сбоку»: вперёд не двигает, вправо — идёт
+          await B.until(`!${ST}?.mode || ${ST}?.mode?.ph === 'play'`, 15000);   // после отсчёта
+          const p0 = await B.ev(`${ST}?.me`);
+          await B.ev(`document.querySelector('.s3d-stage canvas')?.focus(); 1`);
+          await B.key('KeyW', true); await sleep(900); await B.key('KeyW', false);
+          const p1 = await B.ev(`${ST}?.me`);
+          await B.key('KeyD', true); await sleep(900); await B.key('KeyD', false);
+          const p2 = await B.ev(`${ST}?.me`);
+          ok(Array.isArray(p1) && Math.abs(p1[2] - p0[2]) < 0.05, 'пары: «сбоку» — W не уводит из плоскости', [p0, p1]);
+          ok(Array.isArray(p2) && Math.abs(p2[0] - p1[0]) > 0.8 && Math.abs(p2[2] - p0[2]) < 0.05, 'пары: «сбоку» — D идёт вдоль плоскости', [p1, p2]);
+          await B.shot('ours-m-side-walk');
+        }
+        await B.ev(`document.querySelector('.s3-play').click(); 1`);
+        await B.until(`${ST}?.playing === false`, 15000);
+      }
+    } catch (e) { await abort('pairs', e); }
     if (want('s8')) try {
       // S8: незакреплённые детали (падают), огонь, зомби (догоняет и кусает) — на нашем движке
       await open(B, '#/games/studio3d/new/empty', 'S8 физика, огонь, зомби');
@@ -488,7 +540,7 @@ async function run(port){
       // (новый запуск движка) через раз, между ними — тот же мир ещё раз; после каждой игры — память (JS, wasm, GPU)
       // и отвечает ли страница. --n N (по умолчанию 10), --mode mix|new|same
       const N = Math.max(1, +A.n || 10), MODE = A.mode || 'mix', TPL = ['empty', 'obby', 'grass'];
-      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('/d37-preview/d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
+      const MEM = `(async () => { let w = null; try { if (${ST}?.engine) { const m = await import('${EB}d37_web.js'); const x = await m.default(); w = Math.round(x.memory.buffer.byteLength / 1048576); } } catch (e) {}
         return { heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1048576), wasm: w, canvases: document.querySelectorAll('canvas').length }; })()`;
       const mem = [];
       let opened = 0;
