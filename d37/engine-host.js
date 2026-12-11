@@ -84,7 +84,7 @@ function collectDevices(list) {
 }
 // ep38 A2: the build this page script belongs to — stamped by scripts/pack.mjs into this file, d37-page.js, d37_web.js
 // (D37_GLUE_BUILD) and the wasm (custom section «d37_build»); '' = an unpacked page (the repo's web/): no check.
-export const PAGE_BUILD = 'e2f94039b0';
+export const PAGE_BUILD = '4e7131d256';
 export function wasmBuildOf(module) {
   try { const s = WebAssembly.Module.customSections(module, 'd37_build'); return s.length ? new TextDecoder().decode(s[0]) : ''; } catch (e) { return ''; }
 }
@@ -129,7 +129,51 @@ function bakeIn(module, type) {
     } catch (e) { end(null); }
   });
 }
-export const ENGINE_FILES = ['engine-host.js', 'd37-page.js', 'd37_web.js', 'd37_web_bg.wasm', 'd37-world-worker.js', 'd37-terrain-worker.js', 'planet-jobs.js', 'planet-cache.js', 'index.html'];
+export const ENGINE_FILES = ['engine-host.js', 'd37-page.js', 'd37_web.js', 'd37_web_bg.wasm', 'd37-world-worker.js', 'd37-terrain-worker.js', 'd37-warm-worker.js', 'planet-jobs.js', 'planet-cache.js', 'index.html'];
+
+// startup2 step 6 (SITE_WARMUP; owner 10.12: «при заходе на сайте немного подгружать всё чтобы не грузить в игре»): called by
+// the site while the player is elsewhere on it (js/features/d37-warmup.js decides when — idle, guards for data, battery,
+// a hidden tab). (1) the engine's files go into the HTTP cache (low priority) and the wasm is compiled once — kept in this
+// module (`compiledWasm`), so a game opened later in the same page starts without the download or the compile; (2) a hidden
+// Worker (d37-warm-worker.js) builds the renderer on an OffscreenCanvas and waits until the browser has compiled the game's
+// pipelines, so its shader cache holds them for the game's start (measured: WebGL2 cold ~260 s vs ~16 s with the cache).
+// Returns { stop(), done } — stop() ends everything at once (the game opens, the tab hides); done resolves to a report.
+let warmJob = null;
+export function warm(o = {}) {
+  if (warmJob) warmJob.stop();
+  let worker = null, stopped = false, settle = null;
+  const stop = () => {
+    stopped = true;
+    if (worker) { worker.terminate(); worker = null; }
+    if (settle) { settle({ stopped: true }); settle = null; }
+    if (warmJob === job) warmJob = null;
+  };
+  const done = (async () => {
+    const t0 = performance.now();
+    const files = ['d37-world-worker.js', 'd37-terrain-worker.js', 'd37-warm-worker.js', 'planet-cache.js'];
+    for (const f of files) {
+      if (stopped) return { stopped: true };
+      try { const r = await fetch(HERE(f), { priority: 'low' }); await r.arrayBuffer(); } catch (e) { /* the game fetches it again */ }
+    }
+    if (stopped) return { stopped: true };
+    const module = await compiledWasm(HERE('d37_web_bg.wasm'), 0, () => {});
+    const fetchedMs = Math.round(performance.now() - t0);
+    if (stopped || o.shaders === false || typeof OffscreenCanvas === 'undefined') return { stopped, fetchedMs, shaders: false };
+    const canvas = new OffscreenCanvas(64, 64);
+    worker = new Worker(HERE('d37-warm-worker.js'), { type: 'module' });
+    const report = await new Promise((res) => {
+      settle = res;
+      worker.onmessage = ({ data }) => { settle = null; res(data); };
+      worker.onerror = (e) => { settle = null; res({ type: 'error', error: String(e && e.message || 'warm worker error') }); };
+      worker.postMessage({ module, canvas, gl: !!o.gl, maxMs: o.maxMs || 240000 }, [canvas]);
+    });
+    if (!stopped) stop();
+    return { fetchedMs, totalMs: Math.round(performance.now() - t0), ...report };
+  })().catch((e) => ({ type: 'error', error: String(e && e.message || e).slice(0, 200) }));
+  const job = { stop, done };
+  warmJob = job;
+  return job;
+}
 // Match the standalone page for solo play. Keep the existing default for shared worlds and the wardrobe.
 // o.world or ?world=worker|main override the default. Failure to start the Worker falls back to the page's thread.
 // freeze-fix (site 03.12): with fewer than 4 cores the world was made and ticked on the page's thread: a 2-core laptop
@@ -298,7 +342,23 @@ const MODE_CMD = (text) => { let h = ''; for (const b of new TextEncoder().encod
 // c-studio: a text as one command word (base64 of its UTF-8 bytes: no spaces, no `;`)
 const B64 = (text) => { const b = new TextEncoder().encode(String(text)); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const CHECK = (text) => { try { return JSON.parse(wasmApi.blocks_check(String(text))); } catch (e) { return { ok: false, error: 'проверка не прошла: ' + e }; } };
+// startup2 (train critic 10.12, DEVICES.md C7/C8, M15): the world Worker watchdog credits back the time the page itself
+// did not run (a gap > 1 s between its frames) — but at most WD_CREDIT_SHARE of the time since the Worker was last
+// heard. A slow page (one long block of the page's thread: a 25 s block is credited 12.5+ s) survives; a dead Worker
+// behind a page that runs below 1 fps still trips, after at most timeout / (1 − share) of real time (40 s for 20 s).
+// Pure: `w` = { at: last heard + credit, real: last heard, credit: credit given since }.
+export const WD_CREDIT_SHARE = 0.5;
+export function watchCredit(w, now, last) {
+  if (!w.at || now - last <= 1000) return w;
+  const want = Math.max(0, Math.min(now - last, now - w.at));
+  const room = Math.max(0, WD_CREDIT_SHARE * (now - w.real) - w.credit);
+  const c = Math.min(want, room);
+  w.at += c; w.credit += c;
+  return w;
+}
 export async function start(o) {
+  // startup2 step 6: a site warm-up still running stops before the game makes its own device (never two at once)
+  if (warmJob) warmJob.stop();
   const root = o.root;
   style();
   const emit = (m) => { try { o.onMessage && o.onMessage(m); } catch (e) { console.warn('d37 host: onMessage', e); } };
@@ -313,6 +373,8 @@ export async function start(o) {
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none';
   const st = { t0: performance.now(), app: null, pool: [], raf: 0, paused: false, dead: false, loaded: false, error: null, frames: 0, fps: 0, backend: '', listeners: [], keys: new Set(), inputOn: true, config: null, crash: null, log: [], timers: [] };
   // the last 20 lines of what happened (a crash report carries them)
+  // the world Worker was heard (a frame, its 'alive', a fresh start / resume): the watchdog's clock and credit restart
+  const seenWorld = () => { const t = performance.now(); const w = st.wd || (st.wd = { at: 0, real: 0, credit: 0 }); w.at = w.real = t; w.credit = 0; st.worldAt = t; };
   const log = (line) => { st.log.push(new Date().toISOString().slice(11, 23) + ' ' + String(line).slice(0, 200)); if (st.log.length > 20) st.log.shift(); };
   const on = (t, ev, f, opt) => { t.addEventListener(ev, f, opt); st.listeners.push([t, ev, f, opt]); };
   // a lost graphics context (WebGL2; a lost WebGPU device fails the next frame) stops the game with the message
@@ -639,13 +701,13 @@ export async function start(o) {
         first.preparedBasins = null;
       }
       app.warm_spawn_water?.();
-      st.worldAt = performance.now();
+      seenWorld();
       app.world_in(new Uint8Array(first.bytes));
       w.onmessage = (ev) => {
         const m = ev.data;
         if (!st.app || st.dead) return;
-        if (m.type === 'frame') { st.worldAt = performance.now(); st.app.world_in(new Uint8Array(m.bytes)); }
-        else if (m.type === 'alive') st.worldAt = performance.now();
+        if (m.type === 'frame') { seenWorld(); st.app.world_in(new Uint8Array(m.bytes)); }
+        else if (m.type === 'alive') seenWorld();
         else if (m.type === 'hitch') st.app.world_hitch?.(m.data);
         else if (m.type === 'pace') st.paceStats = m.stats;   // ep14-perf: the world Worker's pacing line (F3 / tests)
         else if (m.type === 'config') checkWorkerConfig(m);
@@ -659,7 +721,7 @@ export async function start(o) {
         if (st.dead || !st.app) return;
         const hidden = document.visibilityState === 'hidden';
         try { w.postMessage({ type: 'quiet', on: hidden }); if (!hidden && typeof st.app.world_resync === 'function') st.app.world_resync(); } catch (e) { /* gone */ }
-        if (!hidden) st.worldAt = performance.now();
+        if (!hidden) seenWorld();
       });
       ww = w;
     } catch (e) {
@@ -1107,7 +1169,7 @@ export async function start(o) {
     // a first frame waits 15-18 s inside queue.writeTexture while the GPU process compiles the new pipelines, phone
     // WebGPU) holds the Worker's frames in the message queue — that silence is not the Worker's. A Worker that is
     // really gone still fails after o.worldTimeoutMs of running page time (its frames and its 'alive' every 2 s stop).
-    if (st.worldAt && now - last > 1000) st.worldAt += Math.max(0, Math.min(now - last, now - st.worldAt));
+    if (st.wd && st.worldAt) { st.wd.at = st.worldAt; watchCredit(st.wd, now, last); st.worldAt = st.wd.at; }
     if (ww && st.worldAt && now - st.worldAt > (o.worldTimeoutMs || 20000) && document.visibilityState !== 'hidden') { fail('world-worker', 'no world frame for ' + Math.round((now - st.worldAt) / 1000) + ' s'); return; }
     if (fit()) a.resize(canvas.width, canvas.height);
     let idle = st.pool.filter((s) => s.ready && !s.busy && !s.dead);
@@ -1136,7 +1198,7 @@ export async function start(o) {
         // The first frame can build the local water cache. Let it consume the
         // initial keyframe before the simulation starts producing more frames.
         if (st.frames === 1) {
-          st.worldAt = performance.now();
+          seenWorld();
           ww.postMessage({ type: 'resume' });
         }
       }
@@ -1429,7 +1491,7 @@ export async function start(o) {
       state() { const s = handle.lobby.state(); return s && s.p2p ? s.p2p : null; },
       leave(game) { handle.lobby.leave(game); },
     },
-    resume() { if (!st.paused || st.dead) return; st.paused = false; st.app?.reset_frame_clock?.(); st.worldAt = performance.now(); if (ww && st.frames > 0) ww.postMessage({ type: 'resume' }); try { st.app && st.app.audio_park(false); } catch (e) { /* no sound */ } last = performance.now(); if (!st.raf) st.raf = requestAnimationFrame(frame); },
+    resume() { if (!st.paused || st.dead) return; st.paused = false; st.app?.reset_frame_clock?.(); seenWorld(); if (ww && st.frames > 0) ww.postMessage({ type: 'resume' }); try { st.app && st.app.audio_park(false); } catch (e) { /* no sound */ } last = performance.now(); if (!st.raf) st.raf = requestAnimationFrame(frame); },
     // everything this start made goes away: the frame loop, listeners, Workers, the GPU device (free), the DOM
     dispose() {
       if (st.disposed) return;
