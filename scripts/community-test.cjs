@@ -190,6 +190,11 @@ const ok = (cond, name, extra) => { if (cond) pass++; else { fail++; console.log
   ok(/data-play="tw"/.test(MV.cardHtml({ t: 'live' })) || /twitch\.tv\/dan4ik37/.test(MV.cardHtml({ t: 'live' })), 'карточка эфира: «▶ Здесь» в плеере чата (без плеера — ссылка на Twitch)');
   r = MV.rich('🎬 Новое видео: Обзор → https://dan4ik37.vercel.app/v/dQw4w9WgXcQ', '');
   ok(r.cards.length === 1 && r.cards[0].t === 'video', 'сообщение бота о ролике → карточка ролика');
+  // 11.12: бот пишет ссылки на свой домен (api/push-check.js SITE = www.dan4ik37.com) — раньше выходило «[ссылка]»
+  r = MV.rich('🎬 Новое видео: Обзор → https://www.dan4ik37.com/v/dQw4w9WgXcQ', '');
+  ok(r.cards.length === 1 && r.cards[0].t === 'video' && !/\[ссылка\]/.test(r.html) && /class="mv-link"/.test(r.html), 'ссылка бота на www.dan4ik37.com → карточка ролика, не «[ссылка]»', r);
+  r = MV.rich('смотри dan4ik37.com//evil.example', '');
+  ok(!/class="mv-link"/.test(r.html), '«dan4ik37.com//чужой.сайт» — не ссылка на сайт', r);
   window.D37Age = { kid: () => true, kidText: t => t, canOpen: n => n <= 6 };
   r = MV.rich('эфир https://dan4ik37.vercel.app/#/chat/twitch и событие #/chat/ev/5', '', { kid: true });
   ok(/\[ссылка\]/.test(r.html) && r.cards.length === 1 && r.cards[0].t === 'event', 'ребёнку: эфир (Twitch 13+) — [ссылка], событие сайта — карточка', r);

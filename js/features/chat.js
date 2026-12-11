@@ -265,7 +265,7 @@ function checkRateLimit() {
 
 function checkSpam(text) {
   if (text.length > MAX_MSG_LEN) return `Сообщение слишком длинное (макс. ${MAX_MSG_LEN} символов)`;
-  const rest = text.replace(/https?:\/\/dan4ik37\.vercel\.app\S*/gi, '');   // ссылки на сам сайт — можно
+  const rest = text.replace(/https?:\/\/(?:www\.)?dan4ik37\.(?:com|vercel\.app)\S*/gi, '');   // ссылки на сам сайт — можно
   for (const w of SPAM_WORDS) {
     if (rest.toLowerCase().includes(w)) return 'Ссылки в чате запрещены (кроме ссылок на этот сайт)';
   }

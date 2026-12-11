@@ -80,7 +80,7 @@
   };
 
   // ═══ Текст сообщения: эмодзи сайта, @, ссылки → карточки, мат закрыт ═══
-  const SITE_RE = /^(?:https?:\/\/)?dan4ik37\.vercel\.app(\/[^\s<>"']*)?$/i;
+  const SITE_RE = /^(?:https?:\/\/)?(?:www\.)?dan4ik37\.(?:com|vercel\.app)(\/[^\s<>"']*)?$/i;   // 11.12: свой домен dan4ik37.com — тоже сайт (бот пишет ссылки на него)
   const HASH_RE = /^#\/(?:games|c|chat|phone|profile)\/[^\s<>"']*$/;
   const EXT_RE = /^(?:https?:\/\/|www\.)\S+$|^[a-z0-9-]{2,}\.(?:ru|com|net|org|io|gg|me|xyz|su|ly|cc|top|link|рф)(?:\/\S*)?$/i;
   function sitePath(w){
