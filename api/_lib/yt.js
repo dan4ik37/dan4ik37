@@ -280,9 +280,13 @@ export function isShortVideo(title, publishedAt, duration) {
 // (три «Made with Restream» подряд), строки-реклама Restream и «обязательно можешь глянуть теги …» (набор ключевых слов — спам
 // для поиска) — тоже. Ролики на YouTube не трогаем.
 const DESC_DROP = /^\s*(?:made with restream|livestream on \d+\+? platforms|обязательно можешь глянуть теги)/i;
+// Старый сервер «Приёмная» (discord.gg/hZzfQdk) в старых описаниях → новый сервер «Dan4ik37» (владелец 28.11; 11.12: люди шли
+// по старой ссылке со страниц роликов). Сами описания на YouTube не трогаем.
+const OLD_DISCORD = /(?:https?:\/\/)?(?:www\.)?discord(?:\.gg|(?:app)?\.com\/invite)\/hZzfQdk\b/gi;
+const NEW_DISCORD = 'https://discord.gg/Z2Thp46WvR';
 export function cleanDesc(desc) {
   const seen = new Set(), out = [];
-  for (const raw of String(desc || '').split('\n')) {
+  for (const raw of String(desc || '').replace(OLD_DISCORD, NEW_DISCORD).split('\n')) {
     const l = raw.replace(/\s+$/, '');
     if (DESC_DROP.test(l) || /restream\.io/i.test(l)) continue;
     const k = l.trim().toLowerCase();
