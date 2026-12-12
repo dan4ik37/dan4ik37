@@ -1307,6 +1307,15 @@ export async function start(o) {
     // «Авто» on its first run: 5 s of play are measured once; a slow device steps down to «Низкая» (stored), a fast
     // one keeps the site's tier; the result is kept and never measured again
     if (st.loaded && hs.v && typeof wasmApi.settings_set === 'function') {
+      // 12.12 (a player's laptop: GPU 99 %, CPU 6 %, the forest lags): the dynamic resolution is switched on ONCE for
+      // every player — the picture gets a little coarser only while the frame rate is below the target; turning it off
+      // later in the menu is kept (the flag below is never cleared)
+      try {
+        if (!localStorage.getItem(SKEY + '.dynres1')) {
+          localStorage.setItem(SKEY + '.dynres1', '1');
+          if (!hs.v['gfx.dynamic_res']) wasmApi.settings_set('gfx.dynamic_res', 1);
+        }
+      } catch (e) { /* storage off or an older engine: unchanged */ }
       let done = true;
       try { done = !!localStorage.getItem(SKEY + '.measured'); } catch (e) { done = true; }
       if (!done) {
